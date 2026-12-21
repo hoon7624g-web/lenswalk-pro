@@ -1,0 +1,297 @@
+// Deep HTML / Markdown / JSON parser with DOM telemetry, noise classification,
+// Schema.org JSON-LD inspection, and Fact Burial Depth tracking.
+
+export const byteLength = (text) => new TextEncoder().encode(String(text || '')).length;
+export const cleanText = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+function walkJsonRows(obj, add, key = '', depth = 0) {
+  if (depth > 20) return;
+  if (obj && typeof obj === 'object') {
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === '@context') continue;
+      walkJsonRows(v, add, [key, k].filter(Boolean).join('.').slice(-90), depth + 1);
+    }
+  } else if (obj != null && String(obj).trim()) {
+    add(`${key} · ${String(obj)}`, 'JSON', 'ldjson');
+  }
+}
+
+function flattenLdNodes(blocks) {
+  const nodes = [];
+  const visit = (item) => {
+    if (!item || typeof item !== 'object') return;
+    if (Array.isArray(item)) {
+      item.forEach(visit);
+      return;
+    }
+    if (Array.isArray(item['@graph'])) {
+      item['@graph'].forEach(visit);
+    }
+    if (item['@type']) {
+      nodes.push(item);
+    }
+  };
+  blocks.forEach(visit);
+  return nodes;
+}
+
+export function parseDocument(doc) {
+  const t0 = performance.now();
+  const rows = [];
+  const raw = String(doc.raw || '');
+  const rawBytes = doc.size || byteLength(raw);
+
+  function add(text, kind = '본문', zone = 'main', extra = {}) {
+    const s = cleanText(text);
+    if (!s) return;
+    if (rows.length > 15000) return;
+    const nav = zone === 'nav' || zone === 'header';
+    const footer = zone === 'footer';
+    for (let i = 0; i < s.length; i += 340) {
+      rows.push({
+        id: rows.length + 1,
+        text: s.slice(i, i + 340),
+        kind,
+        zone,
+        nav,
+        footer,
+        ...extra,
+      });
+    }
+  }
+
+  const telemetry = {
+    rawBytes,
+    domNodes: 0,
+    scriptCount: 0,
+    styleCount: 0,
+    svgCount: 0,
+    imgCount: 0,
+    imgWithoutAlt: 0,
+    tableCount: 0,
+    maxDomDepth: 0,
+    semanticTags: 0,
+    title: '',
+    description: '',
+    ogTitle: '',
+    ogDescription: '',
+    canonical: '',
+    hreflangs: [],
+    robotsMeta: '',
+    jsonLdBlocks: [],
+    jsonLdNodes: [],
+    jsonLdTypes: [],
+    brokenCommentLeaks: 0,
+  };
+
+  if (doc.format === 'JSON') {
+    let obj;
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      throw new Error('JSON 문서 형식이 올바르지 않습니다.');
+    }
+    walkJsonRows(obj, add);
+    telemetry.jsonLdBlocks = [obj];
+    telemetry.jsonLdNodes = flattenLdNodes([obj]);
+    telemetry.jsonLdTypes = [...new Set(telemetry.jsonLdNodes.flatMap((n) => (Array.isArray(n['@type']) ? n['@type'] : [n['@type']])))];
+  } else if (doc.format === 'HTML') {
+    const htmlDoc = new DOMParser().parseFromString(raw, 'text/html');
+    const root = htmlDoc.documentElement;
+
+    // Collect full DOM telemetry before stripping non-content tags
+    telemetry.domNodes = root.querySelectorAll('*').length;
+    telemetry.scriptCount = root.querySelectorAll('script').length;
+    telemetry.styleCount = root.querySelectorAll('style, link[rel="stylesheet"]').length;
+    telemetry.svgCount = root.querySelectorAll('svg').length;
+    const imgs = [...root.querySelectorAll('img')];
+    telemetry.imgCount = imgs.length;
+    telemetry.imgWithoutAlt = imgs.filter((img) => !cleanText(img.getAttribute('alt'))).length;
+    telemetry.tableCount = root.querySelectorAll('table').length;
+    telemetry.semanticTags = root.querySelectorAll('main, article, section, dl, time, address').length;
+
+    telemetry.title = cleanText(htmlDoc.querySelector('title')?.textContent);
+    telemetry.description = cleanText(htmlDoc.querySelector('meta[name="description"]')?.getAttribute('content'));
+    telemetry.ogTitle = cleanText(htmlDoc.querySelector('meta[property="og:title"]')?.getAttribute('content'));
+    telemetry.ogDescription = cleanText(htmlDoc.querySelector('meta[property="og:description"]')?.getAttribute('content'));
+    telemetry.canonical = cleanText(htmlDoc.querySelector('link[rel="canonical"]')?.getAttribute('href'));
+    telemetry.robotsMeta = cleanText(htmlDoc.querySelector('meta[name="robots"]')?.getAttribute('content'));
+    telemetry.hreflangs = [...htmlDoc.querySelectorAll('link[rel="alternate"][hreflang]')].map((l) => l.getAttribute('hreflang'));
+
+    if (telemetry.title) add(telemetry.title, '제목', 'meta');
+    if (telemetry.description) add(telemetry.description, '설명', 'meta');
+
+    for (const tag of htmlDoc.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        const parsed = JSON.parse(tag.textContent);
+        telemetry.jsonLdBlocks.push(parsed);
+      } catch {
+        // Malformed JSON-LD ignored safely
+      }
+    }
+    telemetry.jsonLdNodes = flattenLdNodes(telemetry.jsonLdBlocks);
+    telemetry.jsonLdTypes = [
+      ...new Set(
+        telemetry.jsonLdNodes.flatMap((n) => (Array.isArray(n['@type']) ? n['@type'] : [n['@type']])).filter(Boolean)
+      ),
+    ];
+
+    const bodyRoot = htmlDoc.body || root;
+    // Strip non-rendered elements for visible DOM text walk
+    bodyRoot
+      .querySelectorAll('script, style, svg, template, iframe, noscript, title, object, canvas, [hidden], [aria-hidden="true"]')
+      .forEach((el) => el.remove());
+
+    for (const br of bodyRoot.querySelectorAll('br')) br.replaceWith(' / ');
+    for (const img of bodyRoot.querySelectorAll('img[alt]')) {
+      const alt = cleanText(img.getAttribute('alt'));
+      if (alt) img.replaceWith(` [이미지: ${alt}] `);
+    }
+
+    let buf = '';
+    let curZone = 'main';
+    const flush = () => {
+      if (buf.trim()) {
+        if (/-->/.test(buf)) telemetry.brokenCommentLeaks++;
+        add(buf, curZone === 'nav' || curZone === 'header' ? '탐색' : curZone === 'footer' ? '푸터' : '본문', curZone);
+      }
+      buf = '';
+    };
+
+    const blockRe =
+      /^(HEADER|FOOTER|MAIN|NAV|P|DIV|LI|UL|OL|SECTION|ARTICLE|BUTTON|ADDRESS|DL|TABLE|ASIDE|FIGURE|H[1-6]|TR|PRE|BLOCKQUOTE|CAPTION)$/;
+
+    function walk(node, zone = 'main', depth = 0) {
+      if (depth > telemetry.maxDomDepth) telemetry.maxDomDepth = depth;
+      if (depth > 140) return;
+
+      if (node.nodeType === 3) {
+        if (curZone !== zone) flush();
+        curZone = zone;
+        buf += node.nodeValue;
+        return;
+      }
+      if (node.nodeType !== 1) return;
+
+      const tag = node.tagName;
+      const cls = String(node.className || '').toLowerCase();
+      const role = (node.getAttribute('role') || '').toLowerCase();
+
+      let nextZone = zone;
+      if (tag === 'NAV' || role === 'navigation' || /\b(gnb|lnb|breadcrumb|nav|menu)\b/.test(cls)) nextZone = 'nav';
+      else if (tag === 'HEADER') nextZone = 'header';
+      else if (tag === 'FOOTER' || /\b(footer|family-site|copyright)\b/.test(cls)) nextZone = 'footer';
+      else if (tag === 'MAIN' || tag === 'ARTICLE') nextZone = 'main';
+
+      const isBlock = blockRe.test(tag);
+      if (isBlock) flush();
+
+      if (tag === 'TR') {
+        const cells = Array.from(node.children, (e) => cleanText(e.textContent)).filter(Boolean);
+        const table = node.closest('table');
+        const heads = Array.from(table?.querySelectorAll('thead tr:first-child th') || [], (e) => cleanText(e.textContent));
+        const joined = cells.map((v, i) => (heads[i] && heads[i] !== v ? `${heads[i]} ${v}` : v)).join(' | ');
+        add(joined, '표', nextZone);
+      } else if (tag === 'DL') {
+        let key = '';
+        for (const child of node.querySelectorAll('dt, dd')) {
+          if (child.tagName === 'DT') {
+            key = cleanText(child.textContent);
+          } else {
+            add([key, cleanText(child.textContent)].filter(Boolean).join(' · '), '항목', nextZone);
+          }
+        }
+      } else if (/^H[1-6]$/.test(tag)) {
+        add(node.textContent, '제목', nextZone);
+      } else if (tag === 'A') {
+        const text = cleanText(node.textContent);
+        if (nextZone === 'nav' || nextZone === 'header') {
+          add(text, '탐색', nextZone);
+        } else {
+          buf += ' ' + text + ' ';
+        }
+      } else {
+        for (const child of node.childNodes) walk(child, nextZone, depth + 1);
+      }
+
+      if (isBlock) flush();
+    }
+
+    for (const child of bodyRoot.childNodes) walk(child, 'main', 1);
+    flush();
+
+    for (const block of telemetry.jsonLdBlocks) {
+      walkJsonRows(block, add);
+    }
+  } else {
+    // Markdown or WebforAI structured document
+    if (doc.lineage) {
+      const lines = raw.split('\n');
+      lines.forEach((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        const text = trimmed.replace(/^(?:#{1,4}\s+|[-*]\s+)/, '');
+        rows.push({
+          id: rows.length + 1,
+          text,
+          kind: trimmed.startsWith('#') ? '제목' : text.includes('|') ? '표' : text.includes(' · ') ? '항목' : '본문',
+          zone: 'main',
+          nav: false,
+          footer: false,
+          sourceIds: doc.lineage[idx] || [],
+        });
+      });
+    } else {
+      const titleMatch = raw.match(/^Title:\s*(.+)$/m);
+      if (titleMatch) {
+        telemetry.title = cleanText(titleMatch[1]);
+        add(telemetry.title, '제목', 'meta');
+      }
+      const body = raw.split('Markdown Content:').at(-1);
+      for (const line of body.split(/\r?\n/)) {
+        const s = line
+          .replace(/^(?:#+|[-*])\s+/, '')
+          .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+          .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+        if (!/^[-=:|\s]*$/.test(s)) {
+          add(s, line.startsWith('#') ? '제목' : s.includes('|') ? '표' : '본문', 'main');
+        }
+      }
+    }
+  }
+
+  if (!rows.length) {
+    throw new Error('문서에서 판독 가능한 텍스트 구절을 찾지 못했습니다.');
+  }
+
+  // Compute Noise vs Signal metrics
+  const noiseRows = rows.filter((r) => r.nav || r.footer);
+  const coreRows = rows.filter((r) => !r.nav && !r.footer && r.zone !== 'ldjson');
+  const fullText = rows.map((r) => r.text).join('\n');
+  const coreText = coreRows.map((r) => r.text).join('\n');
+  const coreBytes = byteLength(coreText);
+  const totalTextBytes = Math.max(1, byteLength(fullText));
+
+  // Signal-to-Noise Ratio: how much of the ingested payload is actual core facts/content
+  const htmlSignalPct = Math.min(98, Math.round((coreBytes / Math.max(1, rawBytes)) * 1000) / 10);
+  const textSignalPct = Math.min(100, Math.round((coreBytes / totalTextBytes) * 1000) / 10);
+
+  return {
+    rows,
+    coreRows,
+    noiseRows,
+    fullText,
+    coreText,
+    parseMs: Math.max(0.1, Math.round((performance.now() - t0) * 100) / 100),
+    telemetry: {
+      ...telemetry,
+      totalRows: rows.length,
+      coreRowCount: coreRows.length,
+      noiseRowCount: noiseRows.length,
+      coreBytes,
+      htmlSignalPct,
+      textSignalPct,
+      noisePct: Math.round((100 - htmlSignalPct) * 10) / 10,
+    },
+  };
+}
