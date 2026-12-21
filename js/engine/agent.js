@@ -2,7 +2,18 @@
 // Runs identical retrieval & evaluation rules on Arm A (Conventional Web) vs Arm B (WebforAI).
 
 const VOCAB_GROUPS = [
-  ['입장', '입실', '입장마감', '입장시간', 'last entry', 'last admission', '입장 마감', '입장 가능', '접수', '접수 마감'],
+  [
+    '입장',
+    '입실',
+    '입장마감',
+    '입장시간',
+    'last entry',
+    'last admission',
+    '입장 마감',
+    '입장 가능',
+    '접수',
+    '접수 마감',
+  ],
   ['주문', '라스트오더', 'last order', '주문 마감'],
   ['영업', '시간', '오픈', '운영', '이용시간', '진료', '관람', '야간', 'hours', 'open', 'closed'],
   ['점심', '중식', 'lunch'],
@@ -23,22 +34,15 @@ const EXCEPTION_BOOSTERS = [
     /시간|운영|영업|진료|관람|입장|접수|주문|마감|방문|도착|\d\s*시|\d:\d\d/i,
     /입장\s*마감|주문\s*마감|접수\s*마감|last entry|last order|휴무|휴관|휴진|동절기|하절기|야간/i,
   ],
-  [
-    /취소|환불|위약금|수수료|변경/i,
-    /위약금|취소료|특별약관|환불|전액|별도|\d+%/i,
-  ],
-  [
-    /가격|요금|얼마|할인|비용|추가|경비/i,
-    /원|만원|엔|할인|별도|불포함|포함|싱글차지|무료/i,
-  ],
-  [
-    /복장|상견례|제한|주의|규정/i,
-    /복장|dress code|제한|금지|트레이닝|슬리퍼|샌들/i,
-  ],
+  [/취소|환불|위약금|수수료|변경/i, /위약금|취소료|특별약관|환불|전액|별도|\d+%/i],
+  [/가격|요금|얼마|할인|비용|추가|경비/i, /원|만원|엔|할인|별도|불포함|포함|싱글차지|무료/i],
+  [/복장|상견례|제한|주의|규정/i, /복장|dress code|제한|금지|트레이닝|슬리퍼|샌들/i],
 ];
 
 export function parseClockQuery(q) {
-  const m = String(q || '').match(/(오전|오후|저녁|밤|아침|낮)?\s*(\d{1,2})\s*(?::([0-5]\d)|시\s*(?:([0-5]?\d)분|([반]))?)/);
+  const m = String(q || '').match(
+    /(오전|오후|저녁|밤|아침|낮)?\s*(\d{1,2})\s*(?::([0-5]\d)|시\s*(?:([0-5]?\d)분|([반]))?)/,
+  );
   if (!m) return null;
   let hour = Number(m[2]);
   if (hour > 23) return null;
@@ -61,12 +65,16 @@ export function retrievePassages(rows, question) {
   const clock = parseClockQuery(q);
   const terms = new Set(
     (q.match(/[가-힣a-z0-9]+/g) || [])
-      .map((t) => t.replace(/(인가요|일까요|인가|나요|에는|에서|까지|으로|의|에|를|은|을|는|이|가|와|과)$/, ''))
+      .map((t) =>
+        t.replace(/(인가요|일까요|인가|나요|에는|에서|까지|으로|의|에|를|은|을|는|이|가|와|과)$/, ''),
+      )
       .filter(
         (t) =>
           t.length > 1 &&
-          !/^(알려|가능|해주세요|있나|있을까|알려줘|있는|있어|해줘|근거|함께|있을까요|어떻게|무엇|뭔가요|요약해|주세요)$/.test(t)
-      )
+          !/^(알려|가능|해주세요|있나|있을까|알려줘|있는|있어|해줘|근거|함께|있을까요|어떻게|무엇|뭔가요|요약해|주세요)$/.test(
+            t,
+          ),
+      ),
   );
   const matchedGroups = VOCAB_GROUPS.filter((g) => g.some((w) => q.includes(w)));
   const isSummary = /요약|핵심|정리|전체|무슨 내용/.test(q);
@@ -87,11 +95,20 @@ export function retrievePassages(rows, question) {
     if (/전화|연락처|문의|번호/.test(q) && /\d{2,4}-\d{3,4}-\d{4}/.test(s)) score += 7;
     if (/오픈|변경|몇\s*시/.test(q) && /예약\s*오픈|오후\s*3시/.test(s)) score += 12;
     if (/복장|드레스|상견례/.test(q) && /dress|복장|트레이닝|슬리퍼|business casual/.test(s)) score += 10;
+    if (/출발\s*\d+일\s*전/.test(q) && /출발\s*\d+일/.test(s)) score += 15;
     if (/취소|위약금|환불/.test(q) && /위약금|취소|환불|특별약관/.test(s)) score += 10;
     if (isWinterQuery && /동절기|16:30/.test(s)) score += 14;
     if (isSummerQuery && /하절기|17:30/.test(s)) score += 14;
     if (isThuTueQuery && /화·목|야간|20:00|20:30/.test(s)) score += 14;
 
+    if (/전화|문의/.test(q) && /전화|문의/.test(s)) score += 8;
+    if (/언어/.test(q) && /지원언어|국어|한국어/.test(s)) score += 24;
+    if (/여권/.test(q) && /여권/.test(s)) score += 24;
+    if (/주차/.test(q) && /주차/.test(s)) score += 14;
+    if (/휴진|휴관/.test(q) && /휴진|휴관/.test(s)) score += 17;
+    if (/토요일/.test(q) && /토요일/.test(s)) score += 18;
+    if (/좌석|수용/.test(q) && /석|capacity/.test(s)) score += 12;
+    if (/통합입장권/.test(q) && /통합입장권/.test(s)) score += 12;
     if (clock !== null) {
       const span = findTimeRange(s);
       if (span && clock >= span[0] && clock <= span[1]) score += 12;
@@ -137,6 +154,11 @@ function evaluateClockReasoning(question, evidence) {
     const m = row.text.match(re);
     const span = findTimeRange(row.text);
     if (!m) continue;
+    if (/동절기|11월|12월|(?:^|\s)[12]월/.test(question) && /하절기/.test(row.text)) continue;
+    if (/하절기|(?:^|\s)(?:[3-9]|10)월/.test(question) && /동절기/.test(row.text)) continue;
+    if (/토요일/.test(question) && /월·수·금|화·목/.test(row.text)) continue;
+    if (/화요일|목요일/.test(question) && /월·수·금|토요일/.test(row.text)) continue;
+    if (/월요일|수요일|금요일/.test(question) && /화·목|토요일/.test(row.text)) continue;
     const cutoff = toMins(m[1], m[2]);
     if (span && (at < span[0] || at > span[1])) continue;
     const label = isOrder ? '주문' : /접수/.test(m[0]) ? '접수' : '입장';
@@ -145,7 +167,7 @@ function evaluateClockReasoning(question, evidence) {
       return {
         method: '마감 시각 검증',
         calc: `${fmtMins(at)} > ${fmtMins(cutoff)} (${diff}분 초과)`,
-        answer: `${fmtMins(at)} 도착 시 ${label}이 불가능합니다. 확인된 ${label} 마감 시각은 ${fmtMins(cutoff)}이며 ${diff}분 초과한 시각입니다.`,
+        answer: `${label} 마감은 ${fmtMins(cutoff)}입니다. ${fmtMins(at)}에 도착하면 마감보다 ${diff}분 늦어 ${label}할 수 없습니다.`,
         evidence: [row],
       };
     }
@@ -160,7 +182,7 @@ function evaluateClockReasoning(question, evidence) {
     return {
       method: '마감 시각 검증',
       calc: `${fmtMins(at)} < ${fmtMins(cutoff)} (${Math.abs(diff)}분 여유)`,
-      answer: `${fmtMins(at)} 도착 시 시간 기준으로 ${label} 가능합니다. ${label} 마감 시각(${fmtMins(cutoff)})보다 ${Math.abs(diff)}분 전입니다.`,
+      answer: `${label} 마감은 ${fmtMins(cutoff)}입니다. ${fmtMins(at)}에 도착하면 마감까지 ${Math.abs(diff)}분 남습니다.`,
       evidence: [row],
     };
   }
@@ -172,6 +194,26 @@ function evaluateCancellationReasoning(question, evidence) {
   if (!mDay || !/취소|위약금|환불/.test(question)) return null;
   const days = Number(mDay[1]);
   for (const row of evidence) {
+    if (days <= 3 && /출발\s*3일 전\s*~\s*당일/.test(row.text)) {
+      const rate = row.text.match(/\d+%/)?.[0];
+      if (rate)
+        return {
+          method: '취소 조건 확인',
+          calc: '출발 3일 전~당일',
+          answer:
+            '여행 상품 총액의 ' +
+            rate +
+            '가 위약금입니다. 항공권 발권 후에는 항공 취소료가 별도로 부과됩니다.',
+          evidence: [row],
+        };
+    }
+    if (days >= 30 && /출발\s*30일 전까지/.test(row.text) && /전액 환불/.test(row.text))
+      return {
+        method: '취소 조건 확인',
+        calc: '출발 30일 전까지',
+        answer: '계약금 전액 환불 구간입니다.',
+        evidence: [row],
+      };
     const rangeM = row.text.match(/출발\s*(\d+)일\s*~\s*(\d+)일\s*전[^\d]*(\d+%)/);
     if (rangeM) {
       const hi = Number(rangeM[1]);
@@ -180,7 +222,7 @@ function evaluateCancellationReasoning(question, evidence) {
         return {
           method: '근거 추출 + 특별약관 구간 매칭',
           calc: `출발 ${days}일 전 ∈ [${hi}일~${lo}일 전] → ${rangeM[3]}`,
-          answer: `출발 ${days}일 전 취소 시 여행 상품 총액의 ${rangeM[3]} 위약금이 부과됩니다. 본 상품은 특별약관 적용 구간(${hi}일~${lo}일 전)에 해당합니다. (근거 §${row.id})`,
+          answer: `출발 ${days}일 전 취소 시 여행 상품 총액의 ${rangeM[3]} 위약금이 부과됩니다. 적용 구간은 출발 ${hi}일 전부터 ${lo}일 전까지입니다.`,
           evidence: [row],
         };
       }
@@ -190,6 +232,12 @@ function evaluateCancellationReasoning(question, evidence) {
 }
 
 function synthesizeGroundedAnswer(question, top5, armIndex, parsed, profile) {
+  if (!top5.length || !top5[0].score)
+    return {
+      method: '근거 부족',
+      answer: '문서에서 이 질문에 답할 근거를 찾지 못했습니다.',
+      evidence: [],
+    };
   // 1. Check clock cutoff calculation
   const clockHit = evaluateClockReasoning(question, top5);
   if (clockHit) return clockHit;
@@ -199,73 +247,55 @@ function synthesizeGroundedAnswer(question, top5, armIndex, parsed, profile) {
   if (cancelHit) return cancelHit;
 
   // 3. Direct grounded fact synthesis from top selected evidence (top 2-3 high-scoring passages)
-  const chosen = top5.filter((r) => r.score >= Math.max(4, top5[0].score * 0.45)).slice(0, 3);
+  const chosen = top5
+    .filter((r) => r.score >= Math.max(4, top5[0].score * 0.34))
+    .slice(0, /요약|정리|문의|전화/.test(question) ? 5 : 3);
   const picked = chosen.length ? chosen : top5.slice(0, 2);
 
   // Check if Arm A has conflicting footer phone risk on contact questions
   let extraWarning = null;
-  if (armIndex === 0 && /전화|연락처|문의|번호|상견례/.test(question) && profile?.conflictingFooterPhone) {
+  if (
+    armIndex === 0 &&
+    !profile?.supplied &&
+    /전화|연락처|문의|번호|상견례/.test(question) &&
+    profile?.conflictingFooterPhone
+  ) {
     extraWarning = `주의: A 문서 하단/JSON-LD에 호텔 대표번호(${profile.conflictingFooterPhone})가 혼재되어 일반 AI 검색 시 직통번호(${profile.directPhone}) 대신 대표번호를 오안내할 위험이 있습니다.`;
   }
 
   const bulletFacts = picked.map((r) => `• ${r.text} (§${r.id})`).join('\n');
   return {
-    method: armIndex === 1 ? 'WebforAI 구조화 엔티티 직접 조회' : 'HTML 본문 파싱 후 근거 조합',
+    method: '관련 구절 추출',
     calc: null,
-    answer: `확인된 핵심 근거:\n${bulletFacts}`,
+    answer: `관련 구절\n${bulletFacts}`,
     evidence: picked,
     warning: extraWarning,
   };
 }
 
-function computeRiskDiagnostics({ armIndex, parsed, evidence, profile, doc }) {
-  const flags = [];
-  const total = Math.max(1, parsed.rows.length);
-  const deepestEv = evidence.length ? Math.max(...evidence.map((e) => e.id)) : total;
+function computeRiskDiagnostics({ parsed, evidence }) {
+  const total = parsed.rows.length;
+  const deepestEv = Math.max(0, ...evidence.map((e) => e.id));
   const depthPct = Math.round((deepestEv / total) * 100);
-
-  if (armIndex === 0) {
-    if (parsed.telemetry.noiseRowCount > 20) {
-      flags.push({
-        level: 'high',
-        title: `비본문 노이즈 ${parsed.telemetry.noiseRowCount}행 선행 스캔`,
-        desc: `핵심 근거(${deepestEv}번째 행)에 도달하기 전 글로벌 메뉴·계열사 푸터를 통과하며 문맥이 희석됩니다.`,
-      });
-    }
-    if (depthPct > 40) {
-      flags.push({
-        level: 'high',
-        title: `핵심 사실 하단 매몰 (${depthPct}% 지점 · ${deepestEv}/${total}행)`,
-        desc: '크롤러 토큰 예산이 제한되거나 긴 문맥을 요약할 때 핵심 조건이 누락될 위험이 높습니다.',
-      });
-    }
-    if (profile?.conflictingFooterPhone) {
-      flags.push({
-        level: 'warn',
-        title: `연락처 혼선 위험 (${profile.conflictingFooterPhone} vs ${profile.directPhone})`,
-        desc: '구조화 데이터에 직통번호가 빠져 있어 AI가 기관·호텔 대표번호를 대신 안내할 수 있습니다.',
-      });
-    }
-    if (parsed.telemetry.tableCount > 0) {
-      flags.push({
-        level: 'warn',
-        title: 'HTML 표 내부 예외 조건 분리 위험',
-        desc: '입장 마감·위약금 같은 핵심 제약이 단순 줄바꿈 문자열에 묶여 구조적 강조가 없습니다.',
-      });
-    }
-  } else {
+  const noise = parsed.telemetry.noiseRowCount;
+  const flags = [];
+  if (!evidence.length) {
     flags.push({
-      level: 'ok',
-      title: `전체 ${total}행 중 ${evidence[0]?.id || 2}번째 행 즉시 매칭`,
-      desc: '노이즈 없이 단일 문맥 내에서 핵심 사실·예외 규정·직통 연락처가 혼선 없이 확정됩니다.',
+      level: 'warn',
+      title: '관련 구절 없음',
+      desc: '이름이나 조건을 더 구체적으로 입력해 보세요.',
+    });
+  } else {
+    const before = parsed.noiseRows.filter((r) => r.id < evidence[0].id).length;
+    flags.push({
+      level: before ? 'warn' : 'ok',
+      title: '첫 근거 ' + evidence[0].id + '행 / 전체 ' + total + '행',
+      desc: before
+        ? '첫 근거가 나오기 전에 메뉴와 하단 영역에 해당하는 구절 ' + before + '개를 읽습니다.'
+        : '근거 앞에 메뉴나 하단 영역의 구절이 없습니다.',
     });
   }
-
-  const riskScore =
-    armIndex === 0
-      ? Math.min(92, 28 + (parsed.telemetry.noiseRowCount > 20 ? 22 : 8) + (depthPct > 40 ? 20 : 6) + (profile?.conflictingFooterPhone ? 16 : 0))
-      : Math.max(6, Math.min(18, Math.round(depthPct / 4) + 5));
-
+  const riskScore = evidence.length ? Math.round((depthPct + (noise / total) * 100) / 2) : 100;
   return { riskScore, flags, deepestEv, depthPct };
 }
 
@@ -284,11 +314,9 @@ export function runAgentSide({ armIndex, doc, parsed, task, profile, scenes }) {
   };
 
   logStep(
-    armIndex === 0 ? `${doc.format} 원문 수신 & DOM 파싱` : 'WebforAI 구조화 문서 로드',
-    `${(doc.size / 1024).toFixed(2)} KB · ${parsed.rows.length.toLocaleString('ko-KR')}개 구절 (${
-      armIndex === 0 ? `노이즈 ${parsed.telemetry.noiseRowCount}개 포함` : '노이즈 0개'
-    })`,
-    'tool'
+    armIndex === 0 ? `${doc.format} 원문 수신 & DOM 파싱` : 'B 문서 로드',
+    `${(doc.size / 1024).toFixed(2)} KB · ${parsed.rows.length.toLocaleString('ko-KR')}개 구절 (${`메뉴·하단 영역 ${parsed.telemetry.noiseRowCount}개 포함`})`,
+    'tool',
   );
 
   const searchT0 = performance.now();
@@ -298,13 +326,9 @@ export function runAgentSide({ armIndex, doc, parsed, task, profile, scenes }) {
   logStep(
     '공통 검색 필터 적용',
     `${ret.uniqueCount}개 고유 구절 중 ${ret.eligibleCount}개 관련 후보 선별 (${searchMs} ms)`,
-    'tool'
+    'tool',
   );
-  logStep(
-    '상위 5개 후보 컨텍스트 구성',
-    ret.top5.map((c) => `§${c.id}(${c.score}점)`).join(' · '),
-    'tool'
-  );
+  logStep('상위 5개 후보 컨텍스트 구성', ret.top5.map((c) => `§${c.id}(${c.score}점)`).join(' · '), 'tool');
 
   const reasoning = synthesizeGroundedAnswer(task, ret.top5, armIndex, parsed, profile);
   if (reasoning.calc) {
@@ -313,7 +337,7 @@ export function runAgentSide({ armIndex, doc, parsed, task, profile, scenes }) {
   logStep(
     '최종 근거 선택 및 응답 생성',
     `${reasoning.method} · 인용 ${reasoning.evidence.map((e) => `§${e.id}`).join(', ')}`,
-    'done'
+    'done',
   );
 
   const risk = computeRiskDiagnostics({
@@ -329,7 +353,7 @@ export function runAgentSide({ armIndex, doc, parsed, task, profile, scenes }) {
   const localTotalMs = Math.max(0.2, Math.round((performance.now() - t0) * 100) / 100);
   const realSceneCount = scenes?.length || 4;
   const projectedAgentSec =
-    armIndex === 0
+    doc.format === 'HTML'
       ? Math.round((realSceneCount * 3.1 + Math.min(8, doc.size / 22000)) * 10) / 10 // e.g., ~14.8s for 4 viewports + heavy DOM
       : Math.round((0.28 + Math.min(0.45, doc.size / 25000)) * 100) / 100; // e.g., ~0.38s direct structured fetch
 

@@ -6,7 +6,11 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
   wrap.className = 'browser-frame';
 
   const hostLabel = (() => {
-    try { return new URL(url).hostname; } catch { return url || 'webpage'; }
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return url || 'webpage';
+    }
   })();
 
   if (!scenes || !scenes.length) {
@@ -28,16 +32,14 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
   const scanning = Boolean(state.scanning);
 
   const curScene = scenes[currentIdx];
-  const burntTokens = scenes
-    .slice(0, currentIdx + 1)
-    .reduce((acc, s) => acc + (s.visionTokens || 1105), 0);
+  const burntTokens = scenes.slice(0, currentIdx + 1).reduce((acc, s) => acc + (s.visionTokens || 1105), 0);
 
   const chrome = document.createElement('div');
   chrome.className = 'browser-chrome';
   chrome.innerHTML = `
     <span class="traffic-dots"><i></i><i></i><i></i></span>
-    <span class="browser-url-pill">${curScene.title}</span>
-    <span class="vision-metric">시각 토큰 ${burntTokens.toLocaleString('ko-KR')}</span>
+    <span class="browser-url-pill"><i data-icon="lock-keyhole" data-size="12"></i>${hostLabel}</span>
+    <button type="button" class="chrome-zoom" title="장면 확대" aria-label="장면 확대" data-icon="expand" data-size="15"></button>
   `;
 
   const viewport = document.createElement('div');
@@ -55,14 +57,32 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
   beam.className = 'scan-beam';
   plane.appendChild(beam);
 
+  chrome.querySelector('button').onclick = () => {
+    const viewer = document.createElement('dialog');
+    viewer.className = 'zoom-viewer';
+    viewer.innerHTML = '<form method="dialog"><button aria-label="닫기">×</button></form>';
+    viewer.append(viewport.cloneNode(true));
+    viewer.addEventListener('close', () => viewer.remove());
+    viewer.onclick = (e) => {
+      if (e.target === viewer) viewer.close();
+    };
+    document.body.appendChild(viewer);
+    viewer.showModal();
+  };
+  viewport.style.aspectRatio = curScene.width + '/' + curScene.height;
   if (showOverlay && curScene.items?.length) {
     // Show clean spotlight: selected item OR at most 2 well-separated focal callouts so the photo never looks noisy
     let itemsToDraw;
     if (activeItemIdx >= 0) {
       itemsToDraw = [curScene.items[activeItemIdx]].filter(Boolean);
     } else {
-      const priority = curScene.items.filter((it) => it.type === 'exception' || it.type === 'noise' || it.type === 'fact');
-      itemsToDraw = (priority.length ? priority : curScene.items).slice(0, 2);
+      const priority = curScene.items.filter(
+        (it) => it.type === 'exception' || it.type === 'noise' || it.type === 'fact',
+      );
+      itemsToDraw =
+        currentIdx === 0
+          ? [curScene.items.find((it) => it.label === '브랜드 제목') || curScene.items[0]]
+          : (priority.length ? priority : curScene.items).slice(0, 1);
     }
 
     for (const item of itemsToDraw) {
@@ -80,6 +100,12 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
       tag.className = 'bbox-tag';
       tag.textContent = item.label;
       boxEl.appendChild(tag);
+      if (scanning) {
+        boxEl.insertAdjacentHTML(
+          'beforeend',
+          '<svg aria-hidden="true" class="probe" width="22" height="25" viewBox="0 0 22 25"><path fill="#653bff" stroke="white" stroke-width="1.5" stroke-linejoin="round" d="M2 2 20 13.5 12.5 14.5 9 22Z"/></svg>',
+        );
+      }
       plane.appendChild(boxEl);
     }
   }
@@ -90,39 +116,45 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
   controls.className = 'stage-controls';
   controls.innerHTML = `
     <div class="ctrl-group">
-      <button type="button" class="soft-btn" data-act="prev" ${currentIdx <= 0 ? 'disabled' : ''}>이전</button>
+      <button type="button" class="soft-btn" data-act="prev" ${currentIdx <= 0 ? 'disabled' : ''} aria-label="이전 장면" data-icon="chevron-left"></button>
       <span class="tnum" style="font-size:12px;font-weight:600;color:var(--muted);padding:0 4px">${String(currentIdx + 1).padStart(2, '0')} / ${String(scenes.length).padStart(2, '0')}</span>
-      <button type="button" class="soft-btn" data-act="next" ${currentIdx >= scenes.length - 1 ? 'disabled' : ''}>다음</button>
+      <button type="button" class="soft-btn" data-act="next" ${currentIdx >= scenes.length - 1 ? 'disabled' : ''} aria-label="다음 장면" data-icon="chevron-right"></button>
     </div>
     <div class="ctrl-group">
-      <button type="button" class="soft-btn ${showOverlay ? 'on' : ''}" data-act="overlay">인식 표시</button>
-      ${onCaptureLive ? '<button type="button" class="soft-btn" data-act="shot">실시간 캡처</button>' : ''}
+      <button type="button" class="soft-btn ${showOverlay ? 'on' : ''}" data-act="overlay" data-icon="scan" data-size="15">인식 표시</button>
+      ${onCaptureLive ? '<button type="button" class="soft-btn" data-act="shot" data-icon="camera" data-size="15">화면 캡처</button>' : ''}
     </div>
   `;
 
-  controls.querySelector('[data-act="prev"]').onclick = () => onSceneChange?.({ sceneIndex: Math.max(0, currentIdx - 1), itemIndex: -1 });
-  controls.querySelector('[data-act="next"]').onclick = () => onSceneChange?.({ sceneIndex: Math.min(scenes.length - 1, currentIdx + 1), itemIndex: -1 });
-  controls.querySelector('[data-act="overlay"]').onclick = () => onSceneChange?.({ showOverlay: !showOverlay });
+  controls.querySelector('[data-act="prev"]').onclick = () =>
+    onSceneChange?.({ sceneIndex: Math.max(0, currentIdx - 1), itemIndex: -1 });
+  controls.querySelector('[data-act="next"]').onclick = () =>
+    onSceneChange?.({ sceneIndex: Math.min(scenes.length - 1, currentIdx + 1), itemIndex: -1 });
+  controls.querySelector('[data-act="overlay"]').onclick = () =>
+    onSceneChange?.({ showOverlay: !showOverlay });
   const shotBtn = controls.querySelector('[data-act="shot"]');
   if (shotBtn && onCaptureLive) shotBtn.onclick = onCaptureLive;
 
   const caption = document.createElement('div');
   caption.className = 'scene-caption';
-  caption.textContent = curScene.statusNote || '';
+  caption.textContent =
+    (curScene.items?.[activeItemIdx]?.value || curScene.title) +
+    ' · 시각 토큰 ' +
+    burntTokens.toLocaleString('ko-KR');
 
   wrap.append(chrome, viewport, controls, caption);
   return { element: wrap, isXray: false };
 }
 
-export function renderDomXray(parsedA, factsA) {
+export function renderDomXray(parsedA, factsA, evidence = [], format = 'HTML') {
   const box = document.createElement('div');
   box.className = 'xray-box';
   const firstFact = factsA.firstCoreFactRow || '?';
 
   box.innerHTML = `
     <div class="xray-head">
-      <span>HTML 탐색 순서 (총 ${parsedA.rows.length}행 중 비본문 노이즈 ${parsedA.telemetry.noiseRowCount}행)</span>
-      <span class="tnum" style="color:var(--warn)">첫 핵심 정보 ${firstFact}번째</span>
+      <span>${format} · 전체 ${parsedA.rows.length}행</span>
+      <span class="tnum" style="color:var(--warn)">첫 핵심 정보 ${firstFact === '?' ? '미발견' : firstFact + '행'}</span>
     </div>
   `;
 
@@ -130,7 +162,10 @@ export function renderDomXray(parsedA, factsA) {
   stream.className = 'xray-stream';
 
   const sampleRows = [];
-  parsedA.rows.filter((r) => r.nav).slice(0, 7).forEach((r) => sampleRows.push(r));
+  parsedA.rows
+    .filter((r) => r.nav)
+    .slice(0, 7)
+    .forEach((r) => sampleRows.push(r));
   if (parsedA.telemetry.noiseRowCount > 7) {
     sampleRows.push({
       id: '…',
@@ -140,11 +175,14 @@ export function renderDomXray(parsedA, factsA) {
   }
   parsedA.coreRows.slice(0, 9).forEach((r) => sampleRows.push(r));
 
+  const matched = new Set(evidence.map((row) => row.id));
+  for (const row of evidence) if (!sampleRows.some((r) => r.id === row.id)) sampleRows.push(row);
   for (const r of sampleRows) {
     const isNoise = r.nav || r.footer;
     const row = document.createElement('div');
     row.className = `xray-line ${isNoise ? 'noise' : 'core'}`;
     row.innerHTML = `<span class="ln">${r.id === '…' ? '…' : `${r.id}행`}</span><span></span>`;
+    if (matched.has(r.id)) row.classList.add('focus-row');
     row.lastElementChild.textContent = r.text.slice(0, 108);
     stream.appendChild(row);
   }

@@ -1,14 +1,15 @@
 // Agency-Grade Flat Dual Comparison Panels: A (기존 홈페이지) vs B (WebforAI 최적화).
 // Zero nested pastel boxes — pure editorial typography, hairline dividers, and crisp human Korean labels.
 
-import { createVisualStage, renderDomXray } from './visual-stage.js?v=20261221b';
+import { icon } from './icons.js?v=studio1';
+import { createVisualStage, renderDomXray } from './visual-stage.js?v=studio1';
 
 const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
 
 function copyWithFeedback(text, btn) {
   const orig = btn.textContent;
-  navigator.clipboard
-    .writeText(text)
+  Promise.resolve()
+    .then(() => navigator.clipboard.writeText(text))
     .then(() => {
       btn.textContent = '복사됨';
       setTimeout(() => (btn.textContent = orig), 1500);
@@ -26,7 +27,7 @@ function renderAnswerAndRisks(armResult, armIndex, onInspect) {
   const kicker = document.createElement('div');
   kicker.className = 'answer-kicker';
   kicker.innerHTML = `
-    <span class="k-title">${armIndex === 1 ? 'WebforAI 근거 검증 답변' : '기존 웹 기반 AI 답변'}</span>
+    <span class="k-title">${armIndex === 1 ? '비교 문서 답변' : '기존 웹 답변'}</span>
     <span class="k-method">${armResult.method}</span>
   `;
   sec.appendChild(kicker);
@@ -47,7 +48,7 @@ function renderAnswerAndRisks(armResult, armIndex, onInspect) {
       metaLine.appendChild(calc);
     }
     if (armResult.evidence?.length) {
-      for (const ev of armResult.evidence.slice(0, 2)) {
+      for (const ev of armResult.evidence) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'cite-link';
@@ -84,31 +85,46 @@ function renderAnswerAndRisks(armResult, armIndex, onInspect) {
   return sec;
 }
 
-function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, onTabChange, onInspect, onDownload }) {
+function renderWebforAITabs({
+  agentB,
+  docB,
+  parsedB,
+  docA,
+  parsedA,
+  profile,
+  activeTab,
+  onTabChange,
+  onInspect,
+  onDownload,
+}) {
   const wrap = document.createElement('div');
+  wrap.className = 'structured';
   wrap.style.display = 'grid';
   wrap.style.gap = '16px';
 
   const tabs = [
-    ['card', '구조화 데이터'],
+    ['card', '핵심 정보'],
     ['jsonld', 'JSON-LD'],
-    ['markdown', 'Markdown · llms.txt'],
-    ['diff', '노이즈 비교'],
+    ['markdown', docB.supplied ? '원본' : 'Markdown'],
+    ['diff', '구조 비교'],
   ];
 
   const bar = document.createElement('div');
   bar.className = 'subtabs';
+  if (docB.supplied && !docB.jsonLd) tabs.splice(1, 1);
   for (const [key, label] of tabs) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'subtab' + (activeTab === key ? ' active' : '');
     b.textContent = label;
+    b.setAttribute('aria-pressed', activeTab === key);
     b.onclick = () => onTabChange?.(key);
     bar.appendChild(b);
   }
   wrap.appendChild(bar);
 
   const pane = document.createElement('div');
+  pane.className = 'data-pane';
 
   if (activeTab === 'card') {
     const sheet = document.createElement('div');
@@ -117,11 +133,10 @@ function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, 
     const head = document.createElement('div');
     head.className = 'entity-sheet-head';
     head.innerHTML = `
-      <div>
-        <h4></h4>
+      <div><h4></h4>
         <p class="entity-cat" style="font-size:12.5px;color:var(--muted);margin-top:3px"></p>
       </div>
-      <span class="schema-tag">${profile.schemaType}${profile.faqs.length ? ' · FAQPage' : ''}</span>
+      <span class="schema-tag">${profile.schemaType}${profile.faqs.length && !docB.supplied ? ' · FAQPage' : ''}</span>
     `;
     head.querySelector('h4').textContent = profile.name;
     head.querySelector('.entity-cat').textContent = profile.categoryKo;
@@ -135,9 +150,36 @@ function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, 
       const r = document.createElement('div');
       r.className = 'prop-row';
       r.innerHTML = `<span class="prop-key"></span><span class="prop-val${isAlert ? ' alert' : ''}"></span><span class="prop-ref"></span>`;
-      r.children[0].textContent = key;
-      r.children[1].textContent = val;
+      const symbol =
+        {
+          위치: 'map-pin',
+          '직통 문의': 'phone',
+          '수용 규모': 'users',
+          '점심 운영': 'sun',
+          '저녁 운영': 'moon',
+          '운영 정보': 'clock-3',
+          가격: 'coins',
+          '예약 공지': 'calendar-days',
+        }[key] || 'info';
+      r.children[0].innerHTML = icon(symbol, 15) + key;
+      r.children[1].textContent = val.replace(/^(점심|저녁) 매일 /, '매일 ').replaceAll(' | ', '  ·  ');
+      const source = refText.match(/(\d+)행/);
+      if (source) {
+        const link = document.createElement('button');
+        link.className = 'prop-ref';
+        link.type = 'button';
+        link.textContent = refText;
+        link.onclick = () => onInspect(docB.supplied ? 1 : 0, +source[1]);
+        r.children[2].replaceWith(link);
+      }
       r.children[2].textContent = refText;
+      const match = agentB.evidence.some(
+        (row) =>
+          (source && (docB.supplied ? row.id === +source[1] : row.sourceIds?.includes(+source[1]))) ||
+          (val.length > 3 && row.text.includes(val)),
+      );
+      if (match) r.classList.add('hit');
+      r.style.setProperty('--row', rows.children.length);
       rows.appendChild(r);
     };
 
@@ -146,28 +188,33 @@ function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, 
     if (profile.capacity) addProp('수용 규모', profile.capacity);
     if (profile.price) addProp('가격', profile.price.slice(0, 52));
 
-    for (const op of profile.operations.slice(0, 3)) {
-      const lbl = /점심|중식/.test(op.text) ? '점심 운영' : /저녁|야간/.test(op.text) ? '저녁 운영' : '운영 정보';
-      addProp(lbl, op.text, `원문 ${op.ids[0]}행`);
+    for (const op of profile.operations) {
+      const lbl = /점심|중식/.test(op.text)
+        ? '점심 운영'
+        : /저녁|야간/.test(op.text)
+          ? '저녁 운영'
+          : '운영 정보';
+      addProp(lbl, op.text, `${docB.supplied ? 'B' : 'A'} ${op.ids[0]}행`);
     }
 
-    for (const ex of profile.exceptions.slice(0, 2)) {
+    for (const ex of profile.exceptions) {
       const isDress = /복장|dress/i.test(ex.text);
       const isNotice = /예약|변경/.test(ex.text);
       const lbl = isDress ? '복장 규정' : isNotice ? '예약 공지' : '주의 규정';
-      const cleaned = ex.text
-        .replace(/^\*\s*/, '')
-        .replace(/^복장 규정\s*\(([^)]+)\)\s*·\s*/i, '$1 · ');
-      addProp(lbl, cleaned, isNotice ? '운영 공지' : '주의 사항', true);
+      const cleaned = ex.text.replace(/^\*\s*/, '').replace(/^복장 규정\s*\(([^)]+)\)\s*·\s*/i, '$1 · ');
+      addProp(lbl, cleaned, (docB.supplied ? 'B ' : 'A ') + ex.ids[0] + '행', true);
     }
 
+    if (!rows.children.length) {
+      for (const row of parsedB.rows.slice(0, 10)) addProp(row.id + '행', row.text);
+    }
     sheet.appendChild(rows);
 
-    if (profile.faqs.length) {
+    if (profile.faqs.length && !docB.supplied) {
       const faq = document.createElement('div');
       faq.className = 'faq-clean';
-      faq.innerHTML = `<div class="faq-clean-label">AI 답변 직결 FAQ (${profile.faqs.length}건 자동 구조화)</div>`;
-      for (const f of profile.faqs.slice(0, 2)) {
+      faq.innerHTML = `<div class="faq-clean-label">자주 묻는 질문 (${profile.faqs.length})</div>`;
+      for (const f of profile.faqs) {
         const item = document.createElement('div');
         item.className = 'faq-row';
         item.innerHTML = `<div class="fq"></div><div class="fa"></div>`;
@@ -193,26 +240,32 @@ function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, 
       <pre></pre>
     `;
     code.querySelector('pre').textContent = docB.jsonLdString;
-    code.querySelector('[data-act="copy"]').onclick = (e) => copyWithFeedback(docB.jsonLdString, e.currentTarget);
-    code.querySelector('[data-act="dl"]').onclick = () => onDownload?.('webforai-schema.jsonld', docB.jsonLdString);
+    code.querySelector('[data-act="copy"]').onclick = (e) =>
+      copyWithFeedback(docB.jsonLdString, e.currentTarget);
+    code.querySelector('[data-act="dl"]').onclick = () =>
+      onDownload?.('webforai-schema.jsonld', docB.jsonLdString);
     pane.appendChild(code);
   } else if (activeTab === 'markdown') {
     const code = document.createElement('div');
     code.className = 'code-panel';
-    const combined = `${docB.raw}\n\n---\n# [보조 정비] llms.txt 인덱스\n${docB.llmsTxt}`;
+    const combined = docB.supplied
+      ? docB.raw
+      : `${docB.raw}\n\n---\n# [보조 정비] llms.txt 인덱스\n${docB.llmsTxt}`;
     code.innerHTML = `
       <div class="code-bar">
-        <span class="code-font">Semantic Markdown (${fmtKB(docB.size)}) + llms.txt</span>
+        <span class="code-font">${docB.format} · ${fmtKB(docB.size)}</span>
         <div style="display:flex;gap:6px">
-          <button type="button" data-act="copy-md">MD 복사</button>
+          <button type="button" data-act="copy-md">문서 복사</button>
           <button type="button" data-act="copy-llms">llms.txt 복사</button>
         </div>
       </div>
       <pre></pre>
     `;
     code.querySelector('pre').textContent = combined;
+    code.querySelector('[data-act="copy-llms"]').hidden = !!docB.supplied;
     code.querySelector('[data-act="copy-md"]').onclick = (e) => copyWithFeedback(docB.raw, e.currentTarget);
-    code.querySelector('[data-act="copy-llms"]').onclick = (e) => copyWithFeedback(docB.llmsTxt, e.currentTarget);
+    code.querySelector('[data-act="copy-llms"]').onclick = (e) =>
+      copyWithFeedback(docB.llmsTxt, e.currentTarget);
     pane.appendChild(code);
   } else {
     const effectiveA = docA.realLiveBytes || docA.size;
@@ -221,24 +274,14 @@ function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, 
     diff.className = 'entity-sheet';
     diff.innerHTML = `
       <div class="entity-sheet-head">
-        <h4>노이즈 ${parsedA.telemetry.noiseRowCount}행 제거 · 핵심 사실 보존</h4>
-        <span class="schema-tag">용량 -${reductionPct}%</span>
+        <h4>구절 수와 용량</h4>
+        <span class="schema-tag">${reductionPct > 0 ? '-' : '+'}${Math.abs(reductionPct)}%</span>
       </div>
       <div class="prop-rows">
-        <div class="prop-row">
-          <span class="prop-key">제거된 노이즈</span>
-          <span class="prop-val">글로벌 메뉴, 중복 버튼, 계열사·법무 푸터, 비구조 마크업 (${docB.removedRows}행 제거)</span>
-          <span class="prop-ref">${fmtKB(effectiveA)}</span>
-        </div>
-        <div class="prop-row">
-          <span class="prop-key">정규화 결과</span>
-          <span class="prop-val">엔티티 정체성 · 직통 연락처 단일화 · 운영 및 마감 규정 분리 · JSON-LD FAQPage (${parsedB.rows.length}행)</span>
-          <span class="prop-ref">${fmtKB(docB.size)}</span>
-        </div>
+        <div class="prop-row"><span class="prop-key">기존 웹</span><span class="prop-val">전체 ${parsedA.rows.length}행 · 메뉴 및 하단 ${parsedA.telemetry.noiseRowCount}행</span><span>${fmtKB(effectiveA)}</span></div>
+        <div class="prop-row"><span class="prop-key">비교 문서</span><span class="prop-val">전체 ${parsedB.rows.length}행 · 메뉴 및 하단 ${parsedB.telemetry.noiseRowCount}행</span><span>${fmtKB(docB.size)}</span></div>
       </div>
-      <div style="margin-top:14px">
-        <button type="button" class="text-action" data-act="lineage">줄별 원문 대조 열기 →</button>
-      </div>
+      <button type="button" class="text-action" data-act="lineage">${docB.supplied ? 'B 문서 열기' : '줄별 원문 대조 열기'} →</button>
     `;
     diff.querySelector('[data-act="lineage"]').onclick = () => onInspect?.(1, null, 'source');
     pane.appendChild(diff);
@@ -277,61 +320,67 @@ export function renderDualPanels(ctx) {
 
   const isDemoRunning = Boolean(demoState?.active);
   const bDoneDemo = isDemoRunning && demoState.step >= 1;
-  const aDoneDemo = isDemoRunning && demoState.step >= 4;
+  const aDoneDemo = isDemoRunning && demoState.aRatio === 1;
   const effectiveA = docA.realLiveBytes || docA.size;
-
-  // --- ARM A ---
-  const cardA = document.createElement('section');
-  cardA.className = 'arm-card arm-a';
-
-  const aTimeLabel = isDemoRunning
-    ? `${demoState.clockA.toFixed(1)}초`
-    : mode === 'read'
-      ? `${(parsedA.parseMs + factsA.extractMs).toFixed(1)} ms`
-      : mode === 'llm'
-        ? `${tokens.primary.aRaw.toLocaleString('ko-KR')}`
-        : `${agentA.projectedAgentSec}초`;
-
-  const aMetricLabels =
-    mode === 'llm'
-      ? [
-          ['원본 HTML 토큰', `${tokens.primary.aRaw.toLocaleString('ko-KR')}`],
-          ['본문 텍스트 토큰', `${tokens.primary.aBody.toLocaleString('ko-KR')}`],
-          ['시각 토큰(스크롤)', `${tokens.vision.total.toLocaleString('ko-KR')}`],
-          ['문서 크기', fmtKB(effectiveA)],
-        ]
-      : mode === 'read'
+  const fmt = (v) => v.toLocaleString('ko-KR');
+  function arm(isB) {
+    const card = document.createElement('section');
+    const parsed = isB ? parsedB : parsedA;
+    const agent = isB ? agentB : agentA;
+    const facts = isB ? factsB : factsA;
+    const raw = isB ? tokens.primary.bRaw : tokens.primary.aRaw;
+    const size = ['hard-drive', '문서 크기', fmtKB(isB ? docB.size : effectiveA)];
+    const first = [
+      'file-search',
+      '첫 핵심 정보',
+      facts.firstCoreFactRow ? facts.firstCoreFactRow + '행' : '—',
+    ];
+    const metrics =
+      mode === 'llm'
         ? [
-            ['파싱·추출', `${(parsedA.parseMs + factsA.extractMs).toFixed(1)} ms`],
-            ['문서 크기', fmtKB(effectiveA)],
-            ['첫 핵심 정보', factsA.firstCoreFactRow ? `${factsA.firstCoreFactRow}번째` : '—'],
-            ['추출 값', `${factsA.count}건`],
+            ['layers-3', '문서 토큰', fmt(raw)],
+            ['file-text', '본문 토큰', fmt(isB ? tokens.primary.bBody : tokens.primary.aBody)],
+            ['scan-eye', '시각 토큰', (isB ? docB : docA).format === 'HTML' ? fmt(tokens.vision.total) : '0'],
+            size,
           ]
-        : [
-            ['에이전트 탐색', aTimeLabel],
-            ['문서 크기', fmtKB(effectiveA)],
-            ['비본문 노이즈', `${parsedA.telemetry.noisePct}%`],
-            ['첫 핵심 정보', factsA.firstCoreFactRow ? `${factsA.firstCoreFactRow}번째` : '—'],
-          ];
-
-  const aDotCls = isDemoRunning && !aDoneDemo ? 'scanning' : 'warn';
-  const aDotText = isDemoRunning ? (aDoneDemo ? '탐색 완료 (지연)' : '화면 스캔 중') : `비본문 노이즈 ${parsedA.telemetry.noisePct}%`;
-
-  cardA.innerHTML = `
-    <div class="arm-head">
-      <div class="arm-title">
-        <span class="arm-badge-letter">A</span>
-        <div>
-          <h3>기존 홈페이지</h3>
-          <div class="sub">${docA.format} 원문 · ${docA.via}</div>
+        : mode === 'read'
+          ? [
+              ['timer', '파싱·추출', (parsed.parseMs + facts.extractMs).toFixed(2) + ' ms'],
+              ['scan-text', '추출 정보', facts.count + '건'],
+              first,
+              size,
+            ]
+          : [
+              ['clock-3', '탐색 시간', agent.projectedAgentSec + '초'],
+              ['layers-3', '입력 토큰', fmt(raw)],
+              ['file-search', '답변 근거', agent.evidence[0]?.id ? agent.evidence[0].id + '행' : '—'],
+              size,
+            ];
+    const done = isB ? bDoneDemo : aDoneDemo;
+    const name = isB ? (docB.supplied ? '지정한 웹' : 'AI 최적화 웹') : '기존 웹';
+    const kind = isB ? (docB.supplied ? docB.format : 'WebforAI') : docA.format;
+    card.className =
+      'arm-card arm-' + (isB ? 'b' : 'a') + (isDemoRunning ? (done ? ' resolved' : ' resolving') : '');
+    card.innerHTML = `
+      <div class="arm-head">
+        <div class="arm-title">
+          <span class="arm-badge-letter">${isB ? 'B' : 'A'}</span>
+          <h3>${name}</h3><span class="kind">${kind}</span>
         </div>
+        ${
+          isDemoRunning
+            ? `<span class="read-state">${icon(done ? 'circle-check' : 'scan-line', 16)} ${done ? '탐색 완료' : '탐색 중'}</span>`
+            : `<button class="view-doc">${icon(isB ? 'code-xml' : 'file-text', 16)}${isB ? '문서 보기' : '원문 보기'}</button>`
+        }
       </div>
-      <span class="dot-status ${aDotCls}"><i></i>${aDotText}</span>
-    </div>
-    <dl class="arm-metrics">
-      ${aMetricLabels.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}
-    </dl>
-  `;
+      <dl class="arm-metrics">
+        ${metrics.map(([symbol, k, v]) => `<div><dt>${icon(symbol, 14)}${k}</dt><dd class="${v.length > 9 ? 'tight' : v.length > 7 ? 'dense' : ''}">${v}</dd></div>`).join('')}
+      </dl>`;
+    const open = card.querySelector('.view-doc');
+    if (open) open.onclick = () => onInspect(isB ? 1 : 0, null, 'raw');
+    return card;
+  }
+  const cardA = arm(false);
 
   const bodyA = document.createElement('div');
   bodyA.className = 'arm-body';
@@ -351,7 +400,7 @@ export function renderDualPanels(ctx) {
     });
     if (stageRes.isXray) {
       bodyA.appendChild(stageRes.element);
-      bodyA.appendChild(renderDomXray(parsedA, factsA));
+      bodyA.appendChild(renderDomXray(parsedA, factsA, agentA.evidence, docA.format));
     } else {
       bodyA.appendChild(stageRes.element);
       if (mode === 'vision' && scenes?.length > 1) {
@@ -360,7 +409,9 @@ export function renderDualPanels(ctx) {
         scenes.forEach((sc, idx) => {
           const tb = document.createElement('button');
           tb.type = 'button';
-          tb.className = 'thumb-btn' + (idx === (isDemoRunning ? demoState.sceneIndex : uiState.sceneIndex) ? ' active' : '');
+          tb.className =
+            'thumb-btn' +
+            (idx === (isDemoRunning ? demoState.sceneIndex : uiState.sceneIndex) ? ' active' : '');
           tb.innerHTML = `<img src="${sc.image}" alt="${sc.title}"><span>0${idx + 1}</span>`;
           tb.onclick = () => onSceneChange?.({ sceneIndex: idx, itemIndex: -1 });
           strip.appendChild(tb);
@@ -371,7 +422,7 @@ export function renderDualPanels(ctx) {
   }
 
   if (mode === 'read') {
-    bodyA.appendChild(renderDomXray(parsedA, factsA));
+    bodyA.appendChild(renderDomXray(parsedA, factsA, [], docA.format));
     const chips = document.createElement('div');
     chips.className = 'fact-chips';
     const filteredA = uiState.factCategory
@@ -410,8 +461,7 @@ export function renderDualPanels(ctx) {
       const waitBox = document.createElement('div');
       waitBox.className = 'answer-section';
       waitBox.innerHTML = `
-        <div class="answer-kicker"><span class="k-title">에이전트 A 탐색 진행 중</span><span class="k-method tnum">${demoState.clockA.toFixed(1)}초</span></div>
-        <div class="answer-prose" style="color:var(--muted)">상단 글로벌 메뉴 노이즈와 이미지를 순차 스크롤하며 근거를 탐색하고 있습니다.</div>
+        <div class="answer-kicker"><span class="k-title">질문에 맞는 근거를 찾고 있습니다</span></div><div class="skeleton"></div>
       `;
       bodyA.appendChild(waitBox);
     }
@@ -453,7 +503,7 @@ export function renderDualPanels(ctx) {
     <span class="tnum">총 ${parsedA.rows.length}행 · 감지 스키마 ${parsedA.telemetry.jsonLdTypes.length ? parsedA.telemetry.jsonLdTypes.length + '종' : '없음'}</span>
     <div class="foot-actions">
       <button type="button" class="text-action" data-act="rows">읽은 구절</button>
-      <button type="button" class="text-action" data-act="raw">원문 HTML</button>
+      <button type="button" class="text-action" data-act="raw">원문 ${docA.format}</button>
     </div>
   `;
   footA.querySelector('[data-act="rows"]').onclick = () => onInspect?.(0, null, 'rows');
@@ -461,61 +511,18 @@ export function renderDualPanels(ctx) {
   cardA.append(bodyA, footA);
 
   // --- ARM B ---
-  const cardB = document.createElement('section');
-  cardB.className = 'arm-card arm-b' + (bDoneDemo ? ' winner-glow' : '');
-
-  const bTimeLabel = isDemoRunning
-    ? `${demoState.clockB.toFixed(2)}초`
-    : mode === 'read'
-      ? `${(parsedB.parseMs + factsB.extractMs).toFixed(1)} ms`
-      : mode === 'llm'
-        ? `${tokens.primary.bRaw.toLocaleString('ko-KR')}`
-        : `${agentB.projectedAgentSec}초`;
-
-  const bMetricLabels =
-    mode === 'llm'
-      ? [
-          ['구조화 문서 토큰', `${tokens.primary.bRaw.toLocaleString('ko-KR')}`],
-          ['원본 대비 절감', `-${tokens.primary.rawReductionPct}%`],
-          ['시각 토큰 필요량', '0'],
-          ['문서 크기', fmtKB(docB.size)],
-        ]
-      : mode === 'read'
-        ? [
-            ['파싱·추출', `${(parsedB.parseMs + factsB.extractMs).toFixed(1)} ms`],
-            ['문서 크기', fmtKB(docB.size)],
-            ['첫 핵심 정보', factsB.firstCoreFactRow ? `${factsB.firstCoreFactRow}번째` : '2번째'],
-            ['추출 값', `${factsB.count}건`],
-          ]
-        : [
-            ['에이전트 조회', bTimeLabel],
-            ['문서 크기', fmtKB(docB.size)],
-            ['핵심 정보 밀도', `${parsedB.telemetry.htmlSignalPct}%`],
-            ['첫 핵심 정보', factsB.firstCoreFactRow ? `${factsB.firstCoreFactRow}번째` : '2번째'],
-          ];
-
-  cardB.innerHTML = `
-    <div class="arm-head">
-      <div class="arm-title">
-        <span class="arm-badge-letter">B</span>
-        <div>
-          <h3>WebforAI 최적화</h3>
-          <div class="sub">구조화 엔티티 · Schema.org · Markdown</div>
-        </div>
-      </div>
-      <span class="dot-status ok"><i></i>${bDoneDemo ? `${agentB.projectedAgentSec}초 선착 완료` : `정보 밀도 ${parsedB.telemetry.htmlSignalPct}%`}</span>
-    </div>
-    <dl class="arm-metrics">
-      ${bMetricLabels.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}
-    </dl>
-  `;
-
+  if (ctx.holdB) {
+    grid.append(cardA);
+    return grid;
+  }
+  const cardB = arm(true);
   const bodyB = document.createElement('div');
   bodyB.className = 'arm-body';
 
   if (mode === 'cockpit' || mode === 'vision' || mode === 'read') {
     bodyB.appendChild(
       renderWebforAITabs({
+        agentB,
         docB,
         parsedB,
         docA,
@@ -525,7 +532,7 @@ export function renderDualPanels(ctx) {
         onTabChange: onBTabChange,
         onInspect,
         onDownload,
-      })
+      }),
     );
   }
 
@@ -562,7 +569,11 @@ export function renderDualPanels(ctx) {
   }
 
   if (mode === 'cockpit' || mode === 'agent' || mode === 'vision') {
-    bodyB.appendChild(renderAnswerAndRisks(agentB, 1, onInspect));
+    if (isDemoRunning && !bDoneDemo) {
+      const skeleton = document.createElement('div');
+      skeleton.className = 'skeleton';
+      bodyB.appendChild(skeleton);
+    } else bodyB.appendChild(renderAnswerAndRisks(agentB, 1, onInspect));
   }
 
   if (mode === 'agent') {
@@ -587,7 +598,7 @@ export function renderDualPanels(ctx) {
     const code = document.createElement('div');
     code.className = 'code-panel';
     code.innerHTML = `
-      <div class="code-bar"><span class="code-font">B · WebforAI 입력 프롬프트 (${tokens.primary.bPrompt} tok)</span><button type="button" data-act="cp">복사</button></div>
+      <div class="code-bar"><span class="code-font">B · 1차 검색 입력 프롬프트 (${tokens.primary.bPrompt} tok)</span><button type="button" data-act="cp">복사</button></div>
       <pre></pre>
     `;
     code.querySelector('pre').textContent = tokens.promptB;
@@ -598,28 +609,29 @@ export function renderDualPanels(ctx) {
   const footB = document.createElement('div');
   footB.className = 'arm-foot';
   footB.innerHTML = `
-    <span class="tnum">핵심 ${parsedB.rows.length}행 · 노이즈 0건 · 원문 행 번호 추적 연결</span>
+    <span class="tnum">총 ${parsedB.rows.length}행 · ${docB.supplied ? '직접 지정' : '자동 구조화'}</span>
     <div class="foot-actions">
-      <button type="button" class="text-action" data-act="source">원문 대조</button>
-      <button type="button" class="text-action" data-act="pack">WebforAI 코드 저장</button>
+      <button type="button" class="text-action" data-act="source">${docB.supplied ? '읽은 구절' : '원문 대조'}</button>
+      <button type="button" class="text-action" data-act="pack">${docB.supplied ? 'B 문서 저장' : 'WebforAI 코드 저장'}</button>
     </div>
   `;
   footB.querySelector('[data-act="source"]').onclick = () => onInspect?.(1, null, 'source');
   footB.querySelector('[data-act="pack"]').onclick = () =>
     onDownload?.(
-      'webforai-package.json',
+      docB.supplied ? 'document-b.json' : 'webforai-package.json',
       JSON.stringify(
         {
           url: docB.url,
           entity: profile.name,
           schemaType: profile.schemaType,
           jsonLd: docB.jsonLd,
-          markdown: docB.raw,
+          format: docB.format,
+          [docB.format === 'Markdown' ? 'markdown' : 'raw']: docB.raw,
           llmsTxt: docB.llmsTxt,
         },
         null,
-        2
-      )
+        2,
+      ),
     );
   cardB.append(bodyB, footB);
 

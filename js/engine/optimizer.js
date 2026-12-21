@@ -5,7 +5,7 @@
 //   3. Ultra-clean Semantic Markdown with §ID source lineage back to A
 //   4. Lightweight auxiliary llms.txt index snippet
 
-import { byteLength, cleanText, parseDocument } from './parser.js';
+import { byteLength, cleanText, parseDocument } from './parser.js?v=studio1';
 
 const VALUE_RE = /\p{N}|[\w.+-]+@[\w.-]+\.\w+|https?:\/\//u;
 const RULE_RE =
@@ -27,7 +27,10 @@ const LABEL_MAP = {
 function stripPoliteFluff(s) {
   const cleaned = s
     .replace(/\s*\[고객응대근로자 보호를 위한 안내\][\s\S]*$/i, '')
-    .replace(/\s*(?:고객\s*(?:여러분들?|님들?)의\s*)?(?:너그러운\s*)?양해(?:를)?\s*부탁\s*드립니다[.!]?\s*(?:감사합니다[.!]?)?$/, '')
+    .replace(
+      /\s*(?:고객\s*(?:여러분들?|님들?)의\s*)?(?:너그러운\s*)?양해(?:를)?\s*부탁\s*드립니다[.!]?\s*(?:감사합니다[.!]?)?$/,
+      '',
+    )
     .replace(/(제한|금지|운영|적용)하고\s*있사오니\s*$/, '$1')
     .replace(/^.{1,34}에서는 고객님께 [^0-9.!?]{1,50}제공하기 위하여 (?=입장 시 )/, '')
     .trim();
@@ -69,6 +72,8 @@ function detectEntityType(allText, url) {
   if (/다이닝|레스토랑|중식|한식|일식|파인 다이닝|dinner|lunch|restaurant|홍연/i.test(allText)) {
     return { schemaType: 'Restaurant', categoryKo: '파인 다이닝 · 레스토랑' };
   }
+  if (/박물관|museum/i.test(allText))
+    return { schemaType: 'TouristAttraction', categoryKo: '문화관광 · 박물관' };
   if (/패키지|항공권|료칸|여행|특별약관|출발확정|tour|travel|package/i.test(allText)) {
     return { schemaType: 'TouristTrip', categoryKo: '여행 · 관광 패키지' };
   }
@@ -80,23 +85,33 @@ function detectEntityType(allText, url) {
 
 function extractEntityProfile(source, parsed, structuredLines) {
   const fullCore = structuredLines.map((l) => l.text).join('\n');
-  const titleRow = parsed.telemetry.title || structuredLines.find((l) => l.isTitle)?.text || new URL(source.url).hostname;
+  const titleRow =
+    parsed.telemetry.title || structuredLines.find((l) => l.isTitle)?.text || new URL(source.url).hostname;
   const cleanName = titleRow.split('|')[0].trim();
-  const { schemaType, categoryKo } = detectEntityType(fullCore + ' ' + titleRow, source.url);
+  const { schemaType, categoryKo } = detectEntityType(
+    source.format === 'HTML' ? fullCore + ' ' + titleRow : titleRow,
+    source.url,
+  );
 
   // Extract structured slots with exact lineage IDs
   const findSlot = (re) => structuredLines.find((l) => re.test(l.text));
 
   const locationLine = findSlot(/(?:위치|주소)\s*·|(?:\d+\s*층|강남구|수성구|군산시|테헤란로)/i);
-  const directPhoneMatch = fullCore.match(/(?:직통\s*문의|문의전화|대표전화|상담문의|전화번호)\s*·?\s*((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/i)
-    || fullCore.match(/((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/);
+  const directPhoneMatch =
+    fullCore.match(
+      /(?:직통\s*문의|문의전화|대표전화|상담문의|전화번호)\s*·?\s*((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/i,
+    ) || fullCore.match(/((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/);
   const capacityLine = findSlot(/(?:수용 규모|좌석|정원|최소 출발)\s*·|\d+\s*석/i);
   const priceLine = findSlot(/(?:상품가격|요금|통합입장권|가격)\s*·|[\d,]+\s*원/i);
   const dressOrRuleLine = findSlot(/(?:복장 규정|제한|특별약관|정기휴관|휴진|주차안내)/i);
 
   // Operations / Hours / Pricing rows
   const operations = structuredLines
-    .filter((l) => l.kind === '표' || /\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}|위약금|입장권/.test(l.text))
+    .filter(
+      (l) =>
+        (l.kind === '표' && source.format === 'HTML') ||
+        /\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}|위약금|입장권/.test(l.text),
+    )
     .slice(0, 6);
   const opSet = new Set(operations.map((o) => o.text));
 
@@ -105,14 +120,23 @@ function extractEntityProfile(source, parsed, structuredLines) {
     .filter(
       (l) =>
         !opSet.has(l.text) &&
-        /입장 마감|주문 마감|접수 마감|제한|금지|휴관|휴진|휴무|위약금|변경되었습니다|별도|유효기간|불포함|야간|복장|특별약관/i.test(l.text)
+        /입장 마감|주문 마감|접수 마감|제한|금지|휴관|휴진|휴무|위약금|변경되었습니다|별도|유효기간|불포함|야간|복장|특별약관/i.test(
+          l.text,
+        ),
     )
     .slice(0, 5);
 
   // Extract footer-only phone/email conflict check
-  const footerPhones = [...new Set(parsed.rows.filter((r) => r.footer).flatMap((r) => r.text.match(/(?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}/g) || []))];
+  const footerPhones = [
+    ...new Set(
+      parsed.rows
+        .filter((r) => r.footer)
+        .flatMap((r) => r.text.match(/(?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}/g) || []),
+    ),
+  ];
   const directPhone = directPhoneMatch ? directPhoneMatch[1] : null;
-  const conflictingFooterPhone = footerPhones.find((p) => directPhone && p.replace(/\D/g, '') !== directPhone.replace(/\D/g, '')) || null;
+  const conflictingFooterPhone =
+    footerPhones.find((p) => directPhone && p.replace(/\D/g, '') !== directPhone.replace(/\D/g, '')) || null;
 
   // Generate Answer-Ready FAQ pairs directly grounded in extracted facts
   const faqs = [];
@@ -120,7 +144,10 @@ function extractEntityProfile(source, parsed, structuredLines) {
   if (dinnerLine) {
     faqs.push({
       q: `${cleanName}의 운영·마감 시간은 어떻게 되나요?`,
-      a: operations.map((o) => o.text).slice(0, 3).join(' / '),
+      a: operations
+        .map((o) => o.text)
+        .slice(0, 3)
+        .join(' / '),
       sourceIds: dinnerLine.ids,
     });
   }
@@ -134,7 +161,9 @@ function extractEntityProfile(source, parsed, structuredLines) {
   if (directPhone || locationLine) {
     faqs.push({
       q: `${cleanName}의 위치와 공식 문의 연락처는 무엇인가요?`,
-      a: [locationLine?.text, directPhone ? `공식 문의 전화: ${directPhone}` : ''].filter(Boolean).join(' · '),
+      a: [locationLine?.text, directPhone ? `공식 문의 전화: ${directPhone}` : '']
+        .filter(Boolean)
+        .join(' · '),
       sourceIds: [...(locationLine?.ids || [])],
     });
   }
@@ -171,7 +200,8 @@ function extractEntityProfile(source, parsed, structuredLines) {
     inLanguage: 'ko-KR',
   };
   if (directPhone) primaryNode.telephone = directPhone;
-  if (locationLine) primaryNode.location = { '@type': 'Place', name: locationLine.text.replace(/^위치\s*·\s*/, '') };
+  if (locationLine)
+    primaryNode.location = { '@type': 'Place', name: locationLine.text.replace(/^위치\s*·\s*/, '') };
   if (openingHours.length) primaryNode.openingHoursSpecification = openingHours;
   if (exceptions.length) {
     primaryNode.additionalProperty = exceptions.slice(0, 4).map((ex, idx) => ({
@@ -237,7 +267,11 @@ export function optimizeForWebforAI(source, parsedA) {
 
   for (const row of usable) {
     // Skip meaningless UI button labels
-    if (/^(자세히 보기|다이닝예약|목록|인쇄하기|다운로드|닫기|매장 이미지|객실 개요|메뉴 자세히 보기|본문 바로가기)$/i.test(row.text)) {
+    if (
+      /^(자세히 보기|다이닝예약|목록|인쇄하기|다운로드|닫기|매장 이미지|객실 개요|메뉴 자세히 보기|본문 바로가기)$/i.test(
+        row.text,
+      )
+    ) {
       dupRemoved++;
       continue;
     }
@@ -303,7 +337,10 @@ export function optimizeForWebforAI(source, parsedA) {
     `> ${profile.description || `${profile.name} 공식 구조화 안내 문서 (WebforAI)`}`,
     ``,
     `## 핵심 운영 정보`,
-    ...compact.filter((c) => c.rank === 1 || c.rank === 2).slice(0, 8).map((c) => `- ${c.text}`),
+    ...compact
+      .filter((c) => c.rank === 1 || c.rank === 2)
+      .slice(0, 8)
+      .map((c) => `- ${c.text}`),
     ``,
     `## 공식 엔드포인트`,
     `- 공식 페이지: ${source.url}`,
@@ -331,14 +368,12 @@ export function optimizeForWebforAI(source, parsedA) {
   };
 
   const parsedB = parseDocument(docB);
-  // Mark B telemetry accurately (100% structured, zero nav/footer noise, rich JSON-LD)
+  // Score the schema and metadata bundled with the generated Markdown.
   parsedB.telemetry.jsonLdBlocks = [profile.jsonLd];
   parsedB.telemetry.jsonLdNodes = profile.jsonLd['@graph'];
   parsedB.telemetry.jsonLdTypes = profile.jsonLd['@graph'].map((n) => n['@type']);
   parsedB.telemetry.title = profile.name;
   parsedB.telemetry.description = profile.description;
-  parsedB.telemetry.htmlSignalPct = 96.4;
-  parsedB.telemetry.noisePct = 3.6;
 
   return { docB, parsedB, profile };
 }

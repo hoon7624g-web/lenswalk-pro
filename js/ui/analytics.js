@@ -1,9 +1,9 @@
+import { icon } from './icons.js?v=studio1';
 // Agency-Crafted Executive Analytics Components.
 // Pure Pretendard tabular-nums typography, restrained dot indicators, zero AI pill bloat.
 
-import { FACT_CATEGORIES } from '../engine/auditor.js';
+import { FACT_CATEGORIES } from '../engine/auditor.js?v=studio1';
 
-const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
 const esc = (s) =>
   String(s ?? '')
     .replaceAll('&', '&amp;')
@@ -11,75 +11,38 @@ const esc = (s) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
-export function renderVerdictShowcase({ docA, parsedA, factsA, agentA, docB, parsedB, factsB, agentB, profile, tokens, audit, onStartDemo, onPrint }) {
-  const realBytesA = docA.realLiveBytes || docA.size;
-  const sizeDropPct = Math.round(((realBytesA - docB.size) / Math.max(1, realBytesA)) * 100);
-  const speedup = Math.round((agentA.projectedAgentSec / Math.max(0.05, agentB.projectedAgentSec)) * 10) / 10;
-
+export function renderVerdictShowcase({ docA, agentA, docB, agentB, tokens, audit }) {
   const wrap = document.createElement('section');
-  wrap.className = 'verdict-showcase';
-  wrap.setAttribute('aria-label', 'A/B 핵심 실증 요약');
-  wrap.innerHTML = `
-    <div class="verdict-top">
-      <div class="verdict-brand">
-        <span class="verdict-entity-pill">${esc(profile.name)}</span>
-        <span class="verdict-sub">${esc(profile.categoryKo)} · ${docA.live ? 'LIVE 실시간 수집 결과' : '실측 캡처 기반 비교'}</span>
-      </div>
-      <div class="verdict-actions">
-        <button type="button" class="btn-dark-ghost" data-act="pdf">PDF 리포트</button>
-        <button type="button" class="btn-dark-white" data-act="demo">
-          <svg class="ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 3.2v9.6L12.5 8 4 3.2z"/></svg>
-          8초 자동 시연
-        </button>
-      </div>
-    </div>
-    <div class="verdict-kpis">
-      <div class="vkpi">
-        <div class="vkpi-label">AI 에이전트 탐색 속도</div>
-        <div class="vkpi-val-row">
-          <span class="vkpi-big">${speedup}<span class="vkpi-unit">배</span></span>
-          <span class="vkpi-delta">단축</span>
-        </div>
-        <div class="vkpi-meta">기존 ${agentA.projectedAgentSec}초 → WebforAI ${agentB.projectedAgentSec}초</div>
-      </div>
-      <div class="vkpi">
-        <div class="vkpi-label">입력 토큰 절감 (GPT-5/4o)</div>
-        <div class="vkpi-val-row">
-          <span class="vkpi-big">${tokens.primary.rawReductionPct}<span class="vkpi-unit">%</span></span>
-          <span class="vkpi-delta">절감</span>
-        </div>
-        <div class="vkpi-meta">${tokens.primary.aRaw.toLocaleString('ko-KR')} → ${tokens.primary.bRaw.toLocaleString('ko-KR')} 토큰</div>
-      </div>
-      <div class="vkpi">
-        <div class="vkpi-label">핵심 정보 발견 순서</div>
-        <div class="vkpi-val-row">
-          <span class="vkpi-big">${factsA.firstCoreFactRow || '?'}<span style="font-weight:400;color:#52525b;margin:0 6px;font-size:24px">→</span>${factsB.firstCoreFactRow || 2}<span class="vkpi-unit">행</span></span>
-          <span class="vkpi-delta">-${sizeDropPct}% 용량</span>
-        </div>
-        <div class="vkpi-meta">${fmtKB(realBytesA)} → ${fmtKB(docB.size)} 경량화</div>
-      </div>
-      <div class="vkpi">
-        <div class="vkpi-label">8축 AI 판독 준비도</div>
-        <div class="vkpi-val-row">
-          <span class="vkpi-big">${audit.overallB}<span class="vkpi-unit">점</span></span>
-          <span class="vkpi-delta">+${audit.overallB - audit.overallA}점</span>
-        </div>
-        <div class="vkpi-meta">기존 웹 ${audit.overallA}점 · 정보 밀도 ${parsedA.telemetry.htmlSignalPct}% → ${parsedB.telemetry.htmlSignalPct}%</div>
-      </div>
-    </div>
-  `;
-
-  wrap.querySelector('[data-act="demo"]').onclick = onStartDemo;
-  wrap.querySelector('[data-act="pdf"]').onclick = onPrint;
+  wrap.className = 'summary';
+  const pct = (a, b) => ((a - b) / Math.max(0.001, a)) * 100;
+  const series = [
+    ['예상 탐색 시간', agentA.projectedAgentSec, agentB.projectedAgentSec, '초', 'clock-3'],
+    ['예상 입력 토큰', tokens.primary.aRaw, tokens.primary.bRaw, '개', 'layers-3'],
+    ['문서 크기', (docA.realLiveBytes || docA.size) / 1024, docB.size / 1024, ' KB', 'hard-drive'],
+    ['판독성 점수', audit.overallA, audit.overallB, '점', 'gauge'],
+  ];
+  const display = (n) => n.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+  wrap.innerHTML = series
+    .map(([label, a, b, unit, symbol], i) => {
+      const diff = i === 3 ? b - a : -pct(a, b);
+      const max = Math.max(1, a, b);
+      return `<div>
+      <header>${icon(symbol, 16)} ${label}</header>
+      <strong>${diff > 0 ? '+' : ''}${display(+diff.toFixed(1))}${i === 3 ? '점' : '%'}</strong>
+      <div class="mini-row"><span>A</span><i style="--w:${(a / max) * 100}%"></i><span>${display(a)}${unit}</span></div>
+      <div class="mini-row"><span>B</span><i style="--w:${(b / max) * 100}%"></i><span>${display(b)}${unit}</span></div>
+    </div>`;
+    })
+    .join('');
   return wrap;
 }
 
-export function renderBurialMap({ parsedA, factsA, parsedB, factsB }) {
+export function renderBurialMap({ parsedA, factsA, parsedB, factsB, onInspect }) {
   const card = document.createElement('section');
   card.className = 'saas-card';
   const totalA = Math.max(1, parsedA.rows.length);
   const totalB = Math.max(1, parsedB.rows.length);
-  const noisePctA = Math.min(82, Math.round((parsedA.telemetry.noiseRowCount / totalA) * 100));
+  const noisePctA = Math.min(100, Math.round((parsedA.telemetry.noiseRowCount / totalA) * 100));
 
   card.innerHTML = `
     <div class="card-head">
@@ -97,30 +60,34 @@ export function renderBurialMap({ parsedA, factsA, parsedB, factsB }) {
         <div class="burial-stat" style="color:var(--warn)">${factsA.firstCoreFactRow || '?'}번째 행</div>
       </div>
       <div class="burial-track-row">
-        <div class="burial-track-label">B · WebforAI (${totalB}행)</div>
+        <div class="burial-track-label">B · 비교 문서 (${totalB}행)</div>
         <div class="burial-track" data-track="b"></div>
-        <div class="burial-stat" style="color:var(--ok-dark)">${factsB.firstCoreFactRow || 2}번째 행</div>
+        <div class="burial-stat" style="color:var(--ok-dark)">${factsB.firstCoreFactRow || '—'}번째 행</div>
       </div>
     </div>
     <p style="font-size:12.5px;color:var(--muted);margin-top:14px">
-      빗금 구간은 AI 크롤러가 본문에 도달하기 전 강제로 통과해야 하는 상단 메뉴·헤더 영역입니다. 각 막대에 마우스를 올리면 해당 정보와 행 번호를 확인할 수 있습니다.
+      빗금은 메뉴와 하단 영역이 차지하는 비율입니다. 색이 있는 막대를 누르면 해당 구절이 열립니다.
     </p>
   `;
 
   const trackA = card.querySelector('[data-track="a"]');
   for (const f of factsA.coreFacts.slice(0, 24)) {
-    const pin = document.createElement('span');
+    const pin = document.createElement('button');
     pin.className = 'burial-pin a';
     pin.style.left = `${Math.max(2, Math.min(98, f.depthPct))}%`;
     pin.title = `기존 웹 ${f.rowId}행 (${f.depthPct}% 지점) · ${f.categoryLabel}: ${f.value}`;
+    pin.setAttribute('aria-label', pin.title);
+    pin.onclick = () => onInspect(0, f.rowId);
     trackA.appendChild(pin);
   }
   const trackB = card.querySelector('[data-track="b"]');
   for (const f of factsB.coreFacts.slice(0, 24)) {
-    const pin = document.createElement('span');
+    const pin = document.createElement('button');
     pin.className = 'burial-pin b';
     pin.style.left = `${Math.max(2, Math.min(98, f.depthPct))}%`;
-    pin.title = `WebforAI ${f.rowId}행 (${f.depthPct}% 지점) · ${f.categoryLabel}: ${f.value}`;
+    pin.title = `비교 문서 ${f.rowId}행 (${f.depthPct}% 지점) · ${f.categoryLabel}: ${f.value}`;
+    pin.setAttribute('aria-label', pin.title);
+    pin.onclick = () => onInspect(1, f.rowId);
     trackB.appendChild(pin);
   }
   return card;
@@ -134,18 +101,22 @@ export function renderTokenAndCostSection({ tokens, uiState, onCostChange, onDow
   head.className = 'card-head';
   head.innerHTML = `
     <div>
-      <h3>주요 LLM 토큰 절감 및 월간 API 비용 시뮬레이터</h3>
-      <div class="meta">브라우저 내 인코딩 계산 · 유료 API 호출 없이 주요 4대 모델 기준 입력량과 예상 비용을 비교합니다.</div>
+      <h3>모델별 토큰과 월간 비용</h3>
+      <div class="meta">모델별 가중치와 예시 단가로 계산합니다. 실제 모델 사용량 및 청구액과 차이가 있을 수 있습니다.</div>
     </div>
     <button type="button" class="text-action" data-act="save-tok">토큰 리포트 JSON 저장 →</button>
   `;
   head.querySelector('[data-act="save-tok"]').onclick = () =>
-    onDownload?.('lenswalk-token-analysis.json', JSON.stringify({ perModel: tokens.perModel, vision: tokens.vision }, null, 2));
+    onDownload?.(
+      'lenswalk-token-analysis.json',
+      JSON.stringify({ perModel: tokens.perModel, vision: tokens.vision }, null, 2),
+    );
   wrap.appendChild(head);
 
   const grid = document.createElement('div');
   grid.className = 'bento-4';
   tokens.perModel.forEach((m, idx) => {
+    const delta = (p) => (p < 0 ? '+' : '') + -p + '%';
     const el = document.createElement('article');
     el.className = 'bento-card';
     el.innerHTML = `
@@ -157,12 +128,12 @@ export function renderTokenAndCostSection({ tokens, uiState, onCostChange, onDow
       <div class="tok-line">
         <span>원본 전체</span>
         <span>${m.aRaw.toLocaleString('ko-KR')} → ${m.bRaw.toLocaleString('ko-KR')}</span>
-        <span class="delta">-${m.rawReductionPct}%</span>
+        <span class="delta">${delta(m.rawReductionPct)}</span>
       </div>
       <div class="tok-line">
         <span>추출 본문</span>
         <span>${m.aBody.toLocaleString('ko-KR')} → ${m.bBody.toLocaleString('ko-KR')}</span>
-        <span class="delta">-${m.bodyReductionPct}%</span>
+        <span class="delta">${delta(m.bodyReductionPct)}</span>
       </div>
       <div class="tok-line">
         <span>1차 검색 입력</span>
@@ -192,7 +163,7 @@ export function renderTokenAndCostSection({ tokens, uiState, onCostChange, onDow
         ${tokens.perModel.map((m) => `<option value="${m.id}" ${m.id === modelId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
       </select>
       <select data-sel="basis" aria-label="비교 기준 선택">
-        <option value="vision" ${costMode === 'vision' ? 'selected' : ''}>시각 인식 + 본문 (${(tokens.vision.total + tokens.primary.aBody).toLocaleString('ko-KR')} 토큰)</option>
+        <option value="vision" ${costMode === 'vision' ? 'selected' : ''}>시각 인식 + 본문 (${(tokens.vision.total + tokens.perModel.find((m) => m.id === modelId).aBody).toLocaleString('ko-KR')} 토큰)</option>
         <option value="raw" ${costMode === 'raw' ? 'selected' : ''}>크롤러 원본 HTML 전체</option>
         <option value="body" ${costMode === 'body' ? 'selected' : ''}>HTML 본문 추출 텍스트</option>
       </select>
@@ -204,19 +175,41 @@ export function renderTokenAndCostSection({ tokens, uiState, onCostChange, onDow
         <small class="tnum">$${res.usdA.toFixed(2)} · 1회 ${res.tokA.toLocaleString('ko-KR')} 토큰</small>
       </div>
       <div class="cost-box">
-        <small>WebforAI 월간 입력 비용</small>
+        <small>비교 문서 월간 입력 비용</small>
         <strong style="color:var(--ink)">₩${res.krwB.toLocaleString('ko-KR')}</strong>
         <small class="tnum">$${res.usdB.toFixed(2)} · 1회 ${res.tokB.toLocaleString('ko-KR')} 토큰</small>
       </div>
       <div class="cost-box save">
-        <small>월간 절감액 (연간 ₩${(res.savedKrw * 12).toLocaleString('ko-KR')})</small>
-        <strong>-₩${res.savedKrw.toLocaleString('ko-KR')} (${res.savedPct}%)</strong>
-        <small class="tnum">매월 $${res.savedUsd.toFixed(2)} 절감 · 환율 ₩1,420/$ 기준</small>
+        <small>월간 차액 (연간 ₩${(res.savedKrw * 12).toLocaleString('ko-KR')})</small>
+        <strong>₩${res.savedKrw.toLocaleString('ko-KR')} (${res.savedPct}%)</strong>
+        <small class="tnum">매월 $${res.savedUsd.toFixed(2)} 차이 · 환율 ₩1,420/$ 기준</small>
       </div>
     </div>
   `;
 
-  sim.querySelector('input[type="range"]').oninput = (e) => onCostChange?.({ monthlyVisits: Number(e.target.value) });
+  const range = sim.querySelector('input[type="range"]');
+  range.oninput = () => {
+    const value = Number(range.value);
+    const next = tokens.computeMonthlyCost(value, modelId, costMode);
+    sim.querySelector('.tnum').textContent = '월 ' + value.toLocaleString('ko-KR') + '회 페이지 조회 기준';
+    const outputs = sim.querySelectorAll('.cost-box');
+    for (const [i, side] of ['A', 'B'].entries()) {
+      outputs[i].querySelector('strong').textContent = '₩' + next['krw' + side].toLocaleString('ko-KR');
+      outputs[i].querySelector('.tnum').textContent =
+        '$' +
+        next['usd' + side].toFixed(2) +
+        ' · 1회 ' +
+        next['tok' + side].toLocaleString('ko-KR') +
+        ' 토큰';
+    }
+    outputs[2].querySelector('small').textContent =
+      '월간 차액 (연간 ₩' + (next.savedKrw * 12).toLocaleString('ko-KR') + ')';
+    outputs[2].querySelector('strong').textContent =
+      '₩' + next.savedKrw.toLocaleString('ko-KR') + ' (' + next.savedPct + '%)';
+    outputs[2].querySelector('.tnum').textContent =
+      '매월 $' + next.savedUsd.toFixed(2) + ' 차이 · 환율 ₩1,420/$ 기준';
+    uiState.monthlyVisits = value;
+  };
   sim.querySelector('[data-sel="model"]').onchange = (e) => onCostChange?.({ costModelId: e.target.value });
   sim.querySelector('[data-sel="basis"]').onchange = (e) => onCostChange?.({ costMode: e.target.value });
   wrap.appendChild(sim);
@@ -224,16 +217,16 @@ export function renderTokenAndCostSection({ tokens, uiState, onCostChange, onDow
   return wrap;
 }
 
-export function renderAuditSection({ audit, preset, mode, uiState, onCategoryFilter, onInspect, onDownload }) {
+export function renderAuditSection({
+  audit,
+  preset,
+  mode,
+  uiState,
+  onCategoryFilter,
+  onInspect,
+  onDownload,
+}) {
   const wrap = document.createElement('div');
-
-  const heading = document.createElement('div');
-  heading.className = 'band-heading';
-  heading.innerHTML = `
-    <h2>8축 AI 기술 판독성 감사로<br><strong>누락 원인을 정확히 진단합니다</strong></h2>
-    <p>추상적인 점수가 아니라 실제 HTML 구조·Schema.org JSON-LD·예외 규정 노출 상태를 항목별로 검증합니다.</p>
-  `;
-  wrap.appendChild(heading);
 
   const card = document.createElement('section');
   card.className = 'saas-card';
@@ -242,9 +235,9 @@ export function renderAuditSection({ audit, preset, mode, uiState, onCategoryFil
   head.className = 'card-head';
   head.innerHTML = `
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-      <h3>기술 감사 매트릭스</h3>
-      <span class="dot-status ${audit.overallA < 55 ? 'scanning' : 'warn'}" style="animation:none"><i></i>기존 홈페이지 ${audit.overallA}점</span>
-      <span class="dot-status ok"><i></i>WebforAI ${audit.overallB}점</span>
+      <h3>판독성 진단 · 8개 항목</h3>
+      <span class="dot-status ${audit.overallA < 55 ? 'warn' : 'ok'}" style="animation:none"><i></i>기존 홈페이지 ${audit.overallA}점</span>
+      <span class="dot-status ${audit.overallB < 55 ? 'warn' : 'ok'}"><i></i>비교 문서 ${audit.overallB}점</span>
     </div>
     <button type="button" class="text-action" data-act="dl-audit">감사 결과 JSON 저장 →</button>
   `;
@@ -252,10 +245,10 @@ export function renderAuditSection({ audit, preset, mode, uiState, onCategoryFil
     onDownload?.('lenswalk-readiness-audit.json', JSON.stringify(audit, null, 2));
   card.appendChild(head);
 
-  if (preset?.realLiveStats?.actualLdJsonIssue) {
+  if (preset?.scenes && preset?.realLiveStats?.actualLdJsonIssue) {
     const callout = document.createElement('div');
     callout.className = 'audit-finding';
-    callout.innerHTML = `<strong>핵심 실측 진단</strong>${esc(preset.realLiveStats.actualLdJsonIssue)}`;
+    callout.innerHTML = `<strong>예시 원문 진단</strong>${esc(preset.realLiveStats.actualLdJsonIssue)}`;
     card.appendChild(callout);
   }
 
@@ -267,7 +260,7 @@ export function renderAuditSection({ audit, preset, mode, uiState, onCategoryFil
         <tr>
           <th>점검 항목</th>
           <th>A · 기존 홈페이지</th>
-          <th>B · WebforAI</th>
+          <th>B · 비교 문서</th>
           <th>진단 해설</th>
         </tr>
       </thead>
@@ -281,7 +274,7 @@ export function renderAuditSection({ audit, preset, mode, uiState, onCategoryFil
             <td><span class="td-status ${x.bStatus}"><i></i>${esc(x.bVal.replaceAll('§', ''))}</span></td>
             <td style="color:var(--ink-dim)">${esc(x.note.replaceAll('§', ''))}</td>
           </tr>
-        `
+        `,
           )
           .join('')}
       </tbody>
@@ -294,7 +287,7 @@ export function renderAuditSection({ audit, preset, mode, uiState, onCategoryFil
     subHead.className = 'card-head';
     subHead.style.marginTop = '28px';
     subHead.innerHTML = `
-      <h3>10대 핵심 사실 추출 대조표 (공통 ${audit.commonCount}건)</h3>
+      <h3>추출 정보 대조표 (공통 ${audit.commonCount}건)</h3>
       <div style="display:flex;gap:5px;flex-wrap:wrap" data-cats></div>
     `;
     const catsWrap = subHead.querySelector('[data-cats]');
@@ -315,13 +308,15 @@ export function renderAuditSection({ audit, preset, mode, uiState, onCategoryFil
     }
     card.appendChild(subHead);
 
-    const rows = uiState.factCategory ? audit.factPairs.filter((p) => p.category === uiState.factCategory) : audit.factPairs;
+    const rows = uiState.factCategory
+      ? audit.factPairs.filter((p) => p.category === uiState.factCategory)
+      : audit.factPairs;
     const pairWrap = document.createElement('div');
     pairWrap.className = 'data-table-wrap';
     pairWrap.innerHTML = `
       <table class="data-table">
         <thead>
-          <tr><th>분류</th><th>추출된 사실 값</th><th>기존 웹 위치</th><th>WebforAI 위치</th></tr>
+          <tr><th>분류</th><th>추출된 사실 값</th><th>기존 웹 위치</th><th>비교 문서 위치</th></tr>
         </thead>
         <tbody></tbody>
       </table>
@@ -330,6 +325,10 @@ export function renderAuditSection({ audit, preset, mode, uiState, onCategoryFil
     for (const p of rows.slice(0, 60)) {
       const tr = document.createElement('tr');
       tr.style.cursor = 'pointer';
+      tr.tabIndex = 0;
+      tr.onkeydown = (e) => {
+        if (e.key === 'Enter') tr.click();
+      };
       tr.onclick = () => onInspect?.(p.bRow ? 1 : 0, p.bRow || p.aRow);
       tr.innerHTML = `
         <td style="color:var(--muted);font-size:12.5px">${esc(p.categoryLabel)}</td>
@@ -352,8 +351,8 @@ export function renderBatchBenchmarkSection({ batchResults, onRunBatch, onSelect
   card.innerHTML = `
     <div class="card-head">
       <div>
-        <h3>실전 고객 질문 4종 일괄 벤치마크</h3>
-        <div class="meta">실제 고객이 AI에 묻는 4가지 질문으로 기존 웹과 WebforAI의 근거 위치·답변 안정성을 동시에 비교합니다.</div>
+        <h3>질문 4개 한 번에 비교하기</h3>
+        <div class="meta">질문을 선택하면 양쪽의 답변과 근거를 볼 수 있습니다.</div>
       </div>
       <button type="button" class="btn-pill-black" data-act="run-batch">4종 질문 일괄 실행</button>
     </div>
@@ -369,8 +368,8 @@ export function renderBatchBenchmarkSection({ batchResults, onRunBatch, onSelect
           <tr>
             <th>고객 질문</th>
             <th>기존 웹 근거 위치</th>
-            <th>WebforAI 근거 위치</th>
-            <th>WebforAI 검증 답변 요약</th>
+            <th>비교 문서 근거 위치</th>
+            <th>비교 문서 검증 답변 요약</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -383,8 +382,8 @@ export function renderBatchBenchmarkSection({ batchResults, onRunBatch, onSelect
       tr.onclick = () => onSelectQuestion?.(r.task);
       tr.innerHTML = `
         <td><strong>${esc(r.task)}</strong></td>
-        <td><span class="td-status ${r.a.risk.riskScore > 50 ? 'fail' : 'warn'}"><i></i>${r.burialA || '?'}행 · 위험 ${r.a.risk.riskScore}</span></td>
-        <td><span class="td-status pass"><i></i>${r.burialB || 2}행 · 위험 ${r.b.risk.riskScore}</span></td>
+        <td><span class="td-status ${r.burialA ? 'pass' : 'warn'}"><i></i>${r.burialA || '?'}행</span></td>
+        <td><span class="td-status ${r.burialB ? 'pass' : 'warn'}"><i></i>${r.burialB || '—'}행</span></td>
         <td style="color:var(--ink-dim);font-size:13px">${esc(r.b.answer.replace(/\n/g, ' ').slice(0, 110))}</td>
       `;
       tbody.appendChild(tr);
@@ -397,7 +396,7 @@ export function renderBatchBenchmarkSection({ batchResults, onRunBatch, onSelect
 export function renderVisionLogSection({ scenes, onSelectSceneItem, onExportCsv }) {
   if (!scenes?.length) return null;
   const allItems = scenes.flatMap((s, sIdx) =>
-    (s.items || []).map((it, iIdx) => ({ ...it, sceneIndex: sIdx, itemIndex: iIdx, sceneTitle: s.title }))
+    (s.items || []).map((it, iIdx) => ({ ...it, sceneIndex: sIdx, itemIndex: iIdx, sceneTitle: s.title })),
   );
   if (!allItems.length) return null;
 
@@ -424,6 +423,10 @@ export function renderVisionLogSection({ scenes, onSelectSceneItem, onExportCsv 
   for (const it of allItems) {
     const tr = document.createElement('tr');
     tr.style.cursor = 'pointer';
+    tr.tabIndex = 0;
+    tr.onkeydown = (e) => {
+      if (e.key === 'Enter') tr.click();
+    };
     tr.onclick = () => onSelectSceneItem?.(it.sceneIndex, it.itemIndex);
     const cls = it.type === 'exception' ? 'fail' : it.type === 'fact' ? 'pass' : 'warn';
     tr.innerHTML = `

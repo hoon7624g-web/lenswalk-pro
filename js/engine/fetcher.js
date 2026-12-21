@@ -40,7 +40,7 @@ function detectFormat(raw, contentType, url) {
 
 function isBlockedPage(raw) {
   return /<title[^>]*>\s*(just a moment|access denied|403 forbidden|404 not found|attention required|cloudflare)/i.test(
-    raw.slice(0, 4000)
+    raw.slice(0, 4000),
   );
 }
 
@@ -77,8 +77,8 @@ export async function fetchLiveDocument(url, signal, onStatus) {
   const errors = [];
 
   // 1. Direct data file (.md, .txt, .json, .jsonld)
-  if (isDirectData) {
-    onStatus?.('데이터 파일 직접 요청 중...');
+  if (isDirectData || parsed.hostname.endsWith('.github.io') || parsed.origin === location.origin) {
+    onStatus?.('원문을 직접 요청하고 있습니다…');
     try {
       const res = await fetch(url, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
@@ -108,7 +108,11 @@ export async function fetchLiveDocument(url, signal, onStatus) {
   }
 
   // 2. Optional Vercel Serverless Proxy (/api/fetch) if available on same origin
-  if (location.protocol.startsWith('http') && !/github\.io$/i.test(location.hostname) && location.hostname !== 'localhost') {
+  if (
+    location.protocol.startsWith('http') &&
+    !/github\.io$/i.test(location.hostname) &&
+    !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  ) {
     try {
       onStatus?.('서버 프록시(/api/fetch)로 원문 HTML 수집 중...');
       const res = await fetch('/api/fetch?url=' + encodeURIComponent(url), {
@@ -224,7 +228,9 @@ export async function fetchLiveDocument(url, signal, onStatus) {
     if (signal?.aborted) throw e;
   }
 
-  throw new Error(`실시간 페이지를 수집하지 못했습니다 (${errors.join(' · ')}). 공개 URL인지 확인하거나 아래 실측 프리셋을 선택해 보세요.`);
+  throw new Error(
+    `실시간 페이지를 수집하지 못했습니다 (${errors.join(' · ')}). 공개 URL인지 확인하거나 예시 사이트을 선택해 보세요.`,
+  );
 }
 
 export async function fetchLiveScreenshot(url, signal, onStatus) {
@@ -262,13 +268,15 @@ export async function fetchLiveScreenshot(url, signal, onStatus) {
     onStatus?.('보조 스크린샷 엔진으로 화면 촬영 중 (Microlink)...');
     const metaRes = await fetch(
       'https://api.microlink.io/?url=' + encodeURIComponent(url) + '&screenshot=true&fullPage=true',
-      { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) }
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) },
     );
     if (metaRes.ok) {
       const json = await metaRes.json();
       const shotUrl = json?.data?.screenshot?.url;
       if (shotUrl) {
-        const imgRes = await fetch(shotUrl, { signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
+        const imgRes = await fetch(shotUrl, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+        });
         if (imgRes.ok) {
           const blob = await imgRes.blob();
           return {

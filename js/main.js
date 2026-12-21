@@ -1,13 +1,13 @@
 // Lenswalk by WebforAI — Main Application Controller
-import { PRESETS, findPresetByUrl } from './data/presets.js?v=20261221b';
-import { normalizePublicUrl, fetchLiveDocument, fetchLiveScreenshot } from './engine/fetcher.js?v=20261221b';
-import { parseDocument, byteLength } from './engine/parser.js?v=20261221b';
-import { optimizeForWebforAI } from './engine/optimizer.js?v=20261221b';
-import { analyzeTokens } from './engine/tokenizer.js?v=20261221b';
-import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=20261221b';
-import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=20261221b';
-import { sliceScreenshotIntoScenes } from './ui/visual-stage.js?v=20261221b';
-import { renderDualPanels } from './ui/panels.js?v=20261221b';
+import { PRESETS } from './data/presets.js?v=studio1';
+import { normalizePublicUrl, fetchLiveDocument, fetchLiveScreenshot } from './engine/fetcher.js?v=studio1';
+import { parseDocument, byteLength } from './engine/parser.js?v=studio1';
+import { optimizeForWebforAI } from './engine/optimizer.js?v=studio1';
+import { analyzeTokens } from './engine/tokenizer.js?v=studio1';
+import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=studio1';
+import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=studio1';
+import { sliceScreenshotIntoScenes } from './ui/visual-stage.js?v=studio1';
+import { renderDualPanels } from './ui/panels.js?v=studio1';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -15,42 +15,44 @@ import {
   renderAuditSection,
   renderBatchBenchmarkSection,
   renderVisionLogSection,
-} from './ui/analytics.js?v=20261221b';
-import { DemoDirector } from './ui/demo.js?v=20261221b';
+} from './ui/analytics.js?v=studio1';
+import { DemoDirector } from './ui/demo.js?v=studio1';
 
 const $ = (id) => document.getElementById(id);
 
+import { icon, mountIcons } from './ui/icons.js?v=studio1';
+import { lightField } from './ui/light.js?v=studio1';
 const MODE_META = {
-  cockpit: {
-    titleHtml: 'AI가 귀사의 웹을 어떻게 읽는지<br><strong>실시간 A/B로 직접 확인하세요</strong>',
-    pageTitle: '통합 A/B 비교',
-    lead: '기존 웹(A)과 WebforAI 최적화 웹(B)을 시각 스캔·구조화 스키마·토큰 비용·AI 질문 추론으로 한 화면에서 비교합니다.',
-  },
-  agent: {
-    titleHtml: '동일한 고객 질문에<br><strong>두 AI 에이전트가 답하는 과정</strong>',
-    pageTitle: 'AI 에이전트 비교',
-    lead: '같은 검색 필터와 마감·규정 검증 도구를 양쪽에 적용해 근거 매몰 위치와 오안내 위험을 정밀 대조합니다.',
-  },
-  llm: {
-    titleHtml: '대형 LLM 입력 토큰과<br><strong>월간 AI 비용 격차를 확인하세요</strong>',
-    pageTitle: 'LLM 토큰·비용 분석',
-    lead: 'GPT-5/4o · GPT-4 · Claude Sonnet 5.5 · Gemini 기준 원본 HTML·본문·Vision 토큰과 월간 비용을 계산합니다.',
-  },
-  read: {
-    titleHtml: '기계 판독성과 8축 감사로<br><strong>AI 검색 누락 원인을 진단합니다</strong>',
-    pageTitle: '기계 판독성 비교',
-    lead: '10대 핵심 사실 추출 위치(§ID)와 Schema.org JSON-LD 완결성을 감사하고 WebforAI 구조화 코드를 즉시 생성합니다.',
-  },
-  vision: {
-    titleHtml: '화면 스크롤 시각 인식 vs<br><strong>WebforAI 구조화 직접 조회</strong>',
-    pageTitle: '시각 인식 비교',
-    lead: 'Computer-Use 시각 에이전트의 뷰포트 스캔·Vision 토큰 소모와 WebforAI 구조화 문서 조회를 실시간 대조합니다.',
-  },
+  cockpit: [
+    'AI 웹 판독 비교',
+    '기존 웹과 AI 최적화 웹에서 같은 질문의 답을 찾는 과정을 비교합니다.',
+    'A/B 시뮬레이션',
+  ],
+  agent: [
+    'AI 에이전트',
+    '두 문서에서 같은 질문의 근거를 찾고, 답변을 직접 평가해 보세요.',
+    '에이전트 탐색 기록',
+  ],
+  llm: [
+    '토큰·비용 분석',
+    '문서 형식에 따른 모델별 입력 토큰과 월간 예상 비용을 비교합니다.',
+    '예상 입력량 비교',
+  ],
+  read: [
+    '기계 판독성',
+    '핵심 정보의 위치와 누락된 항목을 확인하고 구조화 데이터를 내려받으세요.',
+    '문서 구조 비교',
+  ],
+  vision: [
+    '시각 인식',
+    '화면을 한 장면씩 읽는 과정과 구조화된 문서에서 답을 찾는 과정을 비교합니다.',
+    '화면 탐색 시뮬레이션',
+  ],
 };
 
 function readInitialMode() {
   const m = new URLSearchParams(location.search).get('mode');
-  return MODE_META[m] ? m : 'cockpit';
+  return Object.hasOwn(MODE_META, m) ? m : 'cockpit';
 }
 
 const state = {
@@ -84,11 +86,7 @@ const state = {
   demoState: { active: false },
 };
 
-const demoDirector = new DemoDirector((ds) => {
-  state.demoState = ds;
-  renderDemoBanner();
-  renderPanelsAndAnalytics(true);
-});
+const demoDirector = new DemoDirector(tick);
 
 function downloadText(filename, content, mime = 'text/plain;charset=utf-8') {
   const blob = new Blob([content], { type: mime });
@@ -111,37 +109,66 @@ function showError(msg) {
 }
 
 function setMode(nextMode, updateUrl = true) {
-  if (!MODE_META[nextMode]) return;
+  if (!Object.hasOwn(MODE_META, nextMode)) return;
+  demoDirector.stop();
   state.mode = nextMode;
+  document.body.dataset.mode = nextMode;
   if (updateUrl) {
     const u = new URL(location.href);
     if (nextMode === 'cockpit') u.searchParams.delete('mode');
     else u.searchParams.set('mode', nextMode);
-    history.replaceState(null, '', u);
+    if (location.protocol !== 'file:') history.replaceState(null, '', u);
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
-  document.querySelectorAll('#modeNav .mode-tab').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.mode === nextMode);
-  });
-  $('modeHeading').innerHTML = MODE_META[nextMode].titleHtml;
-  $('modeLead').textContent = MODE_META[nextMode].lead;
-  document.title = `WebforAI Lenswalk · ${MODE_META[nextMode].pageTitle}`;
+  for (const btn of document.querySelectorAll('.mode-tab')) {
+    const active = btn.dataset.mode === nextMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active);
+    if (active && updateUrl && btn.parentElement.scrollWidth > btn.parentElement.clientWidth)
+      btn.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  const [title, lead, stage] = MODE_META[nextMode];
+  $('modeHeading').textContent = title;
+  $('modeLead').textContent = lead;
+  $('stageTitle').textContent = stage;
+  document.title = 'Lenswalk Pro · ' + title;
   renderAll();
+}
+const scrollToStage = () =>
+  $('comparison').scrollIntoView({
+    block: 'start',
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+  });
+
+function playComparison() {
+  if (!['cockpit', 'vision'].includes(state.mode)) {
+    scrollToStage();
+    $('panelsMount').animate(
+      [
+        { opacity: 0.25, transform: 'translateY(8px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 350 },
+    );
+    return;
+  }
+  state.uiState.bTab = 'card';
+  state.uiState.showOverlay = true;
+  demoDirector.start(state);
+  scrollToStage();
 }
 
 function startOrStopDemo() {
-  if (state.demoState?.active) {
-    demoDirector.stop();
+  if (state.demoState.active) {
+    if (demoDirector.running) demoDirector.pause();
+    else {
+      if (demoDirector.position === 8000) scrollToStage();
+      demoDirector.play();
+    }
     return;
   }
-  if (state.mode !== 'cockpit' && state.mode !== 'vision') {
-    setMode('cockpit');
-  }
-  $('verdictMount').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  demoDirector.start({
-    agentA: state.agentA,
-    agentB: state.agentB,
-    scenes: state.scenes,
-  });
+  if (!['cockpit', 'vision'].includes(state.mode)) setMode('cockpit');
+  runLiveAnalysis();
 }
 
 function computeAll({ docA, suppliedDocB = null, task, preset = null, customScenes = null }) {
@@ -151,15 +178,17 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
   let docB, parsedB, profile;
   if (suppliedDocB) {
     parsedB = parseDocument(suppliedDocB);
-    const autoRef = optimizeForWebforAI(docA, parsedA);
-    profile = autoRef.profile;
+    const own = optimizeForWebforAI(suppliedDocB, parsedB);
+    profile = { ...own.profile, supplied: true };
+    const blocks = parsedB.telemetry.jsonLdBlocks;
+    const jsonLd = blocks.length === 1 ? blocks[0] : blocks.length ? blocks : null;
     docB = {
       ...suppliedDocB,
-      via: `별도 지정 B URL (${suppliedDocB.via})`,
+      supplied: true,
       profile,
-      jsonLd: autoRef.docB.jsonLd,
-      jsonLdString: autoRef.docB.jsonLdString,
-      llmsTxt: autoRef.docB.llmsTxt,
+      jsonLd,
+      jsonLdString: jsonLd ? JSON.stringify(jsonLd, null, 2) : '이 문서에서 JSON-LD를 찾지 못했습니다.',
+      llmsTxt: '',
       removedRows: Math.max(0, parsedA.rows.length - parsedB.rows.length),
     };
   } else {
@@ -200,11 +229,13 @@ function loadPreset(presetId) {
   showError('');
   showStatus('');
   const preset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
+  $('fetchNotice').hidden = true;
   state.presetId = preset.id;
   state.isLive = false;
   state.uiState.sceneIndex = 0;
   state.uiState.itemIndex = -1;
   state.uiState.factCategory = '';
+  state.uiState.bTab = 'card';
 
   $('urlInput').value = preset.url;
   $('bUrlInput').value = '';
@@ -217,7 +248,7 @@ function loadPreset(presetId) {
     url: preset.url,
     raw: preset.html,
     size: byteLength(preset.html),
-    realLiveBytes: preset.realLiveStats?.jinaHtmlBytes || byteLength(preset.html),
+    realLiveBytes: preset.scenes ? preset.realLiveStats.jinaHtmlBytes : byteLength(preset.html),
     realLiveDomNodes: preset.realLiveStats?.domNodes || null,
     format: 'HTML',
     via: preset.capturedAt,
@@ -233,6 +264,7 @@ function loadPreset(presetId) {
 function rerunQuestionOnly(newTask) {
   const task = String(newTask || '').trim();
   if (!task || !state.docA) return;
+  demoDirector.stop();
   $('taskInput').value = task;
   state.agentA = runAgentSide({
     armIndex: 0,
@@ -264,94 +296,113 @@ function rerunQuestionOnly(newTask) {
   renderAll();
 }
 
-async function runLiveAnalysis() {
+function setBusy(ctrl) {
+  state.abortCtrl = ctrl;
+  const busy = Boolean(ctrl);
+  $('runLiveBtn').innerHTML = busy
+    ? icon('circle-stop') + '<span>중단</span>'
+    : icon('play') + '<span>비교 시작</span>';
+  $('runLiveBtn').classList.toggle('stop', busy);
+  for (const node of document.querySelectorAll(
+    '.workspace button:not(#runLiveBtn),.workspace input,#demoBtn,#demoFooterBtn',
+  ))
+    node.disabled = busy;
+  if (busy) $('statusBanner').scrollIntoView({ block: 'center' });
+}
+async function runLiveAnalysis(forceFetch = false) {
   if (state.abortCtrl) {
     state.abortCtrl.abort();
     return;
   }
   demoDirector.stop();
   showError('');
-
-  let urlA, urlB = '';
+  let urlA,
+    urlB = '';
   try {
     urlA = normalizePublicUrl($('urlInput').value);
-    if (!$('bUrlRow').hidden && $('bUrlInput').value.trim()) {
-      urlB = normalizePublicUrl($('bUrlInput').value);
-    }
+    if (!$('bUrlRow').hidden && $('bUrlInput').value.trim()) urlB = normalizePublicUrl($('bUrlInput').value);
   } catch (e) {
     showError(e.message);
     return;
   }
-
-  const task = $('taskInput').value.trim() || '이 페이지의 핵심 운영 정보와 주의사항을 근거와 함께 요약해 주세요.';
+  const task =
+    $('taskInput').value.trim() || '이 페이지의 핵심 운영 정보와 주의사항을 근거와 함께 요약해 주세요.';
+  $('urlInput').value = urlA;
+  if (urlB) $('bUrlInput').value = urlB;
+  const sample = PRESETS.find((p) => p.url === urlA);
+  // Reuse the last document only for an exact address match.
+  if (!forceFetch && state.docA.url === urlA && (state.docB.supplied ? state.docB.url : '') === urlB) {
+    rerunQuestionOnly(task);
+    playComparison();
+    return;
+  }
+  if (!forceFetch && sample && !urlB) {
+    loadPreset(sample.id);
+    rerunQuestionOnly(task);
+    playComparison();
+    return;
+  }
   const ctrl = new AbortController();
-  state.abortCtrl = ctrl;
-  $('runLiveBtn').textContent = '수집 중단';
-  $('runLiveBtn').classList.add('stop');
-
+  showStatus('공개 페이지를 읽고 있습니다…');
+  setBusy(ctrl);
   try {
-    showStatus(`${new URL(urlA).hostname} 원문 실시간 수집 중...`);
-    const docA = await fetchLiveDocument(urlA, ctrl.signal, showStatus);
-    let suppliedB = null;
-    if (urlB) {
-      showStatus(`B 주소(${new URL(urlB).hostname}) 동시 수집 중...`);
-      suppliedB = await fetchLiveDocument(urlB, ctrl.signal, showStatus);
-    }
-    showStatus('DOM 파싱 · WebforAI 3단계 구조화 · 토큰/감사 계산 중...');
-    const matchedPreset = findPresetByUrl(urlA);
+    const docA =
+      !forceFetch && urlA === state.docA.url && state.isLive
+        ? state.docA
+        : await fetchLiveDocument(urlA, ctrl.signal, showStatus);
+    const suppliedDocB =
+      urlB === urlA ? docA : urlB ? await fetchLiveDocument(urlB, ctrl.signal, showStatus) : null;
+    ctrl.signal.throwIfAborted();
+    computeAll({ docA, suppliedDocB, task });
+    $('fetchNotice').hidden = true;
     state.isLive = true;
-    state.presetId = matchedPreset?.id || '';
-    state.uiState.sceneIndex = 0;
-    state.uiState.itemIndex = -1;
-
-    computeAll({
-      docA,
-      suppliedDocB: suppliedB,
-      task,
-      preset: matchedPreset,
-      customScenes: matchedPreset?.scenes || null,
-    });
+    state.presetId = '';
+    Object.assign(state.uiState, { sceneIndex: 0, itemIndex: -1, factCategory: '', bTab: 'card' });
+    $('urlInput').value = docA.url;
+    if (suppliedDocB) $('bUrlInput').value = suppliedDocB.url;
+    $('taskInput').value = task;
     renderPresets();
-    renderQuickQuestions(matchedPreset);
+    renderQuickQuestions(null);
     renderAll();
     showStatus('');
-  } catch (err) {
-    showError(ctrl.signal.aborted ? '실시간 분석을 중단했습니다.' : err.message || '실시간 페이지를 분석할 수 없습니다.');
-    showStatus('');
+    playComparison();
+  } catch (e) {
+    showError(
+      ctrl.signal.aborted
+        ? '수집을 중단했습니다. 이전 결과를 유지합니다.'
+        : e.message + ' 이전 결과를 유지합니다.',
+    );
   } finally {
-    state.abortCtrl = null;
-    $('runLiveBtn').textContent = '실시간 분석';
-    $('runLiveBtn').classList.remove('stop');
+    setBusy(null);
+    showStatus('');
   }
 }
 
 async function triggerLiveScreenshot() {
-  if (!state.docA) return;
+  if (!state.docA || state.abortCtrl) return;
+  if (document.body.classList.contains('theater')) {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    document.body.classList.remove('theater');
+  }
+  demoDirector.stop();
   showError('');
   const ctrl = new AbortController();
+  showStatus('공개 페이지 화면을 캡처합니다…');
+  setBusy(ctrl);
   try {
-    showStatus('실시간 페이지 렌더링 스크린샷 캡처 중...');
     const shot = await fetchLiveScreenshot(state.docA.url, ctrl.signal, showStatus);
-    showStatus(`캡처 완료 (${(shot.bytes / 1024).toFixed(0)} KB) · 뷰포트 분할 중...`);
     const scenes = await sliceScreenshotIntoScenes(shot.blob, state.docA.url);
+    ctrl.signal.throwIfAborted();
     state.scenes = scenes;
-    state.uiState.sceneIndex = 0;
-    state.uiState.itemIndex = -1;
-    state.tokens = analyzeTokens({
-      docA: state.docA,
-      parsedA: state.parsedA,
-      docB: state.docB,
-      parsedB: state.parsedB,
-      agentA: state.agentA,
-      agentB: state.agentB,
-      task: $('taskInput').value.trim(),
-      scenes,
-    });
+    Object.assign(state.uiState, { sceneIndex: 0, itemIndex: -1 });
+    state.batchResults = null;
+    rerunQuestionOnly(state.agentA.task);
+    scrollToStage();
+  } catch (e) {
+    showError(ctrl.signal.aborted ? '캡처를 중단했습니다.' : e.message);
+  } finally {
+    setBusy(null);
     showStatus('');
-    renderAll();
-  } catch (err) {
-    showStatus('');
-    showError(err.message || '실시간 화면 캡처에 실패했습니다.');
   }
 }
 
@@ -361,12 +412,13 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
   const parsed = isB ? state.parsedB : state.parsedA;
   if (!doc || !parsed) return;
 
-  let view = initialView;
-  $('inspectTitle').textContent = isB ? 'B · WebforAI 구조화 문서 인스펙터' : 'A · 기존 웹 원문 인스펙터';
+  if (demoDirector.running) demoDirector.pause();
+  let view = initialView === 'source' && !doc.lineage ? 'rows' : initialView;
+  $('inspectTitle').textContent = isB ? 'B · 비교 문서' : 'A · 기존 웹 원문';
 
   const views = [
     ['rows', `읽은 구절 (${parsed.rows.length})`],
-    ['raw', isB ? 'Markdown 원문' : '원본 HTML'],
+    ['raw', doc.format + ' 원문'],
   ];
   if (isB && doc.lineage) views.push(['source', '줄별 원문 대조']);
 
@@ -443,7 +495,15 @@ function renderPresets() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'preset-pill' + (!state.isLive && state.presetId === p.id ? ' active' : '');
-    b.innerHTML = `<small>${p.badge}</small><span>${p.name}</span>`;
+    const [symbol, label] = {
+      hongyuan: ['utensils', '조선 팰리스 홍연'],
+      travel: ['plane', '규슈 온천 여행'],
+      dental: ['stethoscope', '서울탑플란트치과'],
+      gunsan: ['landmark', '군산 근대역사박물관'],
+    }[p.id];
+    b.innerHTML = icon(symbol, 15) + label;
+    b.title = p.name;
+    b.setAttribute('aria-pressed', b.classList.contains('active'));
     b.onclick = () => loadPreset(p.id);
     strip.appendChild(b);
   }
@@ -464,39 +524,131 @@ function renderQuickQuestions(preset) {
     b.className = 'q-chip' + (curQ === q ? ' active' : '');
     b.textContent = q;
     b.title = q;
-    b.onclick = () => rerunQuestionOnly(q);
+    b.onclick = () => {
+      $('taskInput').value = q;
+      if (samePage()) rerunQuestionOnly(q);
+    };
     strip.appendChild(b);
   }
 }
 
 function renderDemoBanner() {
   const ds = state.demoState;
-  const banner = $('demoBanner');
-  const btn = $('demoBtn');
-  const lbl = $('demoBtnText');
-  if (ds?.active) {
-    banner.hidden = false;
-    $('demoHeadline').textContent = ds.headline;
-    $('demoSubline').textContent = ds.subline;
-    $('demoBar').style.width = `${ds.progress}%`;
-    if (lbl) lbl.textContent = '시연 중지';
-    btn.classList.add('running');
-  } else {
-    banner.hidden = true;
-    if (lbl) lbl.textContent = '8초 자동 시연';
-    btn.classList.remove('running');
+  $('demoBanner').hidden = !ds.active;
+  $('comparison').classList.toggle('playing', Boolean(ds.active));
+  $('comparison').classList.toggle('paused', Boolean(ds.active && !ds.running));
+  $('comparison').classList.toggle('finished', ds.step === 2);
+  const label = !ds.active
+    ? '8초 자동 시연'
+    : ds.running
+      ? '일시정지'
+      : ds.progress === 1
+        ? '다시 재생'
+        : '계속 재생';
+  if ($('demoBtnText').textContent !== label || !$('demoIcon').firstChild) {
+    $('demoIcon').innerHTML = icon(ds.running ? 'pause' : ds.progress === 1 ? 'rotate-ccw' : 'play', 14);
+    $('demoBtnText').textContent = label;
+  }
+  if (ds.active) {
+    if ($('demoHeadline').textContent !== ds.headline) $('demoHeadline').textContent = ds.headline;
+    $('counter').textContent = (ds.progress * 8).toFixed(1) + ' / 8s';
+    $('seek').value = ds.progress * 8000;
   }
 }
 
-function renderPanelsAndAnalytics(panelsOnly = false) {
+function showFinding(ds) {
+  const box = $('takeaway');
+  box.hidden = ds.step !== 2;
+  if (box.hidden) return;
+  box.innerHTML =
+    icon('sparkles', 20) +
+    '<div><strong></strong><p></p></div><button>근거 보기 ' +
+    icon('arrow-right', 14) +
+    '</button>';
+  const a = state.agentA,
+    b = state.agentB;
+  const left = a.evidence[0],
+    right = b.evidence[0];
+  const same = a.answer === b.answer && b.calc;
+  const delta = state.tokens.primary.rawReductionPct;
+  const where =
+    left && right
+      ? '첫 근거 A ' + left.id + '행 → B ' + right.id + '행'
+      : 'A ' + (left ? '근거 발견' : '근거 없음') + ' · B ' + (right ? '근거 발견' : '근거 없음');
+  box.querySelector('strong').textContent =
+    where +
+    '   ·   입력 토큰 ' +
+    Math.abs(delta) +
+    '% ' +
+    (delta > 0 ? '감소 예상' : delta < 0 ? '증가 예상' : '변화');
+  box.querySelector('p').textContent = same
+    ? b.answer
+    : !left && !right
+      ? '두 문서에서 관련 구절을 찾지 못했습니다.'
+      : '두 문서에서 찾은 구절과 답변을 대조해 보세요.';
+  const go = box.querySelector('button');
+  go.hidden = !left && !right;
+  go.onclick = () =>
+    openInspector(right ? 1 : 0, (right || left).id, right && state.docB.lineage ? 'source' : 'rows');
+}
+
+function tick(ds) {
+  const prev = state.demoState;
+  if (ds.step !== prev.step || !ds.active) showFinding(ds);
+  state.demoState = ds;
+  renderDemoBanner();
+  if (
+    !ds.active ||
+    prev.step !== ds.step ||
+    (state.scenes?.length && (prev.sceneIndex !== ds.sceneIndex || prev.itemIndex !== ds.itemIndex))
+  ) {
+    const holdB = ds.active && prev.active && ds.step === prev.step && ds.step !== 2;
+    renderPanelsAndAnalytics(true, holdB);
+    if (ds.step > 0 && !holdB) {
+      const pane = document.querySelector('.data-pane');
+      const hit = pane?.querySelector('.hit');
+      if (hit && hit.offsetTop > pane.clientHeight - 50)
+        pane.scrollTop = hit.offsetTop - pane.clientHeight / 2;
+    }
+  }
+  if (!ds.active) return;
+  for (const side of ['a', 'b']) {
+    const card = document.querySelector('.arm-' + side);
+    const ratio = side === 'a' ? ds.aRatio : ds.bRatio;
+    card.style.setProperty('--progress', ratio * 100 + '%');
+    if (side === 'a')
+      card.style.setProperty('--scan', (ratio * (state.scenes?.length || 4) - ds.sceneIndex) * 100 + '%');
+    const dd = card.querySelectorAll('.arm-metrics dd');
+    dd[0].textContent = (side === 'a' ? ds.clockA.toFixed(1) : ds.clockB.toFixed(2)) + '초';
+    dd[1].textContent = Math.round(ratio * state.tokens.primary[side + 'Raw']).toLocaleString('ko-KR');
+    if (dd[1].textContent.length > 7) dd[1].classList.add('dense');
+    const stream = card.querySelector('.xray-stream');
+    if (stream) {
+      const end = stream.querySelector('.focus-row')?.offsetTop;
+      stream.scrollTop =
+        ratio *
+        (end == null
+          ? stream.scrollHeight - stream.clientHeight
+          : Math.max(0, end - stream.clientHeight / 2));
+    }
+  }
+}
+
+function renderPanelsAndAnalytics(panelsOnly = false, holdB = false) {
   if (!state.docA || !state.docB) return;
 
   const badge = $('sourceBadge');
   badge.classList.toggle('live', state.isLive);
-  $('sourceBadgeText').textContent = state.isLive
-    ? `LIVE 실시간 실측 · ${state.docA.via}`
-    : `실측 스냅샷 · ${state.docA.via}`;
-
+  $('sourceBadgeText').textContent = state.isLive ? '수집 문서' : '예시 데이터';
+  badge.title = state.docA.via;
+  $('resultContext').textContent =
+    (state.isLive ? state.docA.url : PRESETS.find((p) => p.id === state.presetId)?.name) +
+    '  ·  ' +
+    state.agentA.task;
+  $('resultContext').classList.toggle(
+    'stale',
+    !samePage() || $('taskInput').value.trim() !== state.agentA.task,
+  );
   if (!panelsOnly) {
     $('verdictMount').replaceChildren(
       renderVerdictShowcase({
@@ -511,49 +663,74 @@ function renderPanelsAndAnalytics(panelsOnly = false) {
         profile: state.profile,
         tokens: state.tokens,
         audit: state.audit,
-        onStartDemo: startOrStopDemo,
-        onPrint: () => window.print(),
-      })
+      }),
     );
   }
 
   const preset = PRESETS.find((p) => p.id === state.presetId) || null;
 
-  $('panelsMount').replaceChildren(
-    renderDualPanels({
-      mode: state.mode,
-      docA: state.docA,
-      parsedA: state.parsedA,
-      factsA: state.factsA,
-      agentA: state.agentA,
-      docB: state.docB,
-      parsedB: state.parsedB,
-      factsB: state.factsB,
-      agentB: state.agentB,
-      profile: state.profile,
-      tokens: state.tokens,
-      scenes: state.scenes,
-      uiState: state.uiState,
-      demoState: state.demoState,
-      onInspect: openInspector,
-      onSceneChange: (patch) => {
-        Object.assign(state.uiState, patch);
-        renderPanelsAndAnalytics(true);
-      },
-      onCaptureLive: triggerLiveScreenshot,
-      onBTabChange: (tab) => {
-        state.uiState.bTab = tab;
-        renderPanelsAndAnalytics(true);
-      },
-      onGrade: (armIndex, val) => {
-        const target = armIndex === 0 ? state.agentA : state.agentB;
-        target.grade = target.grade === val ? null : val;
-        renderPanelsAndAnalytics(true);
-      },
-      onDownload: (name, text) => downloadText(name, text),
-    })
-  );
-
+  const dual = renderDualPanels({
+    holdB,
+    mode: state.mode,
+    docA: state.docA,
+    parsedA: state.parsedA,
+    factsA: state.factsA,
+    agentA: state.agentA,
+    docB: state.docB,
+    parsedB: state.parsedB,
+    factsB: state.factsB,
+    agentB: state.agentB,
+    profile: state.profile,
+    tokens: state.tokens,
+    scenes: state.scenes,
+    uiState: state.uiState,
+    demoState: state.demoState,
+    onInspect: openInspector,
+    onSceneChange: (patch) => {
+      demoDirector.stop();
+      Object.assign(state.uiState, patch);
+      renderPanelsAndAnalytics(true);
+    },
+    onCaptureLive: triggerLiveScreenshot,
+    onBTabChange: (tab) => {
+      demoDirector.stop();
+      state.uiState.bTab = tab;
+      renderPanelsAndAnalytics(true);
+    },
+    onGrade: (armIndex, val) => {
+      const target = armIndex === 0 ? state.agentA : state.agentB;
+      target.grade = target.grade === val ? null : val;
+      renderPanelsAndAnalytics(true);
+    },
+    onDownload: (name, text) => downloadText(name, text),
+  });
+  if (holdB && document.querySelector('.arm-a .stage-plane')) {
+    // Avoid restarting the image and metric animations on each recognition cue.
+    const current = document.querySelector('.arm-a');
+    const plane = current.querySelector('.stage-plane');
+    const image = plane.querySelector('img');
+    const next = dual.querySelector('.stage-plane img');
+    if (image.src !== next.src) {
+      image.replaceWith(next);
+      current.querySelector('.stage-viewport').style.aspectRatio =
+        dual.querySelector('.stage-viewport').style.aspectRatio;
+      for (const selector of ['.stage-controls', '.filmstrip']) {
+        const replacement = dual.querySelector(selector);
+        if (replacement) current.querySelector(selector).replaceWith(replacement);
+      }
+      mountIcons(current);
+    }
+    plane.querySelector('.bbox')?.remove();
+    const box = dual.querySelector('.bbox');
+    if (box) plane.appendChild(box);
+    current.querySelector('.scene-caption').textContent = dual.querySelector('.scene-caption').textContent;
+  } else if (holdB) {
+    document.querySelector('.arm-a').replaceWith(dual.firstElementChild);
+    mountIcons(document.querySelector('.arm-a'));
+  } else {
+    $('panelsMount').replaceChildren(dual);
+    mountIcons(dual);
+  }
   if (panelsOnly) return;
 
   const analytics = $('analyticsMount');
@@ -564,11 +741,12 @@ function renderPanelsAndAnalytics(panelsOnly = false) {
   if (['cockpit', 'read', 'agent'].includes(state.mode)) {
     analytics.appendChild(
       renderBurialMap({
+        onInspect: openInspector,
         parsedA: state.parsedA,
         factsA: state.factsA,
         parsedB: state.parsedB,
         factsB: state.factsB,
-      })
+      }),
     );
   }
 
@@ -595,8 +773,11 @@ function renderPanelsAndAnalytics(panelsOnly = false) {
           });
           renderPanelsAndAnalytics(false);
         },
-        onSelectQuestion: (q) => rerunQuestionOnly(q),
-      })
+        onSelectQuestion: (q) => {
+          rerunQuestionOnly(q);
+          scrollToStage();
+        },
+      }),
     );
   }
 
@@ -610,7 +791,7 @@ function renderPanelsAndAnalytics(panelsOnly = false) {
           renderPanelsAndAnalytics(false);
         },
         onDownload: (name, text) => downloadText(name, text, 'application/json;charset=utf-8'),
-      })
+      }),
     );
   }
 
@@ -618,6 +799,7 @@ function renderPanelsAndAnalytics(panelsOnly = false) {
     const vLog = renderVisionLogSection({
       scenes: state.scenes,
       onSelectSceneItem: (sceneIndex, itemIndex) => {
+        demoDirector.stop();
         state.uiState.sceneIndex = sceneIndex;
         state.uiState.itemIndex = itemIndex;
         renderPanelsAndAnalytics(true);
@@ -650,7 +832,7 @@ function renderPanelsAndAnalytics(panelsOnly = false) {
         },
         onInspect: openInspector,
         onDownload: (name, text) => downloadText(name, text, 'application/json;charset=utf-8'),
-      })
+      }),
     );
     $('auditBand').hidden = false;
   } else {
@@ -674,6 +856,10 @@ $('togglePairBtn').onclick = () => {
   $('togglePairBtn').textContent = open ? '− B 주소 닫기' : '+ B 주소 지정';
   $('togglePairBtn').setAttribute('aria-expanded', String(open));
   if (open) $('bUrlInput').focus();
+  $('resultContext').classList.toggle(
+    'stale',
+    !samePage() || $('taskInput').value.trim() !== state.agentA.task,
+  );
 };
 
 $('analyzeForm').onsubmit = (e) => {
@@ -681,33 +867,92 @@ $('analyzeForm').onsubmit = (e) => {
   runLiveAnalysis();
 };
 
-$('taskInput').addEventListener('change', () => {
-  rerunQuestionOnly($('taskInput').value);
+function samePage() {
+  return (
+    state.docA?.url === $('urlInput').value.trim() &&
+    (state.docB?.supplied ? state.docB.url : '') === ($('bUrlRow').hidden ? '' : $('bUrlInput').value.trim())
+  );
+}
+function closeMenus() {
+  for (const btn of document.querySelectorAll('.popup > button')) {
+    btn.setAttribute('aria-expanded', 'false');
+    $(btn.getAttribute('aria-controls')).hidden = true;
+  }
+}
+document.addEventListener('click', (e) => {
+  const control = e.target.closest('.popup > button');
+  const shouldOpen = control?.getAttribute('aria-expanded') === 'false';
+  closeMenus();
+  if (shouldOpen) {
+    control.setAttribute('aria-expanded', 'true');
+    $(control.getAttribute('aria-controls')).hidden = false;
+  }
 });
-
+document.addEventListener('focusin', (e) => {
+  if (!e.target.closest('.popup')) closeMenus();
+});
+$('analyzeForm').addEventListener('input', () => {
+  demoDirector.stop();
+  $('resultContext').classList.toggle(
+    'stale',
+    !samePage() || $('taskInput').value.trim() !== state.agentA.task,
+  );
+  $('fetchNotice').hidden = samePage();
+  renderQuickQuestions(samePage() ? PRESETS.find((p) => p.id === state.presetId) : null);
+  for (const p of document.querySelectorAll('.preset-pill'))
+    p.classList.toggle('active', samePage() && p.getAttribute('aria-pressed') === 'true');
+  showError('');
+});
+$('refreshUrl').onclick = () => runLiveAnalysis(true);
 $('cancelFetchBtn').onclick = () => state.abortCtrl?.abort();
+$('dismissError').onclick = () => showError('');
 $('demoBtn').onclick = startOrStopDemo;
-$('demoFooterBtn').onclick = startOrStopDemo;
+$('demoFooterBtn').onclick = () => {
+  demoDirector.stop();
+  startOrStopDemo();
+};
 $('stopDemoBtn').onclick = () => demoDirector.stop();
+$('speedBtn').onclick = () => {
+  const speeds = [0.5, 1, 1.5, 2];
+  demoDirector.speed = speeds[(speeds.indexOf(demoDirector.speed) + 1) % speeds.length];
+  $('speedBtn').textContent = demoDirector.speed + '×';
+};
+$('seek').oninput = (e) => demoDirector.seek(+e.target.value);
 $('fullscreenBtn').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else await document.documentElement.requestFullscreen();
+    else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+    else document.body.classList.toggle('theater');
   } catch {
-    showError('현재 브라우저 환경에서 전체 화면을 지원하지 않습니다.');
+    document.body.classList.toggle('theater');
   }
+  scrollToStage();
 };
-
-$('printBtn').onclick = () => window.print();
+document.addEventListener('fullscreenchange', () => {
+  document.body.classList.toggle('theater', Boolean(document.fullscreenElement));
+  $('fullscreenBtn').innerHTML = icon(document.fullscreenElement ? 'minimize' : 'maximize');
+  scrollToStage();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && demoDirector.running) demoDirector.pause();
+});
+$('printBtn').onclick = () => {
+  demoDirector.stop();
+  window.print();
+};
 $('exportAllBtn').onclick = () => {
   if (!state.docA) return;
   const payload = {
-    tool: 'WebforAI Lenswalk',
+    tool: 'Lenswalk Pro by WebforAI',
     exportedAt: new Date().toISOString(),
     live: state.isLive,
     urlA: state.docA.url,
     urlB: state.docB.url,
-    task: $('taskInput').value.trim(),
+    task: state.agentA.task,
+    source: state.docA.via,
+    suppliedB: Boolean(state.docB.supplied),
+    simulation: true,
+    results: [state.agentA, state.agentB],
     summary: {
       sizeA: state.docA.realLiveBytes || state.docA.size,
       sizeB: state.docB.size,
@@ -717,17 +962,32 @@ $('exportAllBtn').onclick = () => {
       auditScoreB: state.audit.overallB,
     },
     tokens: state.tokens.perModel,
+    monthlyCostEstimate: {
+      visits: state.uiState.monthlyVisits,
+      basis: state.uiState.costMode,
+      ...state.tokens.computeMonthlyCost(
+        state.uiState.monthlyVisits,
+        state.uiState.costModelId,
+        state.uiState.costMode,
+      ),
+    },
+    benchmark: state.batchResults,
     audit: state.audit.axes,
     webforaiArtifacts: {
       jsonLd: state.docB.jsonLd,
-      markdown: state.docB.raw,
+      format: state.docB.format,
+      [state.docB.format === 'Markdown' ? 'markdown' : 'raw']: state.docB.raw,
       llmsTxt: state.docB.llmsTxt,
     },
   };
-  downloadText(`webforai-lenswalk-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+  downloadText(
+    `webforai-lenswalk-${new Date().toISOString().slice(0, 10)}.json`,
+    JSON.stringify(payload, null, 2),
+    'application/json;charset=utf-8',
+  );
 };
 
-$('guideBtn').onclick = () => $('guideModal').showModal();
+$('learnBtn').onclick = $('privacy').onclick = $('guideBtn').onclick = () => $('guideModal').showModal();
 $('closeGuide').onclick = () => $('guideModal').close();
 $('closeInspect').onclick = () => $('inspectModal').close();
 $('contactBtn').onclick = () => $('contactModal').showModal();
@@ -735,7 +995,13 @@ $('contactTopBtn').onclick = () => $('contactModal').showModal();
 $('closeContact').onclick = () => $('contactModal').close();
 
 document.addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape') {
+    closeMenus();
+    if (!document.fullscreenElement) document.body.classList.remove('theater');
+  }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'f' || e.key === 'F') {
     $('fullscreenBtn').click();
   } else if (e.key === 'Escape' && state.demoState?.active) {
@@ -743,6 +1009,8 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Boot with real Hong Yuan benchmark immediately
+mountIcons();
+lightField($('ribbon'));
+
 loadPreset('hongyuan');
 setMode(state.mode, false);

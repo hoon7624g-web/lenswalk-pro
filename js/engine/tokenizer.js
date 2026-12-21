@@ -24,7 +24,7 @@ export const MODELS = [
   },
   {
     id: 'claude',
-    name: 'Claude · Sonnet 5.5',
+    name: 'Claude · Sonnet',
     encoding: 'Anthropic BPE',
     hangulFactor: 1.34,
     latinWordFactor: 1.25,
@@ -88,8 +88,14 @@ export function analyzeTokens({ docA, parsedA, docB, parsedB, agentA, agentB, ta
   const rawB = docB.raw || '';
   const bodyA = parsedA.fullText || '';
   const bodyB = parsedB.fullText || '';
-  const promptA = buildRagPromptText(agentA?.topCandidates || parsedA.rows.slice(0, 5), task || '페이지 핵심 정보 요약');
-  const promptB = buildRagPromptText(agentB?.topCandidates || parsedB.rows.slice(0, 5), task || '페이지 핵심 정보 요약');
+  const promptA = buildRagPromptText(
+    agentA?.topCandidates || parsedA.rows.slice(0, 5),
+    task || '페이지 핵심 정보 요약',
+  );
+  const promptB = buildRagPromptText(
+    agentB?.topCandidates || parsedB.rows.slice(0, 5),
+    task || '페이지 핵심 정보 요약',
+  );
 
   // Calibrate raw HTML token projection accurately to real page bytes (~4.0 bytes/token for HTML markup)
   const effectiveBytesA = docA.realLiveBytes || docA.size;
@@ -125,7 +131,8 @@ export function analyzeTokens({ docA, parsedA, docB, parsedB, agentA, agentB, ta
     };
   });
 
-  const vision = visionTokensForScenes(scenes);
+  const visual = visionTokensForScenes(scenes);
+  const vision = docA.format === 'HTML' ? visual : { ...visual, viewports: 0, total: 0 };
   const primary = perModel[0]; // o200k_base (GPT-5/4o)
 
   return {
@@ -138,10 +145,17 @@ export function analyzeTokens({ docA, parsedA, docB, parsedB, agentA, agentB, ta
     computeMonthlyCost(monthlyVisits, modelId = 'o200k', mode = 'raw') {
       const m = perModel.find((x) => x.id === modelId) || perModel[0];
       const tokA = mode === 'vision' ? vision.total + m.aBody : mode === 'body' ? m.aBody : m.aRaw;
-      const tokB = m.bRaw;
-      const usdA = (tokA * monthlyVisits / 1_000_000) * m.inputPricePer1M;
-      const usdB = (tokB * monthlyVisits / 1_000_000) * m.inputPricePer1M;
-      const savedUsd = Math.max(0, usdA - usdB);
+      const tokB =
+        docB.supplied && docB.format === 'HTML'
+          ? mode === 'vision'
+            ? visual.total + m.bBody
+            : mode === 'body'
+              ? m.bBody
+              : m.bRaw
+          : m.bRaw;
+      const usdA = ((tokA * monthlyVisits) / 1_000_000) * m.inputPricePer1M;
+      const usdB = ((tokB * monthlyVisits) / 1_000_000) * m.inputPricePer1M;
+      const savedUsd = usdA - usdB;
       return {
         modelName: m.name,
         tokA,

@@ -1,105 +1,103 @@
-// 1-Click Cinematic Auto-Play Presentation & Video Recording Mode.
-// Synchronizes Arm A visual viewport scanning against Arm B instant WebforAI structured resolution.
-
+// One playback clock drives both documents and all controls.
 export class DemoDirector {
   constructor(onTick) {
     this.onTick = onTick;
-    this.timer = null;
-    this.state = {
-      active: false,
-      step: 0,
-      progress: 0,
-      clockA: 0,
-      clockB: 0,
-      sceneIndex: 0,
-      itemIndex: -1,
-      headline: '',
-      subline: '',
-    };
+    this.speed = 1;
+    this.position = 0;
+    this.running = false;
+    this.active = false;
   }
-
-  stop() {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-    this.state = { ...this.state, active: false };
-    this.onTick({ ...this.state });
-  }
-
   start({ agentA, agentB, scenes }) {
-    this.stop();
-    const targetA = agentA?.projectedAgentSec || 14.8;
-    const targetB = agentB?.projectedAgentSec || 0.38;
-    const totalMs = 8200; // Crisp 8.2s presentation pacing (ideal for live pitch & video capture)
-    const started = performance.now();
-    const sceneCount = scenes?.length || 4;
-
-    const update = () => {
-      const elapsed = performance.now() - started;
-      const ratio = Math.min(1, elapsed / totalMs);
-      const clockA = Math.min(targetA, ratio * targetA);
-      const clockB = Math.min(targetB, elapsed < 420 ? (elapsed / 420) * targetB : targetB);
-
-      let step = 0;
-      let sceneIndex = 0;
-      let itemIndex = -1;
-      let headline = '';
-      let subline = '';
-
-      if (ratio < 0.08) {
-        step = 0;
-        sceneIndex = 0;
-        itemIndex = 0;
-        headline = '동시 출발 · 두 AI 에이전트가 같은 질문으로 웹에 진입했습니다';
-        subline = 'A는 풀스크린 이미지·101개 글로벌 메뉴를 스캔하는 동안, B는 WebforAI 엔티티 인덱스를 즉시 호출합니다.';
-      } else if (ratio < 0.32) {
-        step = 1;
-        sceneIndex = 0;
-        itemIndex = 0;
-        headline = `WebforAI ${targetB}초 만에 검증 답변 완료 — 기존 웹은 아직 장면 01 스캔 중`;
-        subline = 'B는 최상단 구조화 JSON-LD와 마감 규정에서 즉시 근거를 확정했습니다. A는 시각 토큰을 소모하며 스크롤 중입니다.';
-      } else if (ratio < 0.64) {
-        step = 2;
-        sceneIndex = Math.min(1, sceneCount - 1);
-        itemIndex = 4;
-        headline = 'A (기존 웹) 스크롤 1,150px 지점에서 비로소 핵심 표·예외 규정 탐색 중';
-        subline = 'HTML <td>/<br> 내부에 숨은 마감 시각을 시각 인식·파싱하는 과정에서 시간과 토큰 비용이 누적됩니다.';
-      } else if (ratio < 0.94) {
-        step = 3;
-        sceneIndex = Math.min(sceneCount - 1, ratio < 0.8 ? 2 : 3);
-        itemIndex = 0;
-        headline = 'A (기존 웹) 하단 갤러리·계열사 푸터까지 전량 스캔 (대표번호 혼선 구간 통과)';
-        subline = '비핵심 이미지와 계열사 67줄 푸터까지 읽으며 총 4,420+ Vision 토큰이 소모됩니다.';
-      } else {
-        step = 4;
-        sceneIndex = Math.min(1, sceneCount - 1);
-        itemIndex = -1;
-        const speedup = Math.round((targetA / Math.max(0.05, targetB)) * 10) / 10;
-        headline = `시연 완료 · WebforAI가 ${speedup}× 더 빠르고 노이즈 없이 정확한 근거에 도달했습니다`;
-        subline = '이 화면 그대로 고객사 URL을 입력해 실시간 A/B 격차를 즉시 증명할 수 있습니다.';
+    this.agentA = agentA;
+    this.agentB = agentB;
+    this.scenes = scenes;
+    this.position = 0;
+    this.active = true;
+    this.play();
+  }
+  play() {
+    if (this.position >= 8000) this.position = 0;
+    this.lastTime = performance.now();
+    this.running = true;
+    this.draw();
+  }
+  pause() {
+    this.running = false;
+    this.draw();
+  }
+  stop() {
+    if (!this.active) return;
+    this.active = this.running = false;
+    this.position = 0;
+    cancelAnimationFrame(this.frame);
+    this.onTick({ active: false });
+  }
+  seek(ms) {
+    this.position = Math.max(0, Math.min(8000, ms));
+    this.lastTime = performance.now();
+    this.draw();
+  }
+  draw() {
+    cancelAnimationFrame(this.frame);
+    if (!this.active) return;
+    const now = performance.now();
+    if (this.running) this.position = Math.min(8000, this.position + (now - this.lastTime) * this.speed);
+    this.lastTime = now;
+    if (this.position === 8000) this.running = false;
+    const progress = this.position / 8000;
+    const a = this.agentA.projectedAgentSec,
+      b = this.agentB.projectedAgentSec;
+    const clock = (progress / 0.955) * Math.max(a, b);
+    const aRatio = Math.min(1, clock / a);
+    const bRatio = Math.min(1, clock / b);
+    const count = this.scenes?.length || 4;
+    let sceneIndex = Math.min(count - 1, Math.floor(aRatio * count));
+    const scene = this.scenes?.[sceneIndex];
+    const items = scene?.items || [];
+    let itemIndex = !items.length
+      ? -1
+      : Math.min(items.length - 1, Math.floor((aRatio * count - sceneIndex) * items.length));
+    const step = aRatio === 1 && bRatio === 1 ? 2 : bRatio === 1 ? 1 : aRatio === 1 ? -1 : 0;
+    if (step === 2 && this.scenes?.[1]?.items?.length && this.agentA.evidence.length) {
+      const text = this.agentA.evidence[0].text;
+      const focus = [
+        /location|위치|층/i,
+        /inquiry|전화|02-/i,
+        /capacity|석/i,
+        /복장|dress/i,
+        /dinner|저녁|last entry/i,
+        /익월|변경/i,
+      ].findIndex((re) => re.test(text));
+      if (focus >= 0) {
+        sceneIndex = 1;
+        itemIndex = focus;
       }
-
-      this.state = {
-        active: true,
-        step,
-        progress: Math.round(ratio * 100),
-        clockA,
-        clockB,
-        sceneIndex,
-        itemIndex,
-        headline,
-        subline,
-      };
-      this.onTick({ ...this.state });
-
-      if (ratio >= 1) {
-        clearInterval(this.timer);
-        this.timer = null;
-      }
-    };
-
-    update();
-    this.timer = setInterval(update, 90);
+    }
+    const done = this.agentB.evidence.length ? 'B 근거 확인' : 'B 탐색 종료';
+    const headline =
+      step === 2
+        ? '비교 완료 · 예상 탐색 시간 ' + a + '초 → ' + b + '초'
+        : step === 1
+          ? done +
+            ' · A ' +
+            (items[itemIndex]?.label || (scene ? '화면 ' + (sceneIndex + 1) : '원문')) +
+            ' 탐색 중'
+          : step === -1
+            ? 'A 탐색 완료 · B 문서 탐색 중'
+            : '두 문서를 동시에 읽고 있습니다';
+    this.onTick({
+      active: true,
+      running: this.running,
+      step,
+      sceneIndex,
+      itemIndex,
+      progress,
+      headline,
+      aRatio,
+      bRatio,
+      clockA: a * aRatio,
+      clockB: b * bRatio,
+    });
+    if (this.running) this.frame = requestAnimationFrame(() => this.draw());
   }
 }

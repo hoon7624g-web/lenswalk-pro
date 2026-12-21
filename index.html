@@ -1,192 +1,310 @@
 <!doctype html>
 <html lang="ko">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff">
-  <title>WebforAI Lenswalk · AI 웹 판독성 &amp; 에이전트 A/B 실증 플랫폼</title>
-  <meta name="description" content="기존 홈페이지(A)와 WebforAI 최적화 웹(B)을 AI 에이전트·LLM 토큰·기계 판독성·시각 인식으로 실시간 A/B 비교하는 실증 플랫폼입니다.">
-  <meta property="og:title" content="WebforAI Lenswalk · AI 웹 판독성 &amp; 에이전트 A/B 실증 플랫폼">
-  <meta property="og:description" content="AI가 귀사의 웹을 어떻게 읽고 어디서 헤매는지, WebforAI 구조화 웹과의 격차를 실시간 A/B로 직접 확인하세요.">
-  <meta property="og:type" content="website">
-  <link rel="icon" href="./assets/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles/main.css?v=20261221b">
-  <script type="module" src="./js/main.js?v=20261221b"></script>
-</head>
-<body>
-  <header class="site-header">
-    <div class="wrap header-inner">
-      <a class="brand" href="./" aria-label="WebforAI Lenswalk 홈">
-        <img src="./assets/logo.svg" alt="WebforAI Lenswalk">
-        <span class="brand-name">Lenswalk</span>
-        <span class="brand-sep" aria-hidden="true"></span>
-        <span class="brand-sub">WebforAI</span>
-      </a>
-
-      <nav class="mode-nav" id="modeNav" aria-label="분석 모드">
-        <button type="button" class="mode-tab active" data-mode="cockpit">통합 비교</button>
-        <button type="button" class="mode-tab" data-mode="agent">AI 에이전트</button>
-        <button type="button" class="mode-tab" data-mode="llm">LLM 토큰·비용</button>
-        <button type="button" class="mode-tab" data-mode="read">기계 판독성</button>
-        <button type="button" class="mode-tab" data-mode="vision">시각 인식</button>
-      </nav>
-
-      <div class="header-actions">
-        <button type="button" class="nav-link-btn" id="guideBtn">측정 기준</button>
-        <button type="button" class="nav-link-btn" id="printBtn">PDF 리포트</button>
-        <button type="button" class="btn-pill-black" id="contactTopBtn">무료 진단 문의</button>
-      </div>
-    </div>
-  </header>
-
-  <section class="hero-band">
-    <div class="wrap">
-      <div class="hero-center">
-        <div class="ai-eyebrow">
-          <span class="dot-live"></span>
-          <span>ChatGPT · Gemini · Claude · Google AI · Naver AI 실시간 판독 실증</span>
-        </div>
-        <h1 class="hero-title" id="modeHeading">AI가 귀사의 웹을 어떻게 읽는지<br><strong>실시간 A/B로 직접 확인하세요</strong></h1>
-        <p class="hero-lead" id="modeLead">기존 홈페이지와 WebforAI 최적화 웹을 시각 스캔·구조화 스키마·토큰 비용·AI 답변 추론으로 한 화면에서 비교합니다.</p>
-      </div>
-
-      <div class="command-capsule">
-        <form class="cmd-form" id="analyzeForm">
-          <div class="cmd-inputs">
-            <label class="input-row">
-              <span class="input-label">웹 주소</span>
-              <input id="urlInput" class="url-in" type="text" inputmode="url" spellcheck="false" autocomplete="off" required placeholder="분석할 공개 웹페이지 URL을 입력하세요">
-              <button type="button" class="inline-toggle" id="togglePairBtn" aria-expanded="false">+ B 주소 지정</button>
-            </label>
-
-            <label class="input-row" id="bUrlRow" hidden>
-              <span class="input-label" style="color:var(--ok-dark)">B 주소</span>
-              <input id="bUrlInput" class="url-in" type="text" inputmode="url" spellcheck="false" autocomplete="off" placeholder="별도 AI 최적화 웹 또는 .md / .jsonld 주소 (비워 두면 자동 생성)">
-            </label>
-
-            <label class="input-row" id="taskRow">
-              <span class="input-label">공통 질문</span>
-              <input id="taskInput" type="text" maxlength="220" placeholder="두 AI 에이전트에게 똑같이 물어볼 고객 질문을 입력하세요">
-            </label>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f7fc" />
+    <title>Lenswalk Pro · AI 웹 판독 비교</title>
+    <meta
+      name="description"
+      content="AI가 기존 웹과 WebforAI 문서에서 답을 찾는 과정을 나란히 살펴보세요. 탐색 경로와 근거, 예상 토큰과 비용을 비교합니다."
+    />
+    <meta property="og:title" content="Lenswalk Pro · AI 웹 판독 비교" />
+    <meta
+      property="og:description"
+      content="같은 질문, 다른 탐색 경로. 원본 페이지와 AI용 문서를 8초 시뮬레이션으로 비교해 보세요."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="preload" as="font" href="./assets/PretendardVariable.woff2" type="font/woff2" crossorigin />
+    <link rel="icon" href="./assets/logo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles/main.css?v=studio1" />
+    <script type="module" src="./js/main.js?v=studio1"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="./" aria-label="Lenswalk Pro 홈">
+          <img src="./assets/logo.svg" width="33" height="33" alt="" />
+          Lenswalk <span>PRO</span>
+        </a>
+        <nav class="mode-nav" id="modeNav" aria-label="분석 모드">
+          <button class="mode-tab active" data-mode="cockpit" data-icon="columns-2">통합 비교</button>
+          <button class="mode-tab" data-mode="agent" data-icon="bot" data-size="19">AI 에이전트</button>
+          <button class="mode-tab" data-mode="llm" data-icon="coins">토큰·비용</button>
+          <button class="mode-tab" data-mode="read" data-icon="scan-text">기계 판독성</button>
+          <button class="mode-tab" data-mode="vision" data-icon="scan-eye" data-size="18">시각 인식</button>
+        </nav>
+        <div class="header-actions">
+          <button
+            id="guideBtn"
+            class="square"
+            data-icon="circle-help"
+            data-size="20"
+            aria-label="측정 기준"
+            title="측정 기준"
+          ></button>
+          <div class="popup">
+            <button
+              class="outline"
+              id="reportBtn"
+              aria-expanded="false"
+              aria-controls="reportMenu"
+              data-icon="download"
+              data-size="16"
+            >
+              리포트<i data-icon="chevron-down" data-size="14"></i>
+            </button>
+            <div id="reportMenu" class="pop-list" hidden>
+              <button id="printBtn" data-icon="file-text">PDF 저장 및 인쇄</button>
+              <button id="exportAllBtn" data-icon="braces">결과 JSON 저장</button>
+            </div>
           </div>
+          <button class="ink-btn" id="contactTopBtn">
+            진단 문의<i data-icon="arrow-up-right" data-size="16"></i>
+          </button>
+        </div>
+      </div>
+    </header>
 
-          <div class="cmd-actions">
-            <button type="submit" class="btn-analyze" id="runLiveBtn">실시간 분석</button>
-            <button type="button" class="btn-export" id="exportAllBtn">결과 JSON 저장</button>
+    <main>
+      <div class="hero-art" aria-hidden="true"><canvas id="ribbon"></canvas></div>
+      <section class="wrap command">
+        <div class="intro">
+          <h1 id="modeHeading">AI 웹 판독 비교</h1>
+          <p id="modeLead">기존 웹과 AI 최적화 웹에서 같은 질문의 답을 찾는 과정을 비교합니다.</p>
+        </div>
+        <form id="analyzeForm" class="workspace">
+          <div class="field-set">
+            <div class="field">
+              <div class="field-top">
+                <label for="urlInput">웹 주소</label>
+                <button type="button" id="togglePairBtn" aria-expanded="false" aria-controls="bUrlRow">
+                  + B 주소 지정
+                </button>
+              </div>
+              <div class="field-control" data-icon="globe" data-size="18">
+                <input
+                  id="urlInput"
+                  type="text"
+                  inputmode="url"
+                  spellcheck="false"
+                  autocomplete="off"
+                  required
+                  placeholder="분석할 공개 웹페이지 주소"
+                />
+                <button
+                  type="button"
+                  id="refreshUrl"
+                  class="square"
+                  data-icon="refresh-cw"
+                  data-size="15"
+                  title="이 주소에서 최신 원문 수집"
+                  aria-label="최신 원문 수집"
+                ></button>
+              </div>
+            </div>
+            <div class="field" id="bUrlRow" hidden>
+              <div class="field-top"><label for="bUrlInput">B 주소</label></div>
+              <div class="field-control" data-icon="link-2">
+                <input
+                  id="bUrlInput"
+                  type="text"
+                  inputmode="url"
+                  spellcheck="false"
+                  autocomplete="off"
+                  placeholder="비우면 A에서 자동 생성"
+                />
+              </div>
+            </div>
+            <div class="field question">
+              <div class="field-top">
+                <label for="taskInput">공통 질문</label>
+                <div class="popup">
+                  <button type="button" id="questionBtn" aria-expanded="false" aria-controls="quickQStrip">
+                    질문 예시<i data-icon="chevron-down" data-size="14"></i>
+                  </button>
+                  <div class="pop-list" id="quickQStrip" hidden></div>
+                </div>
+              </div>
+              <div class="field-control" data-icon="message-square-text" data-size="18">
+                <input
+                  id="taskInput"
+                  type="text"
+                  maxlength="220"
+                  placeholder="A와 B에 같은 질문을 입력하세요"
+                />
+              </div>
+            </div>
+            <button type="submit" id="runLiveBtn" class="primary" data-icon="play" data-size="17">
+              <span>비교 시작</span>
+            </button>
+          </div>
+          <div id="fetchNotice" hidden>
+            공개 URL을 Jina Reader 또는 AllOrigins로 전송할 수 있습니다. 비공개 링크는 입력하지 마세요.
+          </div>
+          <div class="presets">
+            <span>예시 사이트</span>
+            <div id="presetStrip" aria-label="예시 사이트"></div>
+            <button type="button" id="privacy" data-icon="lock-keyhole" data-size="13">
+              공개 URL만 입력하세요
+            </button>
           </div>
         </form>
-      </div>
-
-      <div class="preset-row" id="presetStrip" aria-label="업종별 즉시 시연 프리셋"></div>
-      <div class="quick-q-row" id="quickQStrip" aria-label="추천 질문 예시"></div>
-
-      <div class="source-meta-line">
-        <span class="source-pill" id="sourceBadge"><span class="dot"></span><span id="sourceBadgeText">실측 스냅샷 시연</span></span>
-        <span>·</span>
-        <span>공개 페이지 전용 · URL 입력 시 실시간 원문 수집 및 WebforAI 자동 구조화</span>
-      </div>
-
-      <div class="status-banner" id="statusBanner" hidden role="status">
-        <span id="statusText"></span>
-        <button type="button" class="btn-dark-ghost" id="cancelFetchBtn">중단</button>
-      </div>
-      <div class="status-banner error" id="errorBanner" hidden role="alert">
-        <span id="errorText"></span>
-      </div>
-      <div class="demo-banner" id="demoBanner" hidden>
-        <div style="flex:1;min-width:260px">
-          <strong id="demoHeadline"></strong>
-          <p id="demoSubline"></p>
-          <div class="demo-progress-bar"><i id="demoBar" style="width:0%"></i></div>
+        <div class="status-banner" id="statusBanner" hidden role="status">
+          <span id="statusText"></span>
+          <button id="cancelFetchBtn">중단</button>
         </div>
-        <div style="display:flex;gap:8px">
-          <button type="button" class="btn-dark-ghost" id="fullscreenBtn">전체 화면</button>
-          <button type="button" class="btn-dark-white" id="stopDemoBtn">시연 종료</button>
+        <div class="status-banner error" id="errorBanner" hidden role="alert">
+          <span id="errorText"></span>
+          <button id="dismissError" data-icon="x" aria-label="닫기"></button>
+        </div>
+      </section>
+
+      <section class="wrap" id="comparison">
+        <div class="bar">
+          <div class="bar-title">
+            <h2 id="stageTitle">A/B 시뮬레이션</h2>
+            <span id="sourceBadge"><i></i><span id="sourceBadgeText"></span></span>
+          </div>
+          <div class="transport">
+            <button id="demoBtn" class="play-btn">
+              <i id="demoIcon"></i><span id="demoBtnText">8초 자동 시연</span>
+            </button>
+            <button id="speedBtn" title="재생 속도 변경" aria-label="재생 속도 변경">1×</button>
+            <button
+              id="fullscreenBtn"
+              data-icon="maximize"
+              aria-label="전체 화면"
+              title="전체 화면 (F)"
+            ></button>
+          </div>
+        </div>
+        <div id="demoBanner" hidden>
+          <div class="playline">
+            <strong id="demoHeadline" aria-live="polite"></strong>
+            <input
+              type="range"
+              aria-label="시연 재생 위치"
+              min="0"
+              max="8000"
+              step="10"
+              value="0"
+              id="seek"
+            />
+            <span class="tnum" id="counter"></span>
+            <button id="stopDemoBtn" data-icon="x" aria-label="시연 닫기"></button>
+          </div>
+        </div>
+        <div id="takeaway" hidden aria-live="polite"></div>
+        <div id="resultContext"></div>
+        <div id="panelsMount"></div>
+        <div class="measure-note">
+          <span data-icon="info" data-size="14">탐색 시간과 토큰은 시뮬레이션 추정치입니다.</span
+          ><button id="learnBtn">측정 기준 보기</button>
+        </div>
+        <div id="verdictMount"></div>
+      </section>
+      <section class="wrap" id="analyticsBand"><div id="analyticsMount"></div></section>
+      <section class="wrap" id="auditBand"><div id="auditMount"></div></section>
+    </main>
+
+    <footer class="wrap closing">
+      <div>
+        <img src="./assets/logo.svg" width="23" height="23" alt="" />Lenswalk
+        <span>by WebforAI · (주)AI오투오</span>
+      </div>
+      <button id="demoFooterBtn" data-icon="circle-play">시연 다시 보기</button>
+      <button id="contactBtn">무료 AI 검색 진단 문의<i data-icon="arrow-up-right"></i></button>
+    </footer>
+
+    <dialog class="lw-modal" id="inspectModal">
+      <div class="modal-head">
+        <h2 id="inspectTitle" style="font-size: 16px; font-weight: 800">문서 인스펙터</h2>
+        <div style="display: flex; gap: 8px; align-items: center">
+          <div id="inspectTabs" style="display: flex; gap: 5px"></div>
+          <button type="button" class="modal-close" id="closeInspect" aria-label="닫기">×</button>
         </div>
       </div>
-    </div>
-  </section>
+      <div class="modal-body" id="inspectBody"></div>
+    </dialog>
 
-  <section class="band-stone">
-    <div class="wrap">
-      <div id="verdictMount"></div>
-      <div id="panelsMount"></div>
-    </div>
-  </section>
-
-  <section class="band-white" id="analyticsBand">
-    <div class="wrap" id="analyticsMount"></div>
-  </section>
-
-  <section class="band-stone" id="auditBand">
-    <div class="wrap" id="auditMount"></div>
-  </section>
-
-  <footer class="closing-band">
-    <div class="wrap">
-      <h2>우리 사이트도 AI가 헤매고 있다면,<br>5대 AI 정밀 진단을 받아보세요.</h2>
-      <p>ChatGPT · Gemini · Claude · Google AI 모드 · 네이버 AI탭 실측 진단 리포트를 바로 안내해 드립니다.</p>
-      <div class="closing-actions">
-        <button type="button" class="btn-closing-white" id="contactBtn">무료 5대 AI 진단 신청하기</button>
-        <button type="button" class="btn-dark-ghost" id="demoFooterBtn">8초 자동 시연 다시 보기</button>
+    <dialog class="lw-modal" id="guideModal">
+      <div class="modal-head">
+        <h2 style="font-size: 16px; font-weight: 800">실험 설계 및 측정 기준</h2>
+        <button type="button" class="modal-close" id="closeGuide" aria-label="닫기">×</button>
       </div>
-      <div class="closing-foot">
-        <div>
-          <strong>(주)AI오투오 · WebforAI</strong>
-          <span style="margin-left:10px">2017년 8월 설립 · 2025년 매출 177억 원 (자체 결산 기준) · 2025년 KT 우수협력상</span>
+      <div class="modal-body" style="font-size: 14px; color: var(--ink-dim); line-height: 1.75">
+        <p>
+          <b>공개 웹페이지 수집</b><br />예시 사이트는 저장된 자료를 사용합니다. 새 주소로 비교하거나 주소 옆
+          새로고침을 누르면 공개 URL을 Jina Reader, AllOrigins 등으로 보낼 수 있습니다. 화면 캡처에는 Jina
+          또는 Microlink를 사용합니다. 로그인 정보나 비공개 링크는 입력하지 마세요.
+        </p>
+        <p>
+          <b>같은 질문으로 근거 찾기</b><br />A는 수집한 원문이고 B는 메뉴와 중복 구절을 정리해 생성한
+          Markdown 또는 직접 지정한 문서입니다. 두 문서에 같은 검색 규칙을 적용해 최대 다섯 개의 구절에서
+          근거를 찾고, 마감 시각과 취소 조건을 계산합니다. 상용 LLM이나 브라우저 자동화 에이전트를 호출하지
+          않습니다.
+        </p>
+        <p>
+          <b>실측과 시뮬레이션</b><br />파싱·추출 시간(ms)은 브라우저에서 측정합니다. 8초 재생은 두 가지 읽기
+          방식을 설명하는 시뮬레이션입니다. 두 문서 모두 HTML이면 장면당 3.1초와 문서 크기 보정(최대 8초),
+          Markdown과 JSON이면 직접 읽기 0.28초와 크기 보정(최대 0.45초)을 적용합니다. 캡처가 없으면 4장면을
+          가정합니다. 화면의 인식 상자는 홍연 예시의 미리 지정한 위치입니다.
+        </p>
+        <p>
+          <b>토큰과 비용</b><br />원본 문서와 B 텍스트에 포함된 한글, 단어, 숫자, 태그를 모델별 가중치로
+          환산합니다. 홍연 예시의 원본은 캡처 당시 크기로 보정합니다. 시각 입력은 장면당 1,105토큰을
+          가정합니다. 단가와 환율은 예시이며 실제 청구액과 다를 수 있습니다.
+        </p>
+        <p>
+          <b>판독성 진단</b><br />문서 본문 비율, 정보 위치, 구조화 데이터 등 여덟 항목을 같은 기준으로
+          평가합니다. B 자동 생성 시 함께 만든 JSON-LD와 llms.txt를 포함해 평가합니다. 실제 검색 노출이나
+          답변의 정확도를 보장하지 않습니다.
+        </p>
+      </div>
+    </dialog>
+
+    <dialog class="lw-modal" id="contactModal">
+      <div class="modal-head">
+        <h2 style="font-size: 16px; font-weight: 800">WebforAI · 5대 AI 검색 심층 진단 문의</h2>
+        <button type="button" class="modal-close" id="closeContact" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body" style="font-size: 14.5px; color: var(--ink-dim); line-height: 1.7">
+        <p>
+          실제
+          <strong style="color: var(--ink)">ChatGPT · Gemini · Claude · Google AI 모드 · 네이버 AI탭</strong>
+          5대 AI 플랫폼에서 귀사 브랜드와 핵심 상품이 어떻게 추천·인용·누락되고 있는지 정밀 실측 진단 리포트를
+          안내해 드립니다.
+        </p>
+        <div class="entity-sheet" style="margin-top: 4px; border-top: 1px solid var(--line)">
+          <div class="prop-row">
+            <span class="prop-key">수행사</span
+            ><span class="prop-val"
+              >(주)AI오투오 · WebforAI 사업팀 (2017년 8월 설립 · 2025년 매출 177억 원 · 2025년 KT
+              우수협력상)</span
+            ><span></span>
+          </div>
+          <div class="prop-row">
+            <span class="prop-key">담당자</span><span class="prop-val">김민호 부장</span><span></span>
+          </div>
+          <div class="prop-row">
+            <span class="prop-key">이메일</span
+            ><span class="prop-val"
+              ><a
+                href="mailto:lucaskim@o2o.kr?subject=%5BWebforAI%5D%205%EB%8C%80%20AI%20%EA%B2%80%EC%83%89%20%EC%8B%AC%EC%B8%B5%20%EC%A7%84%EB%8B%A8%20%EB%AC%B8%EC%9D%98&body=%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94.%20WebforAI%20Lenswalk%EB%A5%BC%20%ED%86%B5%ED%95%B4%205%EB%8C%80%20AI%20%EA%B2%80%EC%83%89%20%EC%8B%AC%EC%B8%B5%20%EC%A7%84%EB%8B%A8%20%EB%AC%B8%EC%9D%98%EB%93%9C%EB%A6%BD%EB%8B%88%EB%8B%A4."
+                style="color: var(--blue); text-decoration: underline"
+                >lucaskim@o2o.kr</a
+              ></span
+            ><span></span>
+          </div>
+          <div class="prop-row">
+            <span class="prop-key">연락처</span
+            ><span class="prop-val tnum"
+              ><a href="tel:010-9886-1514" style="font-weight: 700">010-9886-1514</a></span
+            ><span></span>
+          </div>
         </div>
-        <span>공개 페이지 전용 분석 도구 · 인증 토큰이나 비밀 링크는 입력하지 마세요.</span>
       </div>
-    </div>
-  </footer>
-
-  <button type="button" class="floating-demo" id="demoBtn" title="발표·녹화용 실시간 A/B 레이스 자동 시연">
-    <svg class="ico" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 3.2v9.6L12.5 8 4 3.2z"/></svg>
-    <span id="demoBtnText">8초 자동 시연</span>
-  </button>
-
-  <dialog class="lw-modal" id="inspectModal">
-    <div class="modal-head">
-      <h2 id="inspectTitle" style="font-size:16px;font-weight:800">문서 인스펙터</h2>
-      <div style="display:flex;gap:8px;align-items:center">
-        <div id="inspectTabs" style="display:flex;gap:5px"></div>
-        <button type="button" class="modal-close" id="closeInspect" aria-label="닫기">×</button>
-      </div>
-    </div>
-    <div class="modal-body" id="inspectBody"></div>
-  </dialog>
-
-  <dialog class="lw-modal" id="guideModal">
-    <div class="modal-head">
-      <h2 style="font-size:16px;font-weight:800">실험 설계 및 측정 기준</h2>
-      <button type="button" class="modal-close" id="closeGuide" aria-label="닫기">×</button>
-    </div>
-    <div class="modal-body" style="font-size:14px;color:var(--ink-dim);line-height:1.75">
-      <p><strong style="color:var(--ink)">1. 공정한 동일 규칙 A/B 비교</strong><br>
-        모든 비교에서 A(기존 홈페이지 원문 HTML)와 B(WebforAI 3단계 구조화 문서 또는 별도 지정 B URL)는 동일한 DOM 파서, 10대 사실 추출 규칙, 검색 필터, 토큰 계산기를 통과합니다.</p>
-      <p><strong style="color:var(--ink)">2. 측정 지표의 투명한 구분</strong><br>
-        • <b>브라우저 실측 파싱·추출(ms)</b>: 현재 브라우저에서 실제 HTML 파싱과 사실 추출에 소요된 실측 시간입니다.<br>
-        • <b>에이전트 탐색 시간(초) · 시각 토큰</b>: Computer-Use 시각 에이전트가 뷰포트별로 스크롤하며 이미지를 스캔할 때 소모하는 타일 기반 Vision 토큰(장면당 1,105 tok)과 탐색 지연을 구조화 조회와 대조한 지표입니다.<br>
-        • <b>멀티 LLM 토큰 계산</b>: 한국어 음절·영문 단어·HTML 마크업 분할 비율을 반영해 GPT-5/4o(<code class="code-font">o200k_base</code>), GPT-4(<code class="code-font">cl100k_base</code>), Claude · Sonnet 5.5, Gemini 기준으로 산출합니다.</p>
-      <p><strong style="color:var(--ink)">3. WebforAI 구조화 아키텍처와 <code class="code-font">llms.txt</code></strong><br>
-        WebforAI는 글로벌 메뉴·푸터 노이즈 제거, 핵심 사실 최상단 배치, 운영시간·직통 연락처·예외 규정·FAQ를 완비한 Schema.org JSON-LD 구축을 핵심으로 하며, <code class="code-font">llms.txt</code>는 AI 크롤러 탐색을 돕는 저비용 보조 정비 항목으로 병행 제공합니다.</p>
-    </div>
-  </dialog>
-
-  <dialog class="lw-modal" id="contactModal">
-    <div class="modal-head">
-      <h2 style="font-size:16px;font-weight:800">WebforAI · 5대 AI 검색 심층 진단 문의</h2>
-      <button type="button" class="modal-close" id="closeContact" aria-label="닫기">×</button>
-    </div>
-    <div class="modal-body" style="font-size:14.5px;color:var(--ink-dim);line-height:1.7">
-      <p>실제 <strong style="color:var(--ink)">ChatGPT · Gemini · Claude · Google AI 모드 · 네이버 AI탭</strong> 5대 AI 플랫폼에서 귀사 브랜드와 핵심 상품이 어떻게 추천·인용·누락되고 있는지 정밀 실측 진단 리포트를 안내해 드립니다.</p>
-      <div class="entity-sheet" style="margin-top:4px;border-top:1px solid var(--line)">
-        <div class="prop-row"><span class="prop-key">수행사</span><span class="prop-val">(주)AI오투오 · WebforAI 사업팀 (2017년 8월 설립 · 2025년 매출 177억 원 · 2025년 KT 우수협력상)</span><span></span></div>
-        <div class="prop-row"><span class="prop-key">담당자</span><span class="prop-val">김민호 부장</span><span></span></div>
-        <div class="prop-row"><span class="prop-key">이메일</span><span class="prop-val"><a href="mailto:lucaskim@o2o.kr?subject=%5BWebforAI%5D%205%EB%8C%80%20AI%20%EA%B2%80%EC%83%89%20%EC%8B%AC%EC%B8%B5%20%EC%A7%84%EB%8B%A8%20%EB%AC%B8%EC%9D%98&body=%EC%95%88%EB%85%95%ED%95%98%EC%84%B8%EC%9A%94.%20WebforAI%20Lenswalk%EB%A5%BC%20%ED%86%B5%ED%95%B4%205%EB%8C%80%20AI%20%EA%B2%80%EC%83%89%20%EC%8B%AC%EC%B8%B5%20%EC%A7%84%EB%8B%A8%20%EB%AC%B8%EC%9D%98%EB%93%9C%EB%A6%BD%EB%8B%88%EB%8B%A4." style="color:var(--blue);text-decoration:underline">lucaskim@o2o.kr</a></span><span></span></div>
-        <div class="prop-row"><span class="prop-key">연락처</span><span class="prop-val tnum"><a href="tel:010-9886-1514" style="font-weight:700">010-9886-1514</a></span><span></span></div>
-      </div>
-    </div>
-  </dialog>
-</body>
+    </dialog>
+  </body>
 </html>
