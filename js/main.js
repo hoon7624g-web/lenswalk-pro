@@ -1,13 +1,13 @@
 // Lenswalk by WebforAI — Main Application Controller
-import { PRESETS, findPresetByUrl } from './data/presets.js';
-import { normalizePublicUrl, fetchLiveDocument, fetchLiveScreenshot } from './engine/fetcher.js';
-import { parseDocument, byteLength } from './engine/parser.js';
-import { optimizeForWebforAI } from './engine/optimizer.js';
-import { analyzeTokens } from './engine/tokenizer.js';
-import { extractMachineFacts, auditReadability } from './engine/auditor.js';
-import { runAgentSide, runBatchBenchmark } from './engine/agent.js';
-import { sliceScreenshotIntoScenes } from './ui/visual-stage.js';
-import { renderDualPanels } from './ui/panels.js';
+import { PRESETS, findPresetByUrl } from './data/presets.js?v=20261221b';
+import { normalizePublicUrl, fetchLiveDocument, fetchLiveScreenshot } from './engine/fetcher.js?v=20261221b';
+import { parseDocument, byteLength } from './engine/parser.js?v=20261221b';
+import { optimizeForWebforAI } from './engine/optimizer.js?v=20261221b';
+import { analyzeTokens } from './engine/tokenizer.js?v=20261221b';
+import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=20261221b';
+import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=20261221b';
+import { sliceScreenshotIntoScenes } from './ui/visual-stage.js?v=20261221b';
+import { renderDualPanels } from './ui/panels.js?v=20261221b';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -15,8 +15,8 @@ import {
   renderAuditSection,
   renderBatchBenchmarkSection,
   renderVisionLogSection,
-} from './ui/analytics.js';
-import { DemoDirector } from './ui/demo.js';
+} from './ui/analytics.js?v=20261221b';
+import { DemoDirector } from './ui/demo.js?v=20261221b';
 
 const $ = (id) => document.getElementById(id);
 

@@ -1,7 +1,7 @@
 // Agency-Grade Flat Dual Comparison Panels: A (기존 홈페이지) vs B (WebforAI 최적화).
 // Zero nested pastel boxes — pure editorial typography, hairline dividers, and crisp human Korean labels.
 
-import { createVisualStage, renderDomXray } from './visual-stage.js';
+import { createVisualStage, renderDomXray } from './visual-stage.js?v=20261221b';
 
 const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
 
