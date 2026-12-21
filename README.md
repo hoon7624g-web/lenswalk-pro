@@ -10,6 +10,17 @@
 
 ## 시연과 분석
 
+네 업종의 기본 질문은 왼쪽에서 8초 무음 웹 탐색 영상으로 재생됩니다. 영상과 비교 지표는 같은 시계를 사용합니다. 영상이 재생되지 않는 환경에서는 업종별 정지 화면으로 진행합니다. 질문을 수정하면 해당 영상의 결론과 다른 질문이 섞이지 않도록 장면별 탐색으로 전환합니다.
+
+| 바로가기 | 영상 자료 |
+| --- | --- |
+| [호텔 다이닝](https://lenswalk-pro.vercel.app/#demo/hongyuan) | [조선 팰리스 홍연](https://jpg.josunhotel.com/dining/HongYuan.do) 화면 캡처 |
+| [여행](https://lenswalk-pro.vercel.app/#demo/travel) | 규슈 여행 상품 예시를 바탕으로 제작한 화면. [Kouji Tsuru의 긴린코 호수 사진](https://unsplash.com/photos/kinrin-lake-in-yufuin-with-mist-bGWWseJlXe4) 사용 |
+| [병원](https://lenswalk-pro.vercel.app/#demo/dental) | 진료 시간표 예시를 바탕으로 제작한 화면. [Kari Bjorn Photography의 진료실 사진](https://unsplash.com/photos/a-dental-room-with-a-desk-and-chairs-Fdku_oMrDvk) 사용 |
+| [관광지](https://lenswalk-pro.vercel.app/#demo/gunsan) | [군산각](https://gunsan.webforai.kr/)과 [근대역사박물관 안내](https://gunsan.webforai.kr/places/근대역사박물관/) 화면 캡처 |
+
+모든 예시의 포인터 이동과 강조 효과는 시연용으로 제작했습니다. 분석 문서는 저장된 예시이므로 방문 및 예약 정보는 해당 기관에서 다시 확인하세요.
+
 - 홈 대표 영상은 홍연 페이지의 실제 화면으로 만든 18초 무음 영상입니다. 재생 위치 조절과 전체 화면을 지원합니다. 기기에서 동작 줄이기나 데이터 절약을 설정한 경우 재생 버튼으로 시작합니다.
 - 첫 화면의 **내 사이트 분석하기**에서 공개 주소와 질문을 입력합니다. 질문을 비우면 핵심 내용을 요약합니다. **두 주소 직접 비교하기**를 선택하면 비교 문서를 별도로 입력할 수 있습니다.
 - **8초 비교 체험**를 누르거나 **비교 체험**에서 업종을 선택하면 예시가 재생됩니다. **상세 분석 보기**에서 원문을 대조하고, **분석 조건 수정**으로 주소나 질문을 바꿀 수 있습니다. 통합 비교의 세부 지표는 필요할 때 펼칠 수 있습니다.

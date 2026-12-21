@@ -1,12 +1,12 @@
 // Lenswalk by WebforAI — Main Application Controller
-import { PRESETS } from './data/presets.js?v=lens5';
-import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens5';
-import { parseDocument, byteLength } from './engine/parser.js?v=lens5';
-import { optimizeForWebforAI } from './engine/optimizer.js?v=lens5';
-import { analyzeTokens } from './engine/tokenizer.js?v=lens5';
-import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens5';
-import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens5';
-import { renderDualPanels } from './ui/panels.js?v=lens5';
+import { PRESETS } from './data/presets.js?v=lens6';
+import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens6';
+import { parseDocument, byteLength } from './engine/parser.js?v=lens6';
+import { optimizeForWebforAI } from './engine/optimizer.js?v=lens6';
+import { analyzeTokens } from './engine/tokenizer.js?v=lens6';
+import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens6';
+import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens6';
+import { renderDualPanels } from './ui/panels.js?v=lens6';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -14,16 +14,17 @@ import {
   renderAuditSection,
   renderBatchBenchmarkSection,
   renderVisionLogSection,
-} from './ui/analytics.js?v=lens5';
-import { DemoDirector } from './ui/demo.js?v=lens5';
+} from './ui/analytics.js?v=lens6';
+import { DemoDirector } from './ui/demo.js?v=lens6';
 
 const $ = (id) => document.getElementById(id);
 
-import { icon, mountIcons } from './ui/icons.js?v=lens5';
-import { iris } from './ui/iris.js?v=lens5';
-import { mountFilm } from './ui/film.js?v=lens5';
-import { createLab } from './ui/lab.js?v=lens5';
-import { createTour } from './ui/tour.js?v=lens5';
+import { icon, mountIcons } from './ui/icons.js?v=lens6';
+import { iris } from './ui/iris.js?v=lens6';
+import { mountFilm } from './ui/film.js?v=lens6';
+import { createLab } from './ui/lab.js?v=lens6';
+import { createTour } from './ui/tour.js?v=lens6';
+import { createWalkthrough, walkthroughFor } from './ui/walkthrough.js?v=lens6';
 const MODE_META = {
   cockpit: [
     'AI 웹 판독 비교',
@@ -252,7 +253,7 @@ function loadPreset(presetId) {
     url: preset.url,
     raw: preset.html,
     size: byteLength(preset.html),
-    realLiveBytes: preset.scenes ? preset.realLiveStats.jinaHtmlBytes : byteLength(preset.html),
+    realLiveBytes: preset.id === 'hongyuan' ? preset.realLiveStats.jinaHtmlBytes : byteLength(preset.html),
     realLiveDomNodes: preset.realLiveStats?.domNodes || null,
     format: 'HTML',
     via: preset.capturedAt,
@@ -581,6 +582,30 @@ function showFinding(ds) {
     openInspector(right ? 1 : 0, (right || left).id, right && state.docB.lineage ? 'source' : 'rows');
 }
 
+let detailMovie;
+function syncDetailMovie(ds) {
+  if (!ds.active) {
+    detailMovie?.pause();
+    detailMovie = null;
+    return;
+  }
+  const plane = document.querySelector('.arm-a .stage-plane');
+  if (!plane) return;
+  if (!detailMovie) {
+    const clip = walkthroughFor(state, PRESETS);
+    if (!clip) return;
+    detailMovie = createWalkthrough(clip, state.scenes[0].image);
+  }
+  detailMovie.sync(plane, ds, demoDirector.speed);
+  if (detailMovie.available && !plane.dataset.movie) {
+    plane.dataset.movie = 'true';
+    plane.closest('.browser-frame').querySelector('.chrome-zoom').onclick = () => {
+      if (demoDirector.running) demoDirector.pause();
+      detailMovie?.enlarge();
+    };
+  }
+}
+
 function tick(ds) {
   const prev = state.demoState;
   if (ds.step !== prev.step || !ds.active) showFinding(ds);
@@ -600,6 +625,7 @@ function tick(ds) {
         pane.scrollTop = hit.offsetTop - pane.clientHeight / 2;
     }
   }
+  syncDetailMovie(ds);
   if (!ds.active) return;
   for (const side of ['a', 'b']) {
     const card = document.querySelector('.arm-' + side);
@@ -1139,7 +1165,7 @@ function launchTour(scroll, autoplay) {
   }
 }
 function runExample(id = 'hongyuan', autoplay = true, write = true) {
-  if (write) moveTo('#demo');
+  if (write) moveTo('#demo/' + id);
   showPage(false);
   loadPreset(id);
   launchTour(true, autoplay);
@@ -1163,6 +1189,9 @@ function navigate() {
   else if (location.hash === '#result' && state.isLive) {
     showPage(false, true);
     launchTour(true, false);
+  } else if (location.hash.startsWith('#demo/')) {
+    const id = location.hash.slice(6);
+    runExample(id, !reduced.matches && !navigator.connection?.saveData, false);
   } else if (location.hash === '#demo') runExample(state.presetId || 'hongyuan', false, false);
   else showLanding(location.hash);
 }

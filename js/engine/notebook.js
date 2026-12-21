@@ -1,7 +1,7 @@
 // User-saved runs stay in this browser. Model credentials never enter a run.
-import { parseDocument } from './parser.js?v=lens5';
-import { fetchLiveDocument, normalizePublicUrl } from './fetcher.js?v=lens5';
-import { experiment, revision } from './lab.js?v=lens5';
+import { parseDocument } from './parser.js?v=lens6';
+import { fetchLiveDocument, normalizePublicUrl } from './fetcher.js?v=lens6';
+import { experiment, revision } from './lab.js?v=lens6';
 
 function db() {
   return new Promise((resolve, reject) => {

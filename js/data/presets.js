@@ -1,3 +1,5 @@
+import { examples } from './walkthroughs.js?v=lens6';
+
 // Curated Real-World Executive Presets grounded in actual AIO2O & WebforAI benchmarks.
 // Every preset supplies real HTML structure so the exact same live parser, WebforAI optimizer,
 // tokenizer, readability auditor, and AI agent engine run dynamically in the browser.
@@ -369,7 +371,7 @@ export const PRESETS = [
       '이 여행 상품의 포함·불포함 사항과 여권 조건을 요약해 주세요.',
     ],
     html: TRAVEL_HTML,
-    scenes: null,
+    scenes: examples.travel,
   },
   {
     id: 'dental',
@@ -394,7 +396,7 @@ export const PRESETS = [
       '서울탑플란트치과의원의 지원 언어와 진료시간을 요약해 주세요.',
     ],
     html: DENTAL_HTML,
-    scenes: null,
+    scenes: examples.dental,
   },
   {
     id: 'gunsan',
@@ -419,7 +421,7 @@ export const PRESETS = [
       '군산 근대역사박물관 이용 정보를 핵심만 요약해 주세요.',
     ],
     html: GUNSAN_HTML,
-    scenes: null,
+    scenes: examples.gunsan,
   },
 ];
 

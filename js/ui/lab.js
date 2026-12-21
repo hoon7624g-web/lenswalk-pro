@@ -1,9 +1,9 @@
-import { parseDocument as parseB } from '../engine/parser.js?v=lens5';
-import { icon } from './icons.js?v=lens5';
-import { defaults, sourceOf, makeCases, experiment, suggest } from '../engine/lab.js?v=lens5';
-import { models, runPair, numbered, instruction, sampleTask } from '../engine/models.js?v=lens5';
-import { snapshot, saveRun, listRuns, removeRun, resume, renew } from '../engine/notebook.js?v=lens5';
-import { measured } from '../data/measurements.js?v=lens5';
+import { parseDocument as parseB } from '../engine/parser.js?v=lens6';
+import { icon } from './icons.js?v=lens6';
+import { defaults, sourceOf, makeCases, experiment, suggest } from '../engine/lab.js?v=lens6';
+import { models, runPair, numbered, instruction, sampleTask } from '../engine/models.js?v=lens6';
+import { snapshot, saveRun, listRuns, removeRun, resume, renew } from '../engine/notebook.js?v=lens6';
+import { measured } from '../data/measurements.js?v=lens6';
 
 const esc = (v) =>
   String(v ?? '').replace(

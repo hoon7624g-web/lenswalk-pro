@@ -58,11 +58,12 @@ export class DemoDirector {
       ? -1
       : Math.min(items.length - 1, Math.floor((aRatio * count - sceneIndex) * items.length));
     const step = aRatio === 1 && bRatio === 1 ? 2 : bRatio === 1 ? 1 : aRatio === 1 ? -1 : 0;
-    if (step === 2 && this.scenes?.[0]?.captured) {
+    if (step === 2 && (this.scenes?.[0]?.captured || this.scenes?.[0]?.example)) {
       // End on the matching on-screen text, or return to the opening viewport.
-      sceneIndex = 0;
-      itemIndex = -1;
-      const normalize = (s) => s.toLowerCase().replace(/\s/g, '');
+      const hasAnswer = this.scenes[0].example && this.agentA.evidence.length;
+      sceneIndex = hasAnswer ? this.scenes.length - 1 : 0;
+      itemIndex = hasAnswer ? 0 : -1;
+      const normalize = (s) => s.toLowerCase().replace(/[\s·(),~-]/g, '');
       const texts = this.agentA.evidence.map((e) => normalize(e.text));
       let longest = 0;
       this.scenes.forEach((frame, j) =>

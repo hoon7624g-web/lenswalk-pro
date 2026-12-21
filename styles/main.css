@@ -3991,6 +3991,13 @@ a:focus-visible {
   font-weight: 620;
   transition: background 0.4s;
 }
+.tour-rows .tour-hit span {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
 .found .tour-hit {
   background: #e8e5ff;
   color: #5031d1;
@@ -5957,6 +5964,76 @@ body:has(#showreel.film-large) #front {
 }
 #lab .lx-detail .lx-foot {
   flex-wrap: wrap;
+}
+.tour-window > .walkthrough,
+.stage-plane > .walkthrough {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #f6f6fa;
+}
+.tour-window:has(.walkthrough) :is(.tour-focus, .tour-scan),
+.stage-plane:has(.walkthrough) :is(.bbox, .scan-beam) {
+  display: none;
+}
+.frame-viewer > .walkthrough {
+  display: block;
+  width: 100%;
+  max-height: calc(94dvh - 54px);
+  aspect-ratio: 1280 / 634;
+  object-fit: contain;
+  background: #101013;
+}
+@media (max-width: 600px) {
+  .tour-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tour-side {
+    padding: 12px 14px;
+  }
+  .tour-label,
+  .tour-data {
+    flex-direction: row;
+    align-items: center;
+  }
+  .tour-label {
+    margin-bottom: 7px;
+  }
+  .tour-data {
+    margin-top: 6px;
+  }
+  .tour-data strong {
+    font-size: 19px;
+  }
+  .tour-window.has-scene {
+    margin-block: 0;
+  }
+  .tour-window:not(.has-scene) {
+    height: 104px;
+    aspect-ratio: auto;
+  }
+  #rightWeb {
+    border-left: 0;
+    border-top: 1px solid #ededf1;
+  }
+  .tour-rows > div {
+    font-size: 12px;
+    line-height: 1.45;
+    padding-inline: 10px;
+    gap: 9px;
+  }
+  .tour-query {
+    padding-block: 14px;
+    gap: 9px;
+  }
+  .tour-bottom {
+    padding-block: 14px;
+    gap: 8px;
+  }
 }
 @media (min-width: 721px) and (max-width: 900px) {
   #frontNav {

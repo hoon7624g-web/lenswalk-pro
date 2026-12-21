@@ -1,5 +1,7 @@
-import { icon } from './icons.js?v=lens5';
-import { DemoDirector } from './demo.js?v=lens5';
+import { icon } from './icons.js?v=lens6';
+import { DemoDirector } from './demo.js?v=lens6';
+
+import { createWalkthrough, walkthroughFor } from './walkthrough.js?v=lens6';
 
 const $ = (id) => document.getElementById(id);
 const labels = { hongyuan: '호텔 다이닝', travel: '여행', dental: '병원', gunsan: '관광지' };
@@ -9,6 +11,7 @@ const format = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
 export function createTour(state, presets, selectExample, inspect, retryCapture) {
   const player = $('player'),
     toggle = $('tourPlay');
+  let movie;
   const clock = new DemoDirector(update);
   const sides = [$('leftWeb'), $('rightWeb')].map((el) => ({
     el,
@@ -144,6 +147,9 @@ export function createTour(state, presets, selectExample, inspect, retryCapture)
   }
   function prepare() {
     clock.stop();
+    movie?.pause();
+    movie = null;
+    const clip = walkthroughFor(state, presets);
     phase = -2;
     cue = '';
     const live = state.isLive;
@@ -165,7 +171,7 @@ export function createTour(state, presets, selectExample, inspect, retryCapture)
         ? state.scenes?.length
           ? '실제 화면 캡처 ' + state.scenes.length + '장'
           : '텍스트 분석'
-        : '예시 · ' + presets.find((p) => p.id === state.presetId)?.name) +
+        : (clip?.label ?? '예시 · ' + presets.find((p) => p.id === state.presetId)?.name)) +
       '  ·  탐색은 시뮬레이션이며 시간과 토큰은 추정치입니다.';
     $('tourAnswer').textContent = '';
     $('tourTime').style.transform = 'scaleX(0)';
@@ -190,14 +196,25 @@ export function createTour(state, presets, selectExample, inspect, retryCapture)
         icon('expand', 15) +
         '</i></button>';
       const expand = left.pane.querySelector('button');
-      expand.onclick = () => enlarge(Number(expand.dataset.frame));
       paintScene(state.scenes[0], -1);
+      if (clip) {
+        movie = createWalkthrough(clip, state.scenes[0].image);
+        movie.mount(left.pane);
+        expand.setAttribute('aria-label', '기존 웹 영상 확대');
+      }
+      expand.onclick = () => {
+        if (!movie?.available) return enlarge(Number(expand.dataset.frame));
+        if (clock.running) clock.pause();
+        movie.enlarge();
+      };
     } else if (state.captureIssue) {
       unavailable(left);
-    } else drawDocument(left, state.parsedA, state.agentA);
+    } else if (live && state.documentOnly) drawDocument(left, state.parsedA, state.agentA);
+    else unavailable(left);
     drawDocument(right, state.parsedB, state.agentB);
   }
   function update(ds) {
+    movie?.sync(sides[0].pane, ds);
     if (!ds.active) return;
     const done = ds.progress === 1;
     button(
@@ -269,9 +286,22 @@ export function createTour(state, presets, selectExample, inspect, retryCapture)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && clock.running) clock.pause();
   });
-  new IntersectionObserver(([entry]) => {
-    if (!entry.isIntersecting && clock.running) clock.pause();
-  }).observe(player);
+  new IntersectionObserver(
+    ([entry]) => {
+      if (!entry.isIntersecting && clock.running) clock.pause();
+      if (
+        entry.intersectionRatio >= 0.55 &&
+        movie &&
+        player.dataset.state === 'idle' &&
+        !document.hidden &&
+        !document.querySelector('dialog[open]') &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        !navigator.connection?.saveData
+      )
+        play();
+    },
+    { threshold: [0, 0.55] },
+  ).observe(player);
   return {
     prepare,
     play,
