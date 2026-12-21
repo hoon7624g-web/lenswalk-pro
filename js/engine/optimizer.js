@@ -5,7 +5,7 @@
 //   3. Ultra-clean Semantic Markdown with §ID source lineage back to A
 //   4. Lightweight auxiliary llms.txt index snippet
 
-import { byteLength, cleanText, parseDocument } from './parser.js?v=lens3';
+import { byteLength, cleanText, parseDocument } from './parser.js?v=lens4';
 
 const VALUE_RE = /\p{N}|[\w.+-]+@[\w.-]+\.\w+|https?:\/\//u;
 const RULE_RE =
@@ -251,13 +251,13 @@ function extractEntityProfile(source, parsed, structuredLines) {
   };
 }
 
-export function optimizeForWebforAI(source, parsedA) {
+export function optimizeForWebforAI(source, parsedA, options = {}) {
   const t0 = performance.now();
   const rows = parsedA.rows;
 
   // Stage 1: Strip global nav, headers, footers, duplicate UI chrome
   const coreOnly = rows.filter((r) => !r.nav && !r.footer && r.zone !== 'ldjson');
-  const usable = coreOnly.length >= 3 ? coreOnly : rows.filter((r) => !r.nav);
+  const usable = options.trim === false ? rows : coreOnly.length >= 3 ? coreOnly : rows.filter((r) => !r.nav);
   const removedNavFooter = rows.length - usable.length;
 
   const titleRow = usable.find((r) => r.kind === '제목') || rows[0];
@@ -268,6 +268,7 @@ export function optimizeForWebforAI(source, parsedA) {
   for (const row of usable) {
     // Skip meaningless UI button labels
     if (
+      options.trim !== false &&
       /^(자세히 보기|다이닝예약|목록|인쇄하기|다운로드|닫기|매장 이미지|객실 개요|메뉴 자세히 보기|본문 바로가기)$/i.test(
         row.text,
       )
@@ -275,9 +276,9 @@ export function optimizeForWebforAI(source, parsedA) {
       dupRemoved++;
       continue;
     }
-    const text = normalizeRowText(row);
+    const text = options.labels === false ? row.text : normalizeRowText(row);
     const key = text.toLowerCase().replace(/\s+/g, '');
-    if (!key || seen.has(key)) {
+    if (!key || (options.trim !== false && seen.has(key))) {
       dupRemoved++;
       continue;
     }
@@ -300,12 +301,13 @@ export function optimizeForWebforAI(source, parsedA) {
 
   // Sort by machine-priority: Identity Title (0) -> Structured Table/Item Facts (1) -> Rules/Exceptions (2) -> Concise Descriptions (3)
   const factCount = out.filter((r) => r.rank === 1 || r.rank === 2).length;
-  if (factCount > 0) {
+  if (factCount > 0 && options.prioritize !== false) {
     out.sort((a, b) => a.rank - b.rank || a.ids[0] - b.ids[0]);
   }
 
   // Limit verbose rank-3 marketing copy when rich facts exist
-  const compact = factCount >= 4 ? out.filter((r, i) => r.rank <= 2 || i < 12) : out;
+  const compact =
+    options.trim !== false && factCount >= 4 ? out.filter((r, i) => r.rank <= 2 || i < 12) : out;
 
   const profile = extractEntityProfile(source, parsedA, compact);
 

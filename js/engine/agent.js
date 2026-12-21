@@ -142,10 +142,34 @@ export function retrievePassages(rows, question) {
   };
 }
 
-function evaluateClockReasoning(question, evidence) {
+function evaluateClockReasoning(question, evidence, mode = '') {
   const at = parseClockQuery(question);
-  if (at === null || !/입장|접수|주문|가능|도착|enter|order/i.test(question)) return null;
-  const isOrder = /주문|order/i.test(question);
+  if (at === null || !/입장|접수|주문|가능|도착|방문|가도|enter|order/i.test(question)) return null;
+  const isOrder = mode ? mode === 'order' : /주문|order/i.test(question);
+  if (
+    !mode &&
+    isOrder &&
+    /입장|입실|들어가|도착|방문|enter|arrive/i.test(question) &&
+    !/이미\s*입장|입장한\s*상태/.test(question)
+  ) {
+    const entry = evaluateClockReasoning(question, evidence, 'entry');
+    const order = evaluateClockReasoning(question, evidence, 'order');
+    if (!entry && !order) return null;
+    const hits = [entry, order].filter(Boolean);
+    return {
+      method: '입장 및 주문 조건 검증',
+      calc: hits.map((h) => h.calc).join(' · '),
+      answer:
+        (entry?.answer || '입장 가능 여부는 확인할 근거가 부족합니다.') +
+        ' ' +
+        (order
+          ? entry?.late
+            ? '주문 마감은 ' + order.deadline + '이지만 새로 입장해 주문할 수 없습니다.'
+            : order.answer
+          : '주문 마감은 추가 확인이 필요합니다.'),
+      evidence: [...new Set(hits.flatMap((h) => h.evidence))],
+    };
+  }
   const re = isOrder
     ? /(?:last order|주문\s*마감|마지막\s*주문)\s*[:·]?\s*(\d{1,2}):([0-5]\d)/i
     : /(?:last entry|last admission|입장\s*마감|접수\s*마감|야간\s*접수\s*마감)\s*[:·]?\s*(\d{1,2}):([0-5]\d)/i;
@@ -166,6 +190,8 @@ function evaluateClockReasoning(question, evidence) {
     if (diff > 0) {
       return {
         method: '마감 시각 검증',
+        late: diff > 0,
+        deadline: fmtMins(cutoff),
         calc: `${fmtMins(at)} > ${fmtMins(cutoff)} (${diff}분 초과)`,
         answer: `${label} 마감은 ${fmtMins(cutoff)}입니다. ${fmtMins(at)}에 도착하면 마감보다 ${diff}분 늦어 ${label}할 수 없습니다.`,
         evidence: [row],
@@ -174,6 +200,8 @@ function evaluateClockReasoning(question, evidence) {
     if (diff === 0) {
       return {
         method: '마감 시각 검증',
+        late: diff > 0,
+        deadline: fmtMins(cutoff),
         calc: `${fmtMins(at)} = ${fmtMins(cutoff)} (정각)`,
         answer: `${fmtMins(at)}은 ${label} 마감 정각(${fmtMins(cutoff)})입니다. 현장 상황에 따른 허용 여부를 사전 확인해야 합니다.`,
         evidence: [row],
@@ -181,6 +209,8 @@ function evaluateClockReasoning(question, evidence) {
     }
     return {
       method: '마감 시각 검증',
+      late: diff > 0,
+      deadline: fmtMins(cutoff),
       calc: `${fmtMins(at)} < ${fmtMins(cutoff)} (${Math.abs(diff)}분 여유)`,
       answer: `${label} 마감은 ${fmtMins(cutoff)}입니다. ${fmtMins(at)}에 도착하면 마감까지 ${Math.abs(diff)}분 남습니다.`,
       evidence: [row],

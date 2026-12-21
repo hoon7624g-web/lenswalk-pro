@@ -1,12 +1,12 @@
 // Lenswalk by WebforAI — Main Application Controller
-import { PRESETS } from './data/presets.js?v=lens3';
-import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens3';
-import { parseDocument, byteLength } from './engine/parser.js?v=lens3';
-import { optimizeForWebforAI } from './engine/optimizer.js?v=lens3';
-import { analyzeTokens } from './engine/tokenizer.js?v=lens3';
-import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens3';
-import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens3';
-import { renderDualPanels } from './ui/panels.js?v=lens3';
+import { PRESETS } from './data/presets.js?v=lens4';
+import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens4';
+import { parseDocument, byteLength } from './engine/parser.js?v=lens4';
+import { optimizeForWebforAI } from './engine/optimizer.js?v=lens4';
+import { analyzeTokens } from './engine/tokenizer.js?v=lens4';
+import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens4';
+import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens4';
+import { renderDualPanels } from './ui/panels.js?v=lens4';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -14,15 +14,16 @@ import {
   renderAuditSection,
   renderBatchBenchmarkSection,
   renderVisionLogSection,
-} from './ui/analytics.js?v=lens3';
-import { DemoDirector } from './ui/demo.js?v=lens3';
+} from './ui/analytics.js?v=lens4';
+import { DemoDirector } from './ui/demo.js?v=lens4';
 
 const $ = (id) => document.getElementById(id);
 
-import { icon, mountIcons } from './ui/icons.js?v=lens3';
-import { iris } from './ui/iris.js?v=lens3';
-import { mountFilm } from './ui/film.js?v=lens3';
-import { createTour } from './ui/tour.js?v=lens3';
+import { icon, mountIcons } from './ui/icons.js?v=lens4';
+import { iris } from './ui/iris.js?v=lens4';
+import { mountFilm } from './ui/film.js?v=lens4';
+import { createLab } from './ui/lab.js?v=lens4';
+import { createTour } from './ui/tour.js?v=lens4';
 const MODE_META = {
   cockpit: [
     'AI 웹 판독 비교',
@@ -1074,6 +1075,9 @@ function moveTo(hash = '', mode = '') {
   }
 }
 function showPage(detail, live = false) {
+  if (!$('lab').hidden) lab.close();
+  $('labLink').removeAttribute('aria-current');
+  $('demo').hidden = false;
   clearTimeout(routeTimer);
   state.abortCtrl?.abort();
   document.body.classList.remove('theater');
@@ -1153,7 +1157,9 @@ function showLanding(target = '') {
 function navigate() {
   if (entry.open) entry.close();
   const mode = new URLSearchParams(location.search).get('mode');
-  if (Object.hasOwn(MODE_META, mode)) openDetail(mode, false);
+  if (location.hash === '#lab' || location.hash === '#models')
+    openLab(false, location.hash === '#models' ? 'models' : 'tests');
+  else if (Object.hasOwn(MODE_META, mode)) openDetail(mode, false);
   else if (location.hash === '#result' && state.isLive) {
     showPage(false, true);
     launchTour(true, false);
@@ -1187,7 +1193,7 @@ document.querySelectorAll('[data-tour]').forEach((b) => (b.onclick = () => runEx
 $('frontNav').querySelector('a').onclick = (e) => {
   e.preventDefault();
   moveTo('#faq');
-  if (state.isLive) showLanding('#faq');
+  if (state.isLive || !$('lab').hidden) showLanding('#faq');
   else scrollToView($('faq'));
 };
 document.querySelectorAll('[data-how]').forEach(
@@ -1218,12 +1224,55 @@ $('moreMetrics').onclick = () => {
   $('extraMetrics').classList.toggle('collapsed', !open);
 };
 
+const lab = createLab({
+  state,
+  presets: PRESETS,
+  pick: loadPreset,
+  download: downloadText,
+  submitUrl: () => document.querySelector('[data-start]').click(),
+  back: (task, source) => {
+    if (source && source.doc !== state.docA) {
+      if (source.preset) loadPreset(source.preset);
+      else applyDocument(source.doc, source.other, task, { error: '기록에는 화면이 저장되지 않습니다.' });
+    }
+    if (task) rerunQuestionOnly(task);
+    moveTo(state.isLive ? '#result' : '#demo');
+    showPage(false, state.isLive);
+    launchTour(true, true);
+  },
+});
+function openLab(write = true, target = 'tests', caseInput) {
+  if (write) moveTo(target === 'models' ? '#models' : '#lab');
+  showPage(false);
+  $('welcome').hidden = $('demo').hidden = $('faq').hidden = true;
+  $('labLink').setAttribute('aria-current', 'page');
+  document.title = 'AI 고객 실험실 · Lenswalk';
+  lab.open(target, caseInput);
+}
+document
+  .querySelectorAll('[data-lab]')
+  .forEach((b) => (b.onclick = () => openLab(true, b.dataset.lab || 'tests')));
+function updateCriteria() {
+  const needed = !$('lab').hidden && !!$('entryTask').value.trim();
+  $('labCriteria').hidden = !needed;
+  $('lxReference').required = needed;
+  $('lxReference').setCustomValidity(
+    needed &&
+      !$('lxReference')
+        .value.split('|')
+        .some((t) => t.trim())
+      ? '기준어를 입력하세요.'
+      : '',
+  );
+}
+$('entryTask').addEventListener('input', updateCriteria);
+$('lxReference').addEventListener('input', updateCriteria);
 function entryBusy(active) {
-  for (const field of [$('entryUrl'), $('entryPair'), $('entryTask'), $('entryAdvanced')])
+  for (const field of [$('entryUrl'), $('entryPair'), $('entryTask'), $('entryAdvanced'), $('lxReference')])
     field.disabled = active;
   $('entrySubmit').innerHTML = active
     ? '수집 중단' + icon('circle-stop', 18)
-    : '비교 시작' + icon('arrow-right', 18);
+    : ($('lab').hidden ? '비교 시작' : '실험 시작') + icon('arrow-right', 18);
   $('entryStatus').hidden = !active;
   entry.setAttribute('aria-busy', active);
 }
@@ -1233,7 +1282,9 @@ document.querySelectorAll('[data-start]').forEach(
       tour.pause();
       state.abortCtrl?.abort();
       $('entryError').hidden = true;
+      $('entrySubmit').innerHTML = ($('lab').hidden ? '비교 시작' : '실험 시작') + icon('arrow-right', 18);
       if (!state.isLive && !$('entryUrl').value) $('entryTask').value = '';
+      updateCriteria();
       entry.showModal();
       $('entryUrl').focus();
     }),
@@ -1285,6 +1336,24 @@ $('entryForm').onsubmit = async (e) => {
     $('togglePairBtn').setAttribute('aria-expanded', String(!!pair));
     showError('');
     entry.close();
+    if (!$('lab').hidden) {
+      openLab(
+        false,
+        'tests',
+        $('entryTask').value.trim()
+          ? {
+              custom: true,
+              role: '직접 작성',
+              question: task,
+              expected: $('lxReference')
+                .value.split('|')
+                .map((t) => t.trim())
+                .filter(Boolean),
+            }
+          : null,
+      );
+      return;
+    }
     moveTo('#result');
     showPage(false, true);
     window.scrollTo({ top: 0, behavior: 'instant' });

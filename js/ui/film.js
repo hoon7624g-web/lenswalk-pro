@@ -1,4 +1,4 @@
-import { icon } from './icons.js?v=lens3';
+import { icon } from './icons.js?v=lens4';
 
 export function mountFilm() {
   const film = document.getElementById('film'),
