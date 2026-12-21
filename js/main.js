@@ -1,13 +1,13 @@
 // Lenswalk by WebforAI — Main Application Controller
-import { PRESETS } from './data/presets.js?v=studio1';
-import { normalizePublicUrl, fetchLiveDocument, fetchLiveScreenshot } from './engine/fetcher.js?v=studio1';
-import { parseDocument, byteLength } from './engine/parser.js?v=studio1';
-import { optimizeForWebforAI } from './engine/optimizer.js?v=studio1';
-import { analyzeTokens } from './engine/tokenizer.js?v=studio1';
-import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=studio1';
-import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=studio1';
-import { sliceScreenshotIntoScenes } from './ui/visual-stage.js?v=studio1';
-import { renderDualPanels } from './ui/panels.js?v=studio1';
+import { PRESETS } from './data/presets.js?v=lens2';
+import { normalizePublicUrl, fetchLiveDocument, fetchLiveScreenshot } from './engine/fetcher.js?v=lens2';
+import { parseDocument, byteLength } from './engine/parser.js?v=lens2';
+import { optimizeForWebforAI } from './engine/optimizer.js?v=lens2';
+import { analyzeTokens } from './engine/tokenizer.js?v=lens2';
+import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens2';
+import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens2';
+import { sliceScreenshotIntoScenes } from './ui/visual-stage.js?v=lens2';
+import { renderDualPanels } from './ui/panels.js?v=lens2';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -15,13 +15,14 @@ import {
   renderAuditSection,
   renderBatchBenchmarkSection,
   renderVisionLogSection,
-} from './ui/analytics.js?v=studio1';
-import { DemoDirector } from './ui/demo.js?v=studio1';
+} from './ui/analytics.js?v=lens2';
+import { DemoDirector } from './ui/demo.js?v=lens2';
 
 const $ = (id) => document.getElementById(id);
 
-import { icon, mountIcons } from './ui/icons.js?v=studio1';
-import { lightField } from './ui/light.js?v=studio1';
+import { icon, mountIcons } from './ui/icons.js?v=lens2';
+import { iris } from './ui/iris.js?v=lens2';
+import { createTour } from './ui/tour.js?v=lens2';
 const MODE_META = {
   cockpit: [
     'AI 웹 판독 비교',
@@ -113,10 +114,10 @@ function setMode(nextMode, updateUrl = true) {
   demoDirector.stop();
   state.mode = nextMode;
   document.body.dataset.mode = nextMode;
+  $('moreMetrics').hidden = nextMode !== 'cockpit';
   if (updateUrl) {
     const u = new URL(location.href);
-    if (nextMode === 'cockpit') u.searchParams.delete('mode');
-    else u.searchParams.set('mode', nextMode);
+    u.searchParams.set('mode', nextMode);
     if (location.protocol !== 'file:') history.replaceState(null, '', u);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -353,17 +354,7 @@ async function runLiveAnalysis(forceFetch = false) {
     const suppliedDocB =
       urlB === urlA ? docA : urlB ? await fetchLiveDocument(urlB, ctrl.signal, showStatus) : null;
     ctrl.signal.throwIfAborted();
-    computeAll({ docA, suppliedDocB, task });
-    $('fetchNotice').hidden = true;
-    state.isLive = true;
-    state.presetId = '';
-    Object.assign(state.uiState, { sceneIndex: 0, itemIndex: -1, factCategory: '', bTab: 'card' });
-    $('urlInput').value = docA.url;
-    if (suppliedDocB) $('bUrlInput').value = suppliedDocB.url;
-    $('taskInput').value = task;
-    renderPresets();
-    renderQuickQuestions(null);
-    renderAll();
+    applyDocument(docA, suppliedDocB, task);
     showStatus('');
     playComparison();
   } catch (e) {
@@ -841,6 +832,7 @@ function renderPanelsAndAnalytics(panelsOnly = false, holdB = false) {
 }
 
 function renderAll() {
+  if ($('detailView').hidden) return;
   renderDemoBanner();
   renderPanelsAndAnalytics(false);
 }
@@ -995,7 +987,7 @@ $('contactTopBtn').onclick = () => $('contactModal').showModal();
 $('closeContact').onclick = () => $('contactModal').close();
 
 document.addEventListener('keydown', (e) => {
-  if (document.querySelector('dialog[open]')) return;
+  if ($('detailView').hidden || document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape') {
     closeMenus();
     if (!document.fullscreenElement) document.body.classList.remove('theater');
@@ -1009,8 +1001,274 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-mountIcons();
-lightField($('ribbon'));
+function applyDocument(docA, suppliedDocB, task) {
+  computeAll({ docA, suppliedDocB, task });
+  $('fetchNotice').hidden = true;
+  state.isLive = true;
+  state.presetId = '';
+  Object.assign(state.uiState, { sceneIndex: 0, itemIndex: -1, factCategory: '', bTab: 'card' });
+  $('urlInput').value = docA.url;
+  if (suppliedDocB) $('bUrlInput').value = suppliedDocB.url;
+  $('taskInput').value = task;
+  renderPresets();
+  renderQuickQuestions(null);
+  renderAll();
+}
+// Landing page and report routes share the current document in memory only.
+const tour = createTour(state, PRESETS, runExample, () => openDetail('cockpit', true, true));
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const entry = $('entry');
+let pending = null;
+let routeTimer;
+function scrollToView(node) {
+  node.scrollIntoView({ block: 'start', behavior: reduced.matches ? 'instant' : 'smooth' });
+}
+function moveTo(hash = '', mode = '') {
+  const url = new URL(location.href);
+  if (mode) url.searchParams.set('mode', mode);
+  else url.searchParams.delete('mode');
+  url.hash = hash;
+  if (url.href !== location.href) {
+    try {
+      history.pushState(null, '', url);
+    } catch {
+      /* file URL preview */
+    }
+  }
+}
+function showPage(detail, live = false) {
+  clearTimeout(routeTimer);
+  state.abortCtrl?.abort();
+  document.body.classList.remove('theater');
+  demoDirector.stop();
+  tour.stop();
+  closeFrontNav();
+  closeMenus();
+  $('publicView').hidden = detail;
+  $('detailView').hidden = !detail;
+  document.body.classList.toggle('front-page', !detail);
+  document.body.classList.toggle('live-page', !detail && live);
+  $('welcome').hidden = live;
+  $('faq').hidden = live;
+  if (!detail) document.title = live ? '내 사이트 분석 결과 · Lenswalk' : 'Lenswalk · AI 웹 판독 비교';
+}
+function showEditor(open) {
+  $('analyzeForm').hidden = !open;
+  $('editQuery').setAttribute('aria-expanded', open);
+  $('editQuery').innerHTML =
+    icon(open ? 'chevron-down' : 'sliders-horizontal', 15) + (open ? '입력창 접기' : '분석 조건 수정');
+}
+$('editQuery').onclick = () => showEditor($('analyzeForm').hidden);
+function openDetail(mode, write = true, fromResult = false) {
+  if (write) moveTo('', mode);
+  showPage(true);
+  showEditor(!fromResult);
+  setMode(mode, false);
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  $('modeHeading').focus({ preventScroll: true });
+}
+function launchTour(scroll, autoplay) {
+  tour.prepare();
+  const focus = $('tourQuestion');
+  focus.focus({ preventScroll: true });
+  if (scroll) {
+    const box = $('player').getBoundingClientRect();
+    const section = $('demo').getBoundingClientRect();
+    const header = document.querySelector('.topline').offsetHeight;
+    const top = Math.max(
+      section.top - header,
+      Math.min(box.top - header - 12, box.bottom - innerHeight + 58),
+    );
+    window.scrollBy({ top, behavior: reduced.matches ? 'instant' : 'smooth' });
+  }
+  if (autoplay) {
+    routeTimer = setTimeout(
+      () => {
+        if (
+          !entry.open &&
+          !$('publicView').hidden &&
+          !document.querySelector('dialog[open]') &&
+          $('player').dataset.state === 'idle' &&
+          $('player').getBoundingClientRect().top < innerHeight
+        )
+          tour.play();
+      },
+      scroll && !reduced.matches ? 510 : 40,
+    );
+  }
+}
+function runExample(id = 'hongyuan', autoplay = true, write = true) {
+  if (write) moveTo('#demo');
+  showPage(false);
+  loadPreset(id);
+  launchTour(true, autoplay);
+}
+function showLanding(target = '') {
+  showPage(false);
+  if (state.isLive || !state.docA) loadPreset('hongyuan');
+  tour.prepare();
+  if (target === '#faq') scrollToView($('faq'));
+  else {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    $('mainQuestion').focus({ preventScroll: true });
+  }
+}
+function navigate() {
+  if (entry.open) entry.close();
+  const mode = new URLSearchParams(location.search).get('mode');
+  if (Object.hasOwn(MODE_META, mode)) openDetail(mode, false);
+  else if (location.hash === '#result' && state.isLive) {
+    showPage(false, true);
+    launchTour(true, false);
+  } else if (location.hash === '#demo') runExample(state.presetId || 'hongyuan', false, false);
+  else showLanding(location.hash);
+}
+function closeFrontNav() {
+  $('mobileMenu').setAttribute('aria-expanded', 'false');
+  $('frontNav').classList.remove('open');
+}
+$('mobileMenu').onclick = () => {
+  const open = $('frontNav').classList.toggle('open');
+  $('mobileMenu').setAttribute('aria-expanded', open);
+};
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#mobileMenu')) closeFrontNav();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeFrontNav();
+});
+document.querySelectorAll('[data-home], .site-header .brand').forEach(
+  (b) =>
+    (b.onclick = (e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      moveTo();
+      showLanding();
+    }),
+);
+document.querySelectorAll('[data-tour]').forEach((b) => (b.onclick = () => runExample()));
+$('frontNav').querySelector('a').onclick = (e) => {
+  e.preventDefault();
+  moveTo('#faq');
+  if (state.isLive) showLanding('#faq');
+  else scrollToView($('faq'));
+};
+document.querySelectorAll('[data-how]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      tour.pause();
+      $('guideModal').showModal();
+    }),
+);
+document.querySelectorAll('[data-contact]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      tour.pause();
+      $('contactModal').showModal();
+    }),
+);
+$('toolsLink').onclick = () => openDetail('cockpit');
+$('detailHome').onclick = () => {
+  moveTo(state.isLive ? '#result' : '#demo');
+  showPage(false, state.isLive);
+  launchTour(true, false);
+  tour.finish();
+};
+$('moreMetrics').onclick = () => {
+  const open = $('moreMetrics').getAttribute('aria-expanded') !== 'true';
+  $('moreMetrics').setAttribute('aria-expanded', open);
+  $('moreMetrics').innerHTML = (open ? '세부 지표 접기' : '세부 지표 보기') + icon('chevron-down', 16);
+  $('extraMetrics').classList.toggle('collapsed', !open);
+};
 
+function entryBusy(active) {
+  for (const field of [$('entryUrl'), $('entryPair'), $('entryTask'), $('entryAdvanced')])
+    field.disabled = active;
+  $('entrySubmit').innerHTML = active
+    ? '수집 중단' + icon('circle-stop', 18)
+    : '비교 시작' + icon('arrow-right', 18);
+  $('entryStatus').hidden = !active;
+  entry.setAttribute('aria-busy', active);
+}
+document.querySelectorAll('[data-start]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      tour.pause();
+      $('entryError').hidden = true;
+      if (!state.isLive && !$('entryUrl').value) $('entryTask').value = '';
+      entry.showModal();
+      $('entryUrl').focus();
+    }),
+);
+$('closeEntry').onclick = () => entry.close();
+entry.onclose = () => {
+  pending?.abort();
+  pending = null;
+  entryBusy(false);
+};
+entry.onclick = (e) => {
+  if (e.target === entry) entry.close();
+};
+$('entryAdvanced').onclick = () => {
+  const open = $('entrySecond').hidden;
+  $('entrySecond').hidden = !open;
+  $('entryPair').required = open;
+  $('entryLead').textContent = open
+    ? '두 웹페이지에서 같은 질문의 답을 찾습니다.'
+    : '기존 페이지와 AI용으로 정리한 문서를 비교합니다.';
+  $('entryAdvanced').textContent = open ? 'AI용 문서 자동 생성으로 돌아가기' : '두 주소 직접 비교하기';
+  $('entryAdvanced').setAttribute('aria-expanded', open);
+  if (open) $('entryPair').focus();
+};
+$('entryForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (pending) {
+    pending.abort();
+    return;
+  }
+  $('entryError').hidden = true;
+  const ctrl = new AbortController();
+  pending = ctrl;
+  try {
+    const url = normalizePublicUrl($('entryUrl').value);
+    const other = $('entrySecond').hidden ? '' : normalizePublicUrl($('entryPair').value);
+    const task = $('entryTask').value.trim() || '이 페이지의 핵심 내용을 근거와 함께 요약해 주세요.';
+    entryBusy(true);
+    $('entryStatus').textContent = '공개 페이지를 읽고 있습니다…';
+    const progress = (msg) => {
+      if (pending === ctrl) $('entryStatus').textContent = msg;
+    };
+    const doc = await fetchLiveDocument(url, ctrl.signal, progress);
+    ctrl.signal.throwIfAborted();
+    const pair = other === url ? doc : other ? await fetchLiveDocument(other, ctrl.signal, progress) : null;
+    ctrl.signal.throwIfAborted();
+    if (!doc.raw.trim() || (pair && !pair.raw.trim()))
+      throw new Error('공개 페이지에서 읽을 수 있는 본문이 없습니다.');
+    applyDocument(doc, pair, task);
+    $('bUrlInput').value = pair?.url || '';
+    $('bUrlRow').hidden = !pair;
+    $('togglePairBtn').textContent = pair ? '− B 주소 닫기' : '+ B 주소 지정';
+    $('togglePairBtn').setAttribute('aria-expanded', String(!!pair));
+    showError('');
+    entry.close();
+    moveTo('#result');
+    showPage(false, true);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    launchTour(false, true);
+  } catch (error) {
+    if (ctrl !== pending) return;
+    $('entryError').textContent = ctrl.signal.aborted ? '수집을 중단했습니다.' : error.message;
+    $('entryError').hidden = false;
+  } finally {
+    if (ctrl === pending) {
+      pending = null;
+      entryBusy(false);
+    }
+  }
+};
+window.addEventListener('popstate', navigate);
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+mountIcons();
+iris($('iris'));
 loadPreset('hongyuan');
-setMode(state.mode, false);
+navigate();

@@ -1,0 +1,200 @@
+import { icon } from './icons.js?v=lens2';
+import { DemoDirector } from './demo.js?v=lens2';
+
+const $ = (id) => document.getElementById(id);
+const labels = { hongyuan: '호텔 다이닝', travel: '여행', dental: '병원', gunsan: '관광지' };
+const format = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
+
+// This player uses the same parsed documents, evidence and playback clock as the full report.
+export function createTour(state, presets, selectExample, inspect) {
+  const player = $('player'),
+    toggle = $('tourPlay');
+  const clock = new DemoDirector(update);
+  const sides = [$('leftWeb'), $('rightWeb')].map((el) => ({
+    el,
+    pane: el.querySelector('.tour-window'),
+    status: el.querySelector('.tour-label span'),
+    value: el.querySelector('strong'),
+    tokens: el.querySelector('.tour-data span'),
+  }));
+  let cue = '',
+    running = '',
+    phase = -2;
+  for (const p of presets) {
+    const tab = document.createElement('button');
+    tab.textContent = labels[p.id];
+    tab.dataset.example = p.id;
+    tab.onclick = () => selectExample(p.id);
+    $('tourTabs').append(tab);
+  }
+  function drawDocument(side, parsed, agent) {
+    const rows = document.createElement('div');
+    rows.className = 'tour-rows';
+    const first = agent.evidence[0]?.id;
+    const start = Math.max(0, (first || 1) - 5);
+    const visible = [...new Set([...parsed.rows.slice(0, 4), ...parsed.rows.slice(start, start + 9)])];
+    for (const row of visible) {
+      const item = document.createElement('div');
+      const line = document.createElement('small');
+      const text = document.createElement('span');
+      line.textContent = String(row.id).padStart(2, '0');
+      text.textContent = row.text;
+      if (row.id === first) item.classList.add('tour-hit');
+      item.append(line, text);
+      rows.append(item);
+    }
+    side.pane.replaceChildren(rows);
+    side.hit = rows.querySelector('.tour-hit');
+    side.rows = rows;
+  }
+  function paintScene(scene, index) {
+    const pane = sides[0].pane;
+    const img = pane.querySelector('img');
+    if (img.getAttribute('src') !== scene.image) {
+      img.src = scene.image;
+      img.alt = scene.title;
+    }
+    const box = pane.querySelector('.tour-focus'),
+      item = scene.items[index];
+    box.hidden = !item;
+    if (!item) return;
+    const [x, y, w, h] = item.box;
+    Object.assign(box.style, {
+      left: (x / scene.width) * 100 + '%',
+      top: (y / scene.height) * 100 + '%',
+      width: (w / scene.width) * 100 + '%',
+      height: (h / scene.height) * 100 + '%',
+    });
+  }
+  function button(label, glyph) {
+    if (running === label) return;
+    running = label;
+    toggle.innerHTML = icon(glyph, 15) + label;
+  }
+  function prepare() {
+    clock.stop();
+    phase = -2;
+    cue = '';
+    const live = state.isLive;
+    $('demoTitle').textContent = live ? '내 사이트 분석 결과' : 'AI가 답을 찾는 과정';
+    const source = (doc) => {
+      const url = new URL(doc.url);
+      const page = url.pathname.split('/').filter(Boolean).pop();
+      return url.host + (page ? '/' + page : '');
+    };
+    $('tourLead').textContent = live
+      ? source(state.docA) + (state.docB.supplied ? '  ·  ' + source(state.docB) : '')
+      : '기존 웹과 AI 최적화 웹을 비교해 보세요.';
+    $('tourQuestion').textContent = state.agentA.task.replace(/ 근거와 함께 알려 주세요\.$/, '');
+    $('tourTabs').hidden = live;
+    for (const item of $('tourTabs').children)
+      item.setAttribute('aria-pressed', item.dataset.example === state.presetId);
+    $('tourNote').textContent =
+      (live ? '수집 문서' : '예시 · ' + presets.find((p) => p.id === state.presetId)?.name) +
+      '  ·  시간과 토큰은 추정치입니다.';
+    $('tourAnswer').textContent = '';
+    $('tourTime').style.transform = 'scaleX(0)';
+    player.dataset.state = 'idle';
+    button('비교 시작', 'play');
+    const [left, right] = sides;
+    right.el.querySelector('h4').textContent = state.docB.supplied ? '비교 문서' : 'AI 최적화 웹';
+    for (const side of sides) {
+      side.el.classList.remove('found');
+      side.rows = side.hit = null;
+      side.value.textContent = '0초';
+      side.tokens.textContent = '0 토큰';
+      side.status.textContent = '대기 중';
+    }
+    left.pane.classList.toggle('has-scene', !!state.scenes?.length);
+    if (state.scenes?.length) {
+      left.pane.innerHTML = '<img alt=""/><div class="tour-focus" hidden></div><div class="tour-scan"></div>';
+      paintScene(state.scenes[0], -1);
+    } else drawDocument(left, state.parsedA, state.agentA);
+    drawDocument(right, state.parsedB, state.agentB);
+  }
+  function update(ds) {
+    if (!ds.active) return;
+    const done = ds.progress === 1;
+    button(
+      ds.running ? '일시정지' : done ? '다시 재생' : '계속 재생',
+      ds.running ? 'pause' : done ? 'rotate-ccw' : 'play',
+    );
+    $('tourTime').style.transform = 'scaleX(' + ds.progress + ')';
+    const scene = state.scenes?.[ds.sceneIndex],
+      key = ds.sceneIndex + '-' + ds.itemIndex;
+    if (scene && key !== cue) {
+      cue = key;
+      paintScene(scene, ds.itemIndex);
+    }
+    if (scene)
+      sides[0].pane.style.setProperty('--scanY', ((ds.aRatio * state.scenes.length) % 1) * 100 + '%');
+    const mode = done ? 'done' : ds.running ? 'playing' : 'paused';
+    if (player.dataset.state !== mode) player.dataset.state = mode;
+    sides.forEach((s, i) => {
+      const a = i === 0,
+        agent = a ? state.agentA : state.agentB,
+        ratio = a ? ds.aRatio : ds.bRatio;
+      const amount = a ? state.tokens.primary.aRaw : state.tokens.primary.bRaw;
+      const seconds = a ? ds.clockA : ds.clockB;
+      s.value.textContent = seconds.toFixed(agent.projectedAgentSec < 1 ? 2 : 1) + '초';
+      s.tokens.textContent = format.format(ratio * amount) + ' 토큰';
+      if (phase !== ds.step) {
+        s.el.classList.toggle('found', ratio === 1);
+        s.status.textContent = ratio === 1 ? (agent.evidence.length ? '근거 확인' : '근거 없음') : '탐색 중';
+      }
+      if (s.rows) {
+        const end = s.hit
+          ? s.hit.offsetTop - s.pane.clientHeight / 2 + s.hit.clientHeight / 2
+          : s.rows.offsetHeight - s.pane.clientHeight;
+        s.pane.scrollTop = Math.max(0, end) * ratio;
+      }
+    });
+    if (ds.step !== phase) {
+      const a = state.agentA,
+        b = state.agentB;
+      $('tourAnswer').textContent =
+        ds.step === 2
+          ? a.answer === b.answer
+            ? b.answer
+            : a.evidence.length && b.evidence.length
+              ? '두 문서에서 답변 근거를 찾았습니다. 상세 분석에서 원문을 대조해 보세요.'
+              : !a.evidence.length && !b.evidence.length
+                ? '근거를 찾지 못했습니다. 다른 질문을 입력해 보세요.'
+                : '한쪽 문서에서만 답변 근거를 찾았습니다.'
+          : ds.step === 1
+            ? (state.docB.supplied ? '비교 문서' : 'AI 최적화 웹') +
+              ' 탐색을 마쳤습니다. 기존 웹을 읽고 있어요.'
+            : ds.step === -1
+              ? '기존 웹 탐색을 마쳤습니다. 비교 문서를 읽고 있어요.'
+              : '두 문서를 함께 읽고 있습니다.';
+      phase = ds.step;
+    }
+  }
+  function play() {
+    if (clock.active) clock.play();
+    else clock.start(state);
+  }
+  toggle.onclick = () => (clock.running ? clock.pause() : play());
+  $('tourDetails').onclick = () => {
+    clock.stop();
+    inspect();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && clock.running) clock.pause();
+  });
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting && clock.running) clock.pause();
+  }).observe(player);
+  return {
+    prepare,
+    play,
+    finish: () => {
+      clock.start(state);
+      clock.seek(8000);
+    },
+    stop: () => clock.stop(),
+    pause: () => {
+      if (clock.running) clock.pause();
+    },
+  };
+}
