@@ -1,7 +1,7 @@
-import { optimizeForWebforAI } from './optimizer.js?v=lens4';
-import { parseDocument } from './parser.js?v=lens4';
-import { runAgentSide } from './agent.js?v=lens4';
-import { sampleTask } from './models.js?v=lens4';
+import { optimizeForWebforAI } from './optimizer.js?v=lens5';
+import { parseDocument } from './parser.js?v=lens5';
+import { runAgentSide } from './agent.js?v=lens5';
+import { sampleTask } from './models.js?v=lens5';
 
 export const revision = '2026.12.21-1';
 export const defaults = { limit: 20, trim: true, labels: true, prioritize: true, extra: '', supplied: false };

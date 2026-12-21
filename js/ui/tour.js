@@ -1,5 +1,5 @@
-import { icon } from './icons.js?v=lens4';
-import { DemoDirector } from './demo.js?v=lens4';
+import { icon } from './icons.js?v=lens5';
+import { DemoDirector } from './demo.js?v=lens5';
 
 const $ = (id) => document.getElementById(id);
 const labels = { hongyuan: '호텔 다이닝', travel: '여행', dental: '병원', gunsan: '관광지' };

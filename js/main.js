@@ -1,12 +1,12 @@
 // Lenswalk by WebforAI — Main Application Controller
-import { PRESETS } from './data/presets.js?v=lens4';
-import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens4';
-import { parseDocument, byteLength } from './engine/parser.js?v=lens4';
-import { optimizeForWebforAI } from './engine/optimizer.js?v=lens4';
-import { analyzeTokens } from './engine/tokenizer.js?v=lens4';
-import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens4';
-import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens4';
-import { renderDualPanels } from './ui/panels.js?v=lens4';
+import { PRESETS } from './data/presets.js?v=lens5';
+import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens5';
+import { parseDocument, byteLength } from './engine/parser.js?v=lens5';
+import { optimizeForWebforAI } from './engine/optimizer.js?v=lens5';
+import { analyzeTokens } from './engine/tokenizer.js?v=lens5';
+import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens5';
+import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens5';
+import { renderDualPanels } from './ui/panels.js?v=lens5';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -14,16 +14,16 @@ import {
   renderAuditSection,
   renderBatchBenchmarkSection,
   renderVisionLogSection,
-} from './ui/analytics.js?v=lens4';
-import { DemoDirector } from './ui/demo.js?v=lens4';
+} from './ui/analytics.js?v=lens5';
+import { DemoDirector } from './ui/demo.js?v=lens5';
 
 const $ = (id) => document.getElementById(id);
 
-import { icon, mountIcons } from './ui/icons.js?v=lens4';
-import { iris } from './ui/iris.js?v=lens4';
-import { mountFilm } from './ui/film.js?v=lens4';
-import { createLab } from './ui/lab.js?v=lens4';
-import { createTour } from './ui/tour.js?v=lens4';
+import { icon, mountIcons } from './ui/icons.js?v=lens5';
+import { iris } from './ui/iris.js?v=lens5';
+import { mountFilm } from './ui/film.js?v=lens5';
+import { createLab } from './ui/lab.js?v=lens5';
+import { createTour } from './ui/tour.js?v=lens5';
 const MODE_META = {
   cockpit: [
     'AI 웹 판독 비교',

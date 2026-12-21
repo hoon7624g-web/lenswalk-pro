@@ -62,6 +62,12 @@ function findTimeRange(text) {
 
 export function retrievePassages(rows, question) {
   const q = String(question || '').toLowerCase();
+  const title =
+    /(?:웹\s*사이트|사이트|페이지|문서|홈페이지|서비스)(?:의)?\s*(?:이름|명칭|제목|타이틀)|(?:page|site|website)\s+(?:name|title)/i.test(
+      q,
+    )
+      ? rows.find((r) => r.kind === '제목' && r.zone === 'meta') || rows.find((r) => r.kind === '제목')
+      : null;
   const clock = parseClockQuery(q);
   const terms = new Set(
     (q.match(/[가-힣a-z0-9]+/g) || [])
@@ -85,7 +91,7 @@ export function retrievePassages(rows, question) {
 
   const scored = rows.map((r) => {
     const s = r.text.toLowerCase();
-    let score = 0;
+    let score = r === title ? 36 : 0;
     for (const t of terms) if (s.includes(t)) score += Math.min(5, t.length);
     for (const g of matchedGroups) if (g.some((w) => s.includes(w))) score += 5;
     for (const [, rule] of activeBoosters) if (rule.test(r.text)) score += 7;
@@ -120,7 +126,7 @@ export function retrievePassages(rows, question) {
     if (r.nav) score = Math.max(0, score - 6);
     if (r.footer && !/전화|주소|이메일/.test(q)) score = Math.max(0, score - 3);
 
-    return { ...r, score };
+    return { ...r, score, requestedTitle: r === title };
   });
 
   scored.sort((a, b) => b.score - a.score || a.id - b.id);
@@ -262,6 +268,13 @@ function evaluateCancellationReasoning(question, evidence) {
 }
 
 function synthesizeGroundedAnswer(question, top5, armIndex, parsed, profile) {
+  if (top5[0]?.requestedTitle && !/언제|시간|가격|위치|전화|주소|비용|요약|입장|주문|환불/.test(question)) {
+    return {
+      method: '문서 제목 확인',
+      answer: '문서 제목은 “' + top5[0].text + '”입니다.',
+      evidence: [top5[0]],
+    };
+  }
   if (!top5.length || !top5[0].score)
     return {
       method: '근거 부족',

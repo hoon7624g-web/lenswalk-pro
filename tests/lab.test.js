@@ -16,6 +16,17 @@ const lines = [
 const doc = { raw: lines.join('\n'), format: 'Markdown', url: 'https://example.org/' };
 const source = { doc, parsed: parseDocument(doc), preset: 'hongyuan' };
 const cases = makeCases(source);
+test('page name questions use the actual heading in both documents', () => {
+  const page = { ...doc, raw: '# Example Site\n\nAbout\n\n## 뉴스' };
+  const check = experiment({ doc: page, parsed: parseDocument(page) }, defaults, [
+    {
+      question: '이 페이지의 이름은 무엇인가요?',
+      expected: ['Example Site'],
+    },
+  ]);
+  assert.deepEqual(check.scores, [1, 1]);
+  for (const key of ['a', 'b']) assert.match(check.results[0][key].answer, /Example Site/);
+});
 test('100 distinct cases per example', () => {
   for (const preset of ['hongyuan', 'travel', 'dental', 'gunsan']) {
     const rows = makeCases({ preset });
