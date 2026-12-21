@@ -1,13 +1,12 @@
 // Lenswalk by WebforAI — Main Application Controller
-import { PRESETS } from './data/presets.js?v=lens2';
-import { normalizePublicUrl, fetchLiveDocument, fetchLiveScreenshot } from './engine/fetcher.js?v=lens2';
-import { parseDocument, byteLength } from './engine/parser.js?v=lens2';
-import { optimizeForWebforAI } from './engine/optimizer.js?v=lens2';
-import { analyzeTokens } from './engine/tokenizer.js?v=lens2';
-import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens2';
-import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens2';
-import { sliceScreenshotIntoScenes } from './ui/visual-stage.js?v=lens2';
-import { renderDualPanels } from './ui/panels.js?v=lens2';
+import { PRESETS } from './data/presets.js?v=lens3';
+import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens3';
+import { parseDocument, byteLength } from './engine/parser.js?v=lens3';
+import { optimizeForWebforAI } from './engine/optimizer.js?v=lens3';
+import { analyzeTokens } from './engine/tokenizer.js?v=lens3';
+import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens3';
+import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens3';
+import { renderDualPanels } from './ui/panels.js?v=lens3';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -15,14 +14,15 @@ import {
   renderAuditSection,
   renderBatchBenchmarkSection,
   renderVisionLogSection,
-} from './ui/analytics.js?v=lens2';
-import { DemoDirector } from './ui/demo.js?v=lens2';
+} from './ui/analytics.js?v=lens3';
+import { DemoDirector } from './ui/demo.js?v=lens3';
 
 const $ = (id) => document.getElementById(id);
 
-import { icon, mountIcons } from './ui/icons.js?v=lens2';
-import { iris } from './ui/iris.js?v=lens2';
-import { createTour } from './ui/tour.js?v=lens2';
+import { icon, mountIcons } from './ui/icons.js?v=lens3';
+import { iris } from './ui/iris.js?v=lens3';
+import { mountFilm } from './ui/film.js?v=lens3';
+import { createTour } from './ui/tour.js?v=lens3';
 const MODE_META = {
   cockpit: [
     'AI 웹 판독 비교',
@@ -233,6 +233,8 @@ function loadPreset(presetId) {
   $('fetchNotice').hidden = true;
   state.presetId = preset.id;
   state.isLive = false;
+  state.captureIssue = null;
+  state.documentOnly = false;
   state.uiState.sceneIndex = 0;
   state.uiState.itemIndex = -1;
   state.uiState.factCategory = '';
@@ -330,15 +332,13 @@ async function runLiveAnalysis(forceFetch = false) {
     $('taskInput').value.trim() || '이 페이지의 핵심 운영 정보와 주의사항을 근거와 함께 요약해 주세요.';
   $('urlInput').value = urlA;
   if (urlB) $('bUrlInput').value = urlB;
-  const sample = PRESETS.find((p) => p.url === urlA);
   // Reuse the last document only for an exact address match.
-  if (!forceFetch && state.docA.url === urlA && (state.docB.supplied ? state.docB.url : '') === urlB) {
-    rerunQuestionOnly(task);
-    playComparison();
-    return;
-  }
-  if (!forceFetch && sample && !urlB) {
-    loadPreset(sample.id);
+  if (
+    !forceFetch &&
+    !state.captureIssue &&
+    state.docA.url === urlA &&
+    (state.docB.supplied ? state.docB.url : '') === urlB
+  ) {
     rerunQuestionOnly(task);
     playComparison();
     return;
@@ -347,14 +347,10 @@ async function runLiveAnalysis(forceFetch = false) {
   showStatus('공개 페이지를 읽고 있습니다…');
   setBusy(ctrl);
   try {
-    const docA =
-      !forceFetch && urlA === state.docA.url && state.isLive
-        ? state.docA
-        : await fetchLiveDocument(urlA, ctrl.signal, showStatus);
-    const suppliedDocB =
-      urlB === urlA ? docA : urlB ? await fetchLiveDocument(urlB, ctrl.signal, showStatus) : null;
+    const existing = !forceFetch && urlA === state.docA.url && state.isLive ? state.docA : null;
+    const { first, second, shot } = await collectComparison(urlA, urlB, ctrl.signal, showStatus, existing);
     ctrl.signal.throwIfAborted();
-    applyDocument(docA, suppliedDocB, task);
+    applyDocument(first, second, task, shot);
     showStatus('');
     playComparison();
   } catch (e) {
@@ -381,10 +377,11 @@ async function triggerLiveScreenshot() {
   showStatus('공개 페이지 화면을 캡처합니다…');
   setBusy(ctrl);
   try {
-    const shot = await fetchLiveScreenshot(state.docA.url, ctrl.signal, showStatus);
-    const scenes = await sliceScreenshotIntoScenes(shot.blob, state.docA.url);
+    const shot = await captureWebsite(state.docA.url, ctrl.signal);
     ctrl.signal.throwIfAborted();
-    state.scenes = scenes;
+    if (!shot.scenes) throw new Error(shot.error || '텍스트 전용 문서입니다.');
+    state.captureIssue = null;
+    state.scenes = shot.scenes;
     Object.assign(state.uiState, { sceneIndex: 0, itemIndex: -1 });
     state.batchResults = null;
     rerunQuestionOnly(state.agentA.task);
@@ -683,6 +680,7 @@ function renderPanelsAndAnalytics(panelsOnly = false, holdB = false) {
       renderPanelsAndAnalytics(true);
     },
     onCaptureLive: triggerLiveScreenshot,
+    captureIssue: state.captureIssue,
     onBTabChange: (tab) => {
       demoDirector.stop();
       state.uiState.bTab = tab;
@@ -800,7 +798,16 @@ function renderPanelsAndAnalytics(panelsOnly = false, holdB = false) {
         const header = ['장면', '시각(s)', '유형', '라벨', '인식내용'];
         const rows = items.map((it) => [it.sceneIndex + 1, it.time, it.type, it.label, it.value]);
         const csv = [header, ...rows]
-          .map((r) => r.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(','))
+          .map((r) =>
+            r
+              .map(
+                (v) =>
+                  `"${String(v)
+                    .replace(/^[\s]*[=+@-]/, (m) => "'" + m)
+                    .replaceAll('"', '""')}"`,
+              )
+              .join(','),
+          )
           .join('\r\n');
         downloadText('lenswalk-vision-log.csv', '\ufeff' + csv, 'text/csv;charset=utf-8');
       },
@@ -921,6 +928,7 @@ $('fullscreenBtn').onclick = async () => {
   scrollToStage();
 };
 document.addEventListener('fullscreenchange', () => {
+  if ($('detailView').hidden) return;
   document.body.classList.toggle('theater', Boolean(document.fullscreenElement));
   $('fullscreenBtn').innerHTML = icon(document.fullscreenElement ? 'minimize' : 'maximize');
   scrollToStage();
@@ -942,6 +950,9 @@ $('exportAllBtn').onclick = () => {
     urlB: state.docB.url,
     task: state.agentA.task,
     source: state.docA.via,
+    capture: state.isLive
+      ? { frames: state.scenes?.length || 0, issue: state.captureIssue || null }
+      : undefined,
     suppliedB: Boolean(state.docB.supplied),
     simulation: true,
     results: [state.agentA, state.agentB],
@@ -1001,8 +1012,10 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-function applyDocument(docA, suppliedDocB, task) {
-  computeAll({ docA, suppliedDocB, task });
+function applyDocument(docA, suppliedDocB, task, shot) {
+  computeAll({ docA, suppliedDocB, task, customScenes: shot.scenes });
+  state.captureIssue = shot.error;
+  state.documentOnly = shot.documentOnly;
   $('fetchNotice').hidden = true;
   state.isLive = true;
   state.presetId = '';
@@ -1015,7 +1028,31 @@ function applyDocument(docA, suppliedDocB, task) {
   renderAll();
 }
 // Landing page and report routes share the current document in memory only.
-const tour = createTour(state, PRESETS, runExample, () => openDetail('cockpit', true, true));
+const tour = createTour(
+  state,
+  PRESETS,
+  runExample,
+  () => openDetail('cockpit', true, true),
+  retryTourCapture,
+);
+async function retryTourCapture() {
+  if (state.abortCtrl) return;
+  tour.pause();
+  const ctrl = new AbortController();
+  state.abortCtrl = ctrl;
+  try {
+    const shot = await captureWebsite(state.docA.url, ctrl.signal);
+    ctrl.signal.throwIfAborted();
+    if (!shot.scenes) throw new Error(shot.error || '화면 캡처를 지원하지 않는 문서입니다.');
+    state.captureIssue = null;
+    state.scenes = shot.scenes;
+    state.batchResults = null;
+    rerunQuestionOnly(state.agentA.task);
+    launchTour(false, true);
+  } finally {
+    if (state.abortCtrl === ctrl) state.abortCtrl = null;
+  }
+}
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const entry = $('entry');
 let pending = null;
@@ -1194,6 +1231,7 @@ document.querySelectorAll('[data-start]').forEach(
   (b) =>
     (b.onclick = () => {
       tour.pause();
+      state.abortCtrl?.abort();
       $('entryError').hidden = true;
       if (!state.isLive && !$('entryUrl').value) $('entryTask').value = '';
       entry.showModal();
@@ -1238,13 +1276,9 @@ $('entryForm').onsubmit = async (e) => {
     const progress = (msg) => {
       if (pending === ctrl) $('entryStatus').textContent = msg;
     };
-    const doc = await fetchLiveDocument(url, ctrl.signal, progress);
+    const { first, second: pair, shot } = await collectComparison(url, other, ctrl.signal, progress);
     ctrl.signal.throwIfAborted();
-    const pair = other === url ? doc : other ? await fetchLiveDocument(other, ctrl.signal, progress) : null;
-    ctrl.signal.throwIfAborted();
-    if (!doc.raw.trim() || (pair && !pair.raw.trim()))
-      throw new Error('공개 페이지에서 읽을 수 있는 본문이 없습니다.');
-    applyDocument(doc, pair, task);
+    applyDocument(first, pair, task, shot);
     $('bUrlInput').value = pair?.url || '';
     $('bUrlRow').hidden = !pair;
     $('togglePairBtn').textContent = pair ? '− B 주소 닫기' : '+ B 주소 지정';
@@ -1270,5 +1304,6 @@ window.addEventListener('popstate', navigate);
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 mountIcons();
 iris($('iris'));
+mountFilm();
 loadPreset('hongyuan');
 navigate();

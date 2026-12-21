@@ -1,12 +1,12 @@
-import { icon } from './icons.js?v=lens2';
-import { DemoDirector } from './demo.js?v=lens2';
+import { icon } from './icons.js?v=lens3';
+import { DemoDirector } from './demo.js?v=lens3';
 
 const $ = (id) => document.getElementById(id);
 const labels = { hongyuan: '호텔 다이닝', travel: '여행', dental: '병원', gunsan: '관광지' };
 const format = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
 
 // This player uses the same parsed documents, evidence and playback clock as the full report.
-export function createTour(state, presets, selectExample, inspect) {
+export function createTour(state, presets, selectExample, inspect, retryCapture) {
   const player = $('player'),
     toggle = $('tourPlay');
   const clock = new DemoDirector(update);
@@ -53,6 +53,15 @@ export function createTour(state, presets, selectExample, inspect) {
     if (img.getAttribute('src') !== scene.image) {
       img.src = scene.image;
       img.alt = scene.title;
+      pane.querySelector('button').dataset.frame = scene.index - 1;
+      if (scene.captured && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+        img.animate(
+          [
+            { transform: 'translateY(4%)', opacity: 0.65 },
+            { transform: 'none', opacity: 1 },
+          ],
+          { duration: 240 },
+        );
     }
     const box = pane.querySelector('.tour-focus'),
       item = scene.items[index];
@@ -65,6 +74,68 @@ export function createTour(state, presets, selectExample, inspect) {
       width: (w / scene.width) * 100 + '%',
       height: (h / scene.height) * 100 + '%',
     });
+  }
+  function enlarge(start) {
+    if (clock.running) clock.pause();
+    const frames = state.scenes;
+    let current = start;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'frame-viewer';
+    dialog.setAttribute('aria-label', '기존 웹 화면 확대');
+    dialog.innerHTML =
+      '<div><strong></strong><button aria-label="닫기">' +
+      icon('x', 21) +
+      '</button></div><img alt=""/><div><button aria-label="이전 화면">' +
+      icon('chevron-left', 18) +
+      '</button><span></span><button aria-label="다음 화면">' +
+      icon('chevron-right', 18) +
+      '</button></div>';
+    dialog.querySelector('strong').textContent = new URL(state.docA.url).hostname;
+    const [close, prev, next] = dialog.querySelectorAll('button');
+    function draw() {
+      const frame = frames[current],
+        img = dialog.querySelector('img');
+      img.src = frame.image;
+      img.alt = frame.title;
+      dialog.querySelector('span').textContent = current + 1 + ' / ' + frames.length;
+      prev.disabled = current === 0;
+      next.disabled = current === frames.length - 1;
+    }
+    prev.onclick = () => {
+      current--;
+      draw();
+    };
+    next.onclick = () => {
+      current++;
+      draw();
+    };
+    close.onclick = () => dialog.close();
+    dialog.onkeydown = (e) => {
+      if (e.key === 'ArrowLeft') prev.click();
+      if (e.key === 'ArrowRight') next.click();
+    };
+    dialog.onclose = () => dialog.remove();
+    draw();
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+  function unavailable(left) {
+    const pane = left.pane;
+    pane.innerHTML = '<div class="no-frame"><span role="status"></span><button>캡처 재시도</button></div>';
+    const btn = pane.querySelector('button'),
+      msg = pane.querySelector('span');
+    msg.textContent = state.captureIssue;
+    btn.onclick = async () => {
+      msg.textContent = '다시 캡처하고 있습니다…';
+      btn.disabled = true;
+      try {
+        await retryCapture();
+      } catch (error) {
+        msg.textContent = error.name === 'AbortError' ? '요청을 중단했습니다.' : error.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
   }
   function button(label, glyph) {
     if (running === label) return;
@@ -90,13 +161,18 @@ export function createTour(state, presets, selectExample, inspect) {
     for (const item of $('tourTabs').children)
       item.setAttribute('aria-pressed', item.dataset.example === state.presetId);
     $('tourNote').textContent =
-      (live ? '수집 문서' : '예시 · ' + presets.find((p) => p.id === state.presetId)?.name) +
-      '  ·  시간과 토큰은 추정치입니다.';
+      (live
+        ? state.scenes?.length
+          ? '실제 화면 캡처 ' + state.scenes.length + '장'
+          : '텍스트 분석'
+        : '예시 · ' + presets.find((p) => p.id === state.presetId)?.name) +
+      '  ·  탐색은 시뮬레이션이며 시간과 토큰은 추정치입니다.';
     $('tourAnswer').textContent = '';
     $('tourTime').style.transform = 'scaleX(0)';
     player.dataset.state = 'idle';
     button('비교 시작', 'play');
     const [left, right] = sides;
+    left.el.querySelector('h4').textContent = state.documentOnly ? '원문 문서' : '기존 웹';
     right.el.querySelector('h4').textContent = state.docB.supplied ? '비교 문서' : 'AI 최적화 웹';
     for (const side of sides) {
       side.el.classList.remove('found');
@@ -106,9 +182,18 @@ export function createTour(state, presets, selectExample, inspect) {
       side.status.textContent = '대기 중';
     }
     left.pane.classList.toggle('has-scene', !!state.scenes?.length);
+    left.pane.scrollTop = 0;
+    right.pane.scrollTop = 0;
     if (state.scenes?.length) {
-      left.pane.innerHTML = '<img alt=""/><div class="tour-focus" hidden></div><div class="tour-scan"></div>';
+      left.pane.innerHTML =
+        '<img alt=""/><div class="tour-focus" hidden></div><div class="tour-scan"></div><button class="open-frame" aria-label="기존 웹 화면 확대"><i>' +
+        icon('expand', 15) +
+        '</i></button>';
+      const expand = left.pane.querySelector('button');
+      expand.onclick = () => enlarge(Number(expand.dataset.frame));
       paintScene(state.scenes[0], -1);
+    } else if (state.captureIssue) {
+      unavailable(left);
     } else drawDocument(left, state.parsedA, state.agentA);
     drawDocument(right, state.parsedB, state.agentB);
   }
@@ -142,6 +227,8 @@ export function createTour(state, presets, selectExample, inspect) {
         s.el.classList.toggle('found', ratio === 1);
         s.status.textContent = ratio === 1 ? (agent.evidence.length ? '근거 확인' : '근거 없음') : '탐색 중';
       }
+      if (a && scene && !done && scene.captured)
+        s.status.textContent = '화면 ' + scene.index + ' / ' + state.scenes.length;
       if (s.rows) {
         const end = s.hit
           ? s.hit.offsetTop - s.pane.clientHeight / 2 + s.hit.clientHeight / 2

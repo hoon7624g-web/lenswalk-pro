@@ -1,8 +1,8 @@
 // Agency-Grade Flat Dual Comparison Panels: A (기존 홈페이지) vs B (WebforAI 최적화).
 // Zero nested pastel boxes — pure editorial typography, hairline dividers, and crisp human Korean labels.
 
-import { icon } from './icons.js?v=lens2';
-import { createVisualStage, renderDomXray } from './visual-stage.js?v=lens2';
+import { icon } from './icons.js?v=lens3';
+import { createVisualStage, renderDomXray } from './visual-stage.js?v=lens3';
 
 const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
 
@@ -400,6 +400,12 @@ export function renderDualPanels(ctx) {
     });
     if (stageRes.isXray) {
       bodyA.appendChild(stageRes.element);
+      if (ctx.captureIssue) {
+        const notice = document.createElement('p');
+        notice.className = 'capture-notice';
+        notice.textContent = ctx.captureIssue + ' 아래는 원문 텍스트입니다.';
+        bodyA.appendChild(notice);
+      }
       bodyA.appendChild(renderDomXray(parsedA, factsA, agentA.evidence, docA.format));
     } else {
       bodyA.appendChild(stageRes.element);

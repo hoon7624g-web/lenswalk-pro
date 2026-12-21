@@ -1,8 +1,8 @@
-import { icon } from './icons.js?v=lens2';
+import { icon } from './icons.js?v=lens3';
 // Agency-Crafted Executive Analytics Components.
 // Pure Pretendard tabular-nums typography, restrained dot indicators, zero AI pill bloat.
 
-import { FACT_CATEGORIES } from '../engine/auditor.js?v=lens2';
+import { FACT_CATEGORIES } from '../engine/auditor.js?v=lens3';
 
 const esc = (s) =>
   String(s ?? '')

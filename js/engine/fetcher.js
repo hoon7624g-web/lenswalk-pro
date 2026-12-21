@@ -1,6 +1,6 @@
 // Multi-fallback live document & visual pageshot fetcher.
 // Supports Vercel serverless /api/fetch (auto-detected), direct CORS data files,
-// Jina Reader (HTML/Markdown/Pageshot), and AllOrigins fallback.
+// Jina Reader (HTML/Markdown), and AllOrigins fallback.
 
 export function normalizePublicUrl(input) {
   let raw = String(input || '').trim();
@@ -107,15 +107,10 @@ export async function fetchLiveDocument(url, signal, onStatus) {
     }
   }
 
-  // 2. Optional Vercel Serverless Proxy (/api/fetch) if available on same origin
-  if (
-    location.protocol.startsWith('http') &&
-    !/github\.io$/i.test(location.hostname) &&
-    !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-  ) {
+  if (serverBase() !== null) {
     try {
-      onStatus?.('서버 프록시(/api/fetch)로 원문 HTML 수집 중...');
-      const res = await fetch('/api/fetch?url=' + encodeURIComponent(url), {
+      onStatus?.('페이지 원문과 화면을 불러오고 있습니다…');
+      const res = await fetch(serverBase() + '/api/fetch?url=' + encodeURIComponent(url), {
         signal: AbortSignal.any([signal, AbortSignal.timeout(18000)]),
         cache: 'no-store',
       });
@@ -229,68 +224,112 @@ export async function fetchLiveDocument(url, signal, onStatus) {
   }
 
   throw new Error(
-    `실시간 페이지를 수집하지 못했습니다 (${errors.join(' · ')}). 공개 URL인지 확인하거나 예시 사이트을 선택해 보세요.`,
+    `실시간 페이지를 수집하지 못했습니다 (${errors.join(' · ')}). 공개 URL인지 확인하거나 예시 사이트를 선택해 보세요.`,
   );
 }
 
-export async function fetchLiveScreenshot(url, signal, onStatus) {
-  const start = performance.now();
-  // Try Jina Pageshot first (full-page capture)
+// GitHub Pages has no functions. Both production sites use the same rendering service.
+function serverBase() {
+  if (location.hostname === 'hoon7624g-web.github.io') return 'https://lenswalk-pro.vercel.app';
+  return location.protocol.startsWith('http') ? '' : null;
+}
+const categories = { heading: '제목', image: '이미지', control: '입력·버튼', link: '링크', text: '본문' };
+export async function captureWebsite(url, signal) {
+  const source = new URL(url);
+  if (/\.(?:md|json|jsonld|txt|xml|csv)$/i.test(source.pathname)) return { documentOnly: true };
+  const base = serverBase();
+  signal.throwIfAborted();
+  if (base === null) return { error: '온라인 사이트에서 화면을 캡처할 수 있습니다.' };
   try {
-    onStatus?.('전체 화면 렌더링 캡처 중 (Jina Pageshot)...');
-    const res = await fetch('https://r.jina.ai/' + url, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
-      credentials: 'omit',
+    const res = await fetch(base + '/api/capture', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(34500)]),
       cache: 'no-store',
+      credentials: 'omit',
       referrerPolicy: 'no-referrer',
-      headers: { 'X-Return-Format': 'pageshot' },
     });
-    if (res.ok) {
-      const ct = res.headers.get('content-type') || '';
-      if (/^image\/(png|jpeg|webp)/i.test(ct)) {
-        const blob = await res.blob();
-        if (blob.size > 2000) {
-          return {
-            blob,
-            bytes: blob.size,
-            via: 'Jina Pageshot (전체 페이지)',
-            ms: Math.round(performance.now() - start),
-          };
-        }
-      }
+    const data = await res.json();
+    signal.throwIfAborted();
+    if (res.status === 415) return { documentOnly: true };
+    if (!res.ok || !data.scenes?.length) {
+      return {
+        error:
+          res.status === 429
+            ? '캡처 요청이 많습니다. 잠시 후 다시 시도하세요.'
+            : data.error === 'TIMEOUT'
+              ? '화면을 불러오는 시간이 길어졌습니다.'
+              : data.error === 'PAGE_UNAVAILABLE'
+                ? '서버에서 이 화면을 열 수 없습니다.'
+                : '화면을 캡처하지 못했습니다.',
+      };
     }
-  } catch (e) {
-    if (signal?.aborted) throw e;
-  }
-
-  // Fallback: Microlink screenshot API
-  try {
-    onStatus?.('보조 스크린샷 엔진으로 화면 촬영 중 (Microlink)...');
-    const metaRes = await fetch(
-      'https://api.microlink.io/?url=' + encodeURIComponent(url) + '&screenshot=true&fullPage=true',
-      { signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) },
+    if (data.width !== 1280 || data.height !== 633 || data.scenes.length > 5) throw Error();
+    const scenes = data.scenes.map(({ offset, jpeg, items }, index) => {
+      if (typeof jpeg !== 'string' || !jpeg.startsWith('/9j/') || /[^a-zA-Z0-9/+=]/.test(jpeg)) throw Error();
+      return {
+        captured: true,
+        index: index + 1,
+        title: '페이지 캡처 ' + (index + 1) + ' / ' + data.scenes.length,
+        statusNote: source.hostname + ' · ' + offset + 'px',
+        offset,
+        image: 'data:image/jpeg;base64,' + jpeg,
+        width: data.width,
+        height: data.height,
+        visionTokens: 1105,
+        items: items
+          .filter((it) => it.box?.length === 4 && it.box.every(Number.isFinite))
+          .map((it, i) => ({
+            label: categories[it.type] || '화면 요소',
+            type: it.type === 'image' ? 'object' : 'text',
+            value: String(it.value).slice(0, 170),
+            box: it.box,
+            time: ((index + i / items.length) * 7.64) / data.scenes.length,
+          })),
+      };
+    });
+    // Decode before playback to avoid flashing empty frames on slower devices.
+    await Promise.all(
+      scenes.map(async (scene) => {
+        const image = new Image();
+        image.src = scene.image;
+        await image.decode();
+        if (image.naturalWidth !== scene.width || image.naturalHeight !== scene.height) throw Error();
+      }),
     );
-    if (metaRes.ok) {
-      const json = await metaRes.json();
-      const shotUrl = json?.data?.screenshot?.url;
-      if (shotUrl) {
-        const imgRes = await fetch(shotUrl, {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
-        });
-        if (imgRes.ok) {
-          const blob = await imgRes.blob();
-          return {
-            blob,
-            bytes: blob.size,
-            via: 'Microlink Capture',
-            ms: Math.round(performance.now() - start),
-          };
-        }
-      }
-    }
-  } catch (e) {
-    if (signal?.aborted) throw e;
+    signal.throwIfAborted();
+    return { scenes };
+  } catch (error) {
+    signal.throwIfAborted();
+    return {
+      error:
+        error.name === 'TimeoutError' ? '캡처 대기 시간이 지났습니다.' : '캡처 서버에 연결하지 못했습니다.',
+    };
   }
+}
 
-  throw new Error('실시간 화면 캡처에 실패했습니다 (사이트 봇 차단 또는 캡처 서비스 한도).');
+export async function collectComparison(url, other, signal, progress, existing = null) {
+  const stop = new AbortController();
+  const shared = AbortSignal.any([signal, stop.signal]);
+  let ready = false;
+  const capture = captureWebsite(url, shared).then((value) => {
+    ready = true;
+    return value;
+  });
+  const docs = (async () => {
+    const first = existing || (await fetchLiveDocument(url, shared, progress));
+    shared.throwIfAborted();
+    const second = other === url ? first : other ? await fetchLiveDocument(other, shared, progress) : null;
+    if (!first.raw.trim() || (second && !second.raw.trim())) throw new Error('읽을 수 있는 본문이 없습니다.');
+    if (!ready) progress('원문 수집 완료 · 실제 웹 화면을 캡처하고 있습니다…');
+    return { first, second };
+  })();
+  try {
+    const [pages, shot] = await Promise.all([docs, capture]);
+    shared.throwIfAborted();
+    return { ...pages, shot };
+  } finally {
+    stop.abort();
+  }
 }

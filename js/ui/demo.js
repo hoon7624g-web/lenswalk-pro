@@ -58,7 +58,27 @@ export class DemoDirector {
       ? -1
       : Math.min(items.length - 1, Math.floor((aRatio * count - sceneIndex) * items.length));
     const step = aRatio === 1 && bRatio === 1 ? 2 : bRatio === 1 ? 1 : aRatio === 1 ? -1 : 0;
-    if (step === 2 && this.scenes?.[1]?.items?.length && this.agentA.evidence.length) {
+    if (step === 2 && this.scenes?.[0]?.captured) {
+      // End on the matching on-screen text, or return to the opening viewport.
+      sceneIndex = 0;
+      itemIndex = -1;
+      const normalize = (s) => s.toLowerCase().replace(/\s/g, '');
+      const texts = this.agentA.evidence.map((e) => normalize(e.text));
+      let longest = 0;
+      this.scenes.forEach((frame, j) =>
+        frame.items.forEach((item, k) => {
+          const v = normalize(item.value);
+          for (const text of texts) {
+            const n = Math.min(text.length, v.length);
+            if (n >= 4 && n > longest && (text.includes(v) || v.includes(text))) {
+              longest = n;
+              sceneIndex = j;
+              itemIndex = k;
+            }
+          }
+        }),
+      );
+    } else if (step === 2 && this.scenes?.[1]?.items?.length && this.agentA.evidence.length) {
       const text = this.agentA.evidence[0].text;
       const focus = [
         /location|위치|층/i,

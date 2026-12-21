@@ -5,7 +5,7 @@
 //   3. Ultra-clean Semantic Markdown with §ID source lineage back to A
 //   4. Lightweight auxiliary llms.txt index snippet
 
-import { byteLength, cleanText, parseDocument } from './parser.js?v=lens2';
+import { byteLength, cleanText, parseDocument } from './parser.js?v=lens3';
 
 const VALUE_RE = /\p{N}|[\w.+-]+@[\w.-]+\.\w+|https?:\/\//u;
 const RULE_RE =
