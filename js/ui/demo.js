@@ -56,9 +56,9 @@ export class DemoDirector {
       } else if (ratio < 0.32) {
         step = 1;
         sceneIndex = 0;
-        itemIndex = 2;
-        headline = `✓ B (WebforAI) ${targetB}초 만에 검증 답변 완료! (A는 아직 장면 01 히어로 이미지 스캔 중)`;
-        subline = 'B는 최상단 구조화 JSON-LD·마감 가드레일에서 즉시 근거를 확정했습니다. A는 Vision 토큰을 소모하며 스크롤 중입니다.';
+        itemIndex = 0;
+        headline = `WebforAI ${targetB}초 만에 검증 답변 완료 — 기존 웹은 아직 장면 01 스캔 중`;
+        subline = 'B는 최상단 구조화 JSON-LD와 마감 규정에서 즉시 근거를 확정했습니다. A는 시각 토큰을 소모하며 스크롤 중입니다.';
       } else if (ratio < 0.64) {
         step = 2;
         sceneIndex = Math.min(1, sceneCount - 1);

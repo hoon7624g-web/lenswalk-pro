@@ -1,5 +1,5 @@
-// Browser-Mockup Framed Computer-Use Visual Scanner Stage.
-// Uses clean non-overlapping spotlight boxes and macOS window chrome for agency-grade SaaS polish.
+// Minimalist Browser-Framed Computer-Use Visual Stage.
+// Uses clean frosted-glass single-focus callouts so the screenshot stays crisp and uncluttered.
 
 export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneChange }) {
   const wrap = document.createElement('div');
@@ -13,8 +13,8 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
     wrap.innerHTML = `
       <div class="browser-chrome">
         <span class="traffic-dots"><i></i><i></i><i></i></span>
-        <span class="browser-url-pill">${hostLabel} · DOM 노이즈 X-Ray</span>
-        <button type="button" class="mini-btn" data-action="live-shot">실시간 화면 캡처</button>
+        <span class="browser-url-pill">${hostLabel} · 본문 구조 X-Ray</span>
+        <button type="button" class="soft-btn" data-action="live-shot">실시간 캡처</button>
       </div>
     `;
     const btn = wrap.querySelector('[data-action="live-shot"]');
@@ -37,7 +37,7 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
   chrome.innerHTML = `
     <span class="traffic-dots"><i></i><i></i><i></i></span>
     <span class="browser-url-pill">${curScene.title}</span>
-    <span class="vision-burn-pill">Vision ${burntTokens.toLocaleString('ko-KR')} tok</span>
+    <span class="vision-metric">시각 토큰 ${burntTokens.toLocaleString('ko-KR')}</span>
   `;
 
   const viewport = document.createElement('div');
@@ -56,21 +56,24 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
   plane.appendChild(beam);
 
   if (showOverlay && curScene.items?.length) {
-    // Draw single spotlighted item or up to 3 clean non-overlapping key items
-    const itemsToDraw =
-      activeItemIdx >= 0
-        ? [curScene.items[activeItemIdx]].filter(Boolean)
-        : curScene.items.filter((it) => it.label !== '서브 타이틀').slice(0, 3);
+    // Show clean spotlight: selected item OR at most 2 well-separated focal callouts so the photo never looks noisy
+    let itemsToDraw;
+    if (activeItemIdx >= 0) {
+      itemsToDraw = [curScene.items[activeItemIdx]].filter(Boolean);
+    } else {
+      const priority = curScene.items.filter((it) => it.type === 'exception' || it.type === 'noise' || it.type === 'fact');
+      itemsToDraw = (priority.length ? priority : curScene.items).slice(0, 2);
+    }
 
     for (const item of itemsToDraw) {
       const [x, y, w, h] = item.box;
-      const l = Math.max(0.6, (x / curScene.width) * 100);
-      const t = Math.max(0.8, (y / curScene.height) * 100);
-      const wp = Math.min(99.2 - l, (w / curScene.width) * 100);
-      const hp = Math.min(99.0 - t, (h / curScene.height) * 100);
+      const l = Math.max(0.8, (x / curScene.width) * 100);
+      const t = Math.max(1.2, (y / curScene.height) * 100);
+      const wp = Math.min(98.6 - l, (w / curScene.width) * 100);
+      const hp = Math.min(98.2 - t, (h / curScene.height) * 100);
 
       const boxEl = document.createElement('div');
-      boxEl.className = `bbox ${item.type}${t < 18 ? ' near-top' : ''}${l > 66 ? ' near-right' : ''}`;
+      boxEl.className = `bbox ${item.type}${t < 20 ? ' near-top' : ''}${l > 64 ? ' near-right' : ''}`;
       Object.assign(boxEl.style, { left: `${l}%`, top: `${t}%`, width: `${wp}%`, height: `${hp}%` });
 
       const tag = document.createElement('span');
@@ -87,13 +90,13 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
   controls.className = 'stage-controls';
   controls.innerHTML = `
     <div class="ctrl-group">
-      <button type="button" class="mini-btn" data-act="prev" ${currentIdx <= 0 ? 'disabled' : ''}>이전 장면</button>
-      <span class="mono" style="font-size:12px;color:var(--ink-dim);padding:0 4px">${String(currentIdx + 1).padStart(2, '0')} / ${String(scenes.length).padStart(2, '0')}</span>
-      <button type="button" class="mini-btn" data-act="next" ${currentIdx >= scenes.length - 1 ? 'disabled' : ''}>다음 장면</button>
+      <button type="button" class="soft-btn" data-act="prev" ${currentIdx <= 0 ? 'disabled' : ''}>이전</button>
+      <span class="tnum" style="font-size:12px;font-weight:600;color:var(--muted);padding:0 4px">${String(currentIdx + 1).padStart(2, '0')} / ${String(scenes.length).padStart(2, '0')}</span>
+      <button type="button" class="soft-btn" data-act="next" ${currentIdx >= scenes.length - 1 ? 'disabled' : ''}>다음</button>
     </div>
     <div class="ctrl-group">
-      <button type="button" class="mini-btn ${showOverlay ? 'on' : ''}" data-act="overlay">인식 박스 ${showOverlay ? 'ON' : 'OFF'}</button>
-      ${onCaptureLive ? '<button type="button" class="mini-btn" data-act="shot">실시간 캡처</button>' : ''}
+      <button type="button" class="soft-btn ${showOverlay ? 'on' : ''}" data-act="overlay">인식 표시</button>
+      ${onCaptureLive ? '<button type="button" class="soft-btn" data-act="shot">실시간 캡처</button>' : ''}
     </div>
   `;
 
@@ -103,11 +106,11 @@ export function createVisualStage({ scenes, url, state, onCaptureLive, onSceneCh
   const shotBtn = controls.querySelector('[data-act="shot"]');
   if (shotBtn && onCaptureLive) shotBtn.onclick = onCaptureLive;
 
-  const note = document.createElement('div');
-  note.className = 'scene-note';
-  note.textContent = curScene.statusNote || '';
+  const caption = document.createElement('div');
+  caption.className = 'scene-caption';
+  caption.textContent = curScene.statusNote || '';
 
-  wrap.append(chrome, viewport, controls, note);
+  wrap.append(chrome, viewport, controls, caption);
   return { element: wrap, isXray: false };
 }
 
@@ -118,8 +121,8 @@ export function renderDomXray(parsedA, factsA) {
 
   box.innerHTML = `
     <div class="xray-head">
-      <span>DOM 노이즈 X-Ray (총 ${parsedA.rows.length}구절 중 노이즈 ${parsedA.telemetry.noiseRowCount}개)</span>
-      <span class="mono" style="color:var(--a)">첫 핵심 사실 §${firstFact}</span>
+      <span>HTML 탐색 순서 (총 ${parsedA.rows.length}행 중 비본문 노이즈 ${parsedA.telemetry.noiseRowCount}행)</span>
+      <span class="tnum" style="color:var(--warn)">첫 핵심 정보 ${firstFact}번째</span>
     </div>
   `;
 
@@ -127,21 +130,21 @@ export function renderDomXray(parsedA, factsA) {
   stream.className = 'xray-stream';
 
   const sampleRows = [];
-  parsedA.rows.filter((r) => r.nav).slice(0, 8).forEach((r) => sampleRows.push(r));
-  if (parsedA.telemetry.noiseRowCount > 8) {
+  parsedA.rows.filter((r) => r.nav).slice(0, 7).forEach((r) => sampleRows.push(r));
+  if (parsedA.telemetry.noiseRowCount > 7) {
     sampleRows.push({
-      id: '...',
+      id: '…',
       nav: true,
-      text: `상단 글로벌 메뉴·링크 노이즈 ${parsedA.telemetry.noiseRowCount - 8}개 구절 생략`,
+      text: `상단 글로벌 메뉴·링크 노이즈 ${parsedA.telemetry.noiseRowCount - 7}행 생략`,
     });
   }
-  parsedA.coreRows.slice(0, 10).forEach((r) => sampleRows.push(r));
+  parsedA.coreRows.slice(0, 9).forEach((r) => sampleRows.push(r));
 
   for (const r of sampleRows) {
     const isNoise = r.nav || r.footer;
     const row = document.createElement('div');
     row.className = `xray-line ${isNoise ? 'noise' : 'core'}`;
-    row.innerHTML = `<span class="ln">§${r.id}</span><span class="ztag">${isNoise ? '노이즈' : r.kind}</span><span></span>`;
+    row.innerHTML = `<span class="ln">${r.id === '…' ? '…' : `${r.id}행`}</span><span></span>`;
     row.lastElementChild.textContent = r.text.slice(0, 108);
     stream.appendChild(row);
   }
@@ -169,12 +172,12 @@ export async function sliceScreenshotIntoScenes(blob, url) {
       ctx.drawImage(bitmap, 0, -y, targetW, totalH);
       scenes.push({
         index: i + 1,
-        title: `실시간 캡처 장면 0${i + 1} (y=${y}px)`,
+        title: `실시간 캡처 장면 0${i + 1}`,
         image: canvas.toDataURL('image/jpeg', 0.85),
         width: targetW,
         height: sliceH,
         visionTokens: 1105,
-        statusNote: `${new URL(url).hostname} 실시간 스크롤 뷰포트 #${i + 1} (${targetW}×${sliceH})`,
+        statusNote: `${new URL(url).hostname} 실시간 스크롤 뷰포트 ${i + 1}번 구간 (${targetW}×${sliceH})`,
         items: [],
       });
       if (y + sliceH >= totalH) break;

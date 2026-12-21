@@ -1,4 +1,5 @@
-// Enterprise SaaS Dual Comparison Panels: Arm A (Legacy Web) vs Arm B (WebforAI Structured Hub).
+// Agency-Grade Flat Dual Comparison Panels: A (기존 홈페이지) vs B (WebforAI 최적화).
+// Zero nested pastel boxes — pure editorial typography, hairline dividers, and crisp human Korean labels.
 
 import { createVisualStage, renderDomXray } from './visual-stage.js';
 
@@ -9,7 +10,7 @@ function copyWithFeedback(text, btn) {
   navigator.clipboard
     .writeText(text)
     .then(() => {
-      btn.textContent = '복사 완료';
+      btn.textContent = '복사됨';
       setTimeout(() => (btn.textContent = orig), 1500);
     })
     .catch(() => {
@@ -19,79 +20,80 @@ function copyWithFeedback(text, btn) {
 }
 
 function renderAnswerAndRisks(armResult, armIndex, onInspect) {
-  const box = document.createElement('div');
-  box.className = 'answer-box';
+  const sec = document.createElement('div');
+  sec.className = 'answer-section';
 
-  const head = document.createElement('div');
-  head.className = 'answer-head';
-  head.innerHTML = `
-    <span>${armIndex === 1 ? 'WebforAI 근거 검증 답변' : '기존 웹 기반 AI 답변'}</span>
-    <span class="mono" style="opacity:0.85">${armResult.method}</span>
+  const kicker = document.createElement('div');
+  kicker.className = 'answer-kicker';
+  kicker.innerHTML = `
+    <span class="k-title">${armIndex === 1 ? 'WebforAI 근거 검증 답변' : '기존 웹 기반 AI 답변'}</span>
+    <span class="k-method">${armResult.method}</span>
   `;
-  box.appendChild(head);
+  sec.appendChild(kicker);
 
-  if (armResult.calc) {
-    const calc = document.createElement('div');
-    calc.className = 'calc-pill';
-    calc.textContent = `시각·규정 검증 · ${armResult.calc}`;
-    box.appendChild(calc);
+  const prose = document.createElement('div');
+  prose.className = 'answer-prose';
+  prose.textContent = armResult.answer;
+  sec.appendChild(prose);
+
+  // Clean inline metadata line (no bulky boxed pills!)
+  if (armResult.calc || armResult.evidence?.length) {
+    const metaLine = document.createElement('div');
+    metaLine.className = 'answer-meta-line';
+    if (armResult.calc) {
+      const calc = document.createElement('span');
+      calc.className = 'calc-inline';
+      calc.textContent = armResult.calc;
+      metaLine.appendChild(calc);
+    }
+    if (armResult.evidence?.length) {
+      for (const ev of armResult.evidence.slice(0, 2)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cite-link';
+        btn.textContent = `근거 ${ev.id}행 · ${ev.text.slice(0, 56)}${ev.text.length > 56 ? '…' : ''}`;
+        btn.onclick = () => onInspect?.(armIndex, ev.id);
+        metaLine.appendChild(btn);
+      }
+    }
+    sec.appendChild(metaLine);
   }
 
-  const p = document.createElement('div');
-  p.className = 'answer-text';
-  p.textContent = armResult.answer;
-  box.appendChild(p);
-
+  // Minimal dot-prefixed diagnostic notes (zero nested pastel rectangles!)
+  const notes = [];
   if (armResult.warning) {
-    const w = document.createElement('div');
-    w.className = 'risk-item high';
-    w.innerHTML = `<strong>연락처·정보 혼선 경고</strong><span></span>`;
-    w.querySelector('span').textContent = armResult.warning;
-    box.appendChild(w);
+    notes.push({ level: 'high', title: '연락처 혼선 경고', desc: armResult.warning });
   }
-
-  if (armResult.evidence?.length) {
-    const cites = document.createElement('div');
-    cites.className = 'cite-row';
-    for (const ev of armResult.evidence) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'cite-btn';
-      btn.innerHTML = `<strong>§${ev.id}</strong> <span></span>`;
-      btn.querySelector('span').textContent = ev.text.slice(0, 72);
-      btn.onclick = () => onInspect?.(armIndex, ev.id);
-      cites.appendChild(btn);
-    }
-    box.appendChild(cites);
-  }
-
   if (armResult.risk?.flags?.length) {
-    const rl = document.createElement('div');
-    rl.className = 'risk-list';
-    for (const f of armResult.risk.flags.slice(0, 2)) {
-      const item = document.createElement('div');
-      item.className = `risk-item ${f.level}`;
-      item.innerHTML = `<strong></strong><span></span>`;
-      item.querySelector('strong').textContent = f.title;
-      item.querySelector('span').textContent = f.desc;
-      rl.appendChild(item);
+    notes.push(...armResult.risk.flags.slice(0, 2));
+  }
+  if (notes.length) {
+    const list = document.createElement('div');
+    list.className = 'diag-notes';
+    for (const n of notes) {
+      const row = document.createElement('div');
+      row.className = `diag-note ${n.level}`;
+      row.innerHTML = `<span class="d-dot" aria-hidden="true"></span><div><strong></strong><span></span></div>`;
+      row.querySelector('strong').textContent = n.title;
+      row.querySelector('span:last-child').textContent = n.desc;
+      list.appendChild(row);
     }
-    box.appendChild(rl);
+    sec.appendChild(list);
   }
 
-  return box;
+  return sec;
 }
 
 function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, onTabChange, onInspect, onDownload }) {
   const wrap = document.createElement('div');
   wrap.style.display = 'grid';
-  wrap.style.gap = '12px';
+  wrap.style.gap = '16px';
 
   const tabs = [
-    ['card', 'AI 구조화 뷰'],
-    ['jsonld', 'JSON-LD 스키마'],
+    ['card', '구조화 데이터'],
+    ['jsonld', 'JSON-LD'],
     ['markdown', 'Markdown · llms.txt'],
-    ['diff', '노이즈 제거 Diff'],
+    ['diff', '노이즈 비교'],
   ];
 
   const bar = document.createElement('div');
@@ -109,88 +111,83 @@ function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, 
   const pane = document.createElement('div');
 
   if (activeTab === 'card') {
-    const card = document.createElement('div');
-    card.className = 'entity-card';
+    const sheet = document.createElement('div');
+    sheet.className = 'entity-sheet';
 
     const head = document.createElement('div');
-    head.className = 'entity-head';
+    head.className = 'entity-sheet-head';
     head.innerHTML = `
       <div>
         <h4></h4>
-        <div class="cat"></div>
+        <p class="entity-cat" style="font-size:12.5px;color:var(--muted);margin-top:3px"></p>
       </div>
-      <span class="schema-badge">@type: ${profile.schemaType}${profile.faqs.length ? ' + FAQPage' : ''}</span>
+      <span class="schema-tag">${profile.schemaType}${profile.faqs.length ? ' · FAQPage' : ''}</span>
     `;
     head.querySelector('h4').textContent = profile.name;
-    head.querySelector('.cat').textContent = `${profile.categoryKo} · 핵심 사실 최상단 즉시 배치`;
-    card.appendChild(head);
+    head.querySelector('.entity-cat').textContent = profile.categoryKo;
+    sheet.appendChild(head);
 
-    const chips = document.createElement('div');
-    chips.className = 'entity-chips';
-    const chipItems = [
-      profile.location && ['위치', profile.location],
-      profile.directPhone && ['직통 문의', profile.directPhone],
-      profile.capacity && ['수용 규모', profile.capacity],
-      profile.price && ['가격', profile.price.slice(0, 42)],
-    ].filter(Boolean);
-    for (const [k, v] of chipItems) {
-      const c = document.createElement('span');
-      c.className = 'e-chip';
-      c.innerHTML = `<b>${k}</b> <span></span>`;
-      c.querySelector('span').textContent = v;
-      chips.appendChild(c);
-    }
-    if (chips.childElementCount) card.appendChild(chips);
+    const rows = document.createElement('div');
+    rows.className = 'prop-rows';
 
-    if (profile.operations.length) {
-      const ops = document.createElement('div');
-      ops.className = 'ops-list';
-      for (const op of profile.operations.slice(0, 4)) {
-        const row = document.createElement('div');
-        row.className = 'ops-item';
-        row.innerHTML = `<span></span><span class="lineage-pill">원문 §${op.ids[0]}</span>`;
-        row.firstElementChild.textContent = op.text;
-        ops.appendChild(row);
-      }
-      card.appendChild(ops);
+    const addProp = (key, val, refText = '', isAlert = false) => {
+      if (!val) return;
+      const r = document.createElement('div');
+      r.className = 'prop-row';
+      r.innerHTML = `<span class="prop-key"></span><span class="prop-val${isAlert ? ' alert' : ''}"></span><span class="prop-ref"></span>`;
+      r.children[0].textContent = key;
+      r.children[1].textContent = val;
+      r.children[2].textContent = refText;
+      rows.appendChild(r);
+    };
+
+    if (profile.location) addProp('위치', profile.location);
+    if (profile.directPhone) addProp('직통 문의', profile.directPhone);
+    if (profile.capacity) addProp('수용 규모', profile.capacity);
+    if (profile.price) addProp('가격', profile.price.slice(0, 52));
+
+    for (const op of profile.operations.slice(0, 3)) {
+      const lbl = /점심|중식/.test(op.text) ? '점심 운영' : /저녁|야간/.test(op.text) ? '저녁 운영' : '운영 정보';
+      addProp(lbl, op.text, `원문 ${op.ids[0]}행`);
     }
 
-    if (profile.exceptions.length) {
-      const exList = document.createElement('div');
-      exList.className = 'exc-list';
-      for (const ex of profile.exceptions.slice(0, 3)) {
-        const row = document.createElement('div');
-        row.className = 'exc-item';
-        row.innerHTML = `<span></span><span class="lineage-pill">예외 규정</span>`;
-        row.firstElementChild.textContent = ex.text;
-        exList.appendChild(row);
-      }
-      card.appendChild(exList);
+    for (const ex of profile.exceptions.slice(0, 2)) {
+      const isDress = /복장|dress/i.test(ex.text);
+      const isNotice = /예약|변경/.test(ex.text);
+      const lbl = isDress ? '복장 규정' : isNotice ? '예약 공지' : '주의 규정';
+      const cleaned = ex.text
+        .replace(/^\*\s*/, '')
+        .replace(/^복장 규정\s*\(([^)]+)\)\s*·\s*/i, '$1 · ');
+      addProp(lbl, cleaned, isNotice ? '운영 공지' : '주의 사항', true);
     }
+
+    sheet.appendChild(rows);
 
     if (profile.faqs.length) {
-      const faqList = document.createElement('div');
-      faqList.className = 'faq-mini-list';
+      const faq = document.createElement('div');
+      faq.className = 'faq-clean';
+      faq.innerHTML = `<div class="faq-clean-label">AI 답변 직결 FAQ (${profile.faqs.length}건 자동 구조화)</div>`;
       for (const f of profile.faqs.slice(0, 2)) {
         const item = document.createElement('div');
-        item.className = 'faq-mini';
+        item.className = 'faq-row';
         item.innerHTML = `<div class="fq"></div><div class="fa"></div>`;
-        item.querySelector('.fq').textContent = 'Q. ' + f.q;
-        item.querySelector('.fa').textContent = 'A. ' + f.a;
-        faqList.appendChild(item);
+        item.querySelector('.fq').textContent = `Q. ${f.q}`;
+        item.querySelector('.fa').textContent = f.a;
+        faq.appendChild(item);
       }
-      card.appendChild(faqList);
+      sheet.appendChild(faq);
     }
-    pane.appendChild(card);
+
+    pane.appendChild(sheet);
   } else if (activeTab === 'jsonld') {
     const code = document.createElement('div');
     code.className = 'code-panel';
     code.innerHTML = `
       <div class="code-bar">
-        <span class="mono">application/ld+json · Schema.org 자동 생성</span>
+        <span class="code-font">application/ld+json</span>
         <div style="display:flex;gap:6px">
-          <button type="button" class="mini-btn" data-act="copy">복사</button>
-          <button type="button" class="mini-btn" data-act="dl">저장</button>
+          <button type="button" data-act="copy">복사</button>
+          <button type="button" data-act="dl">저장</button>
         </div>
       </div>
       <pre></pre>
@@ -202,13 +199,13 @@ function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, 
   } else if (activeTab === 'markdown') {
     const code = document.createElement('div');
     code.className = 'code-panel';
-    const combined = `${docB.raw}\n\n---\n# [보조 정비] llms.txt 인덱스 예시\n${docB.llmsTxt}`;
+    const combined = `${docB.raw}\n\n---\n# [보조 정비] llms.txt 인덱스\n${docB.llmsTxt}`;
     code.innerHTML = `
       <div class="code-bar">
-        <span class="mono">WebforAI Markdown (${fmtKB(docB.size)}) + llms.txt</span>
+        <span class="code-font">Semantic Markdown (${fmtKB(docB.size)}) + llms.txt</span>
         <div style="display:flex;gap:6px">
-          <button type="button" class="mini-btn" data-act="copy-md">MD 복사</button>
-          <button type="button" class="mini-btn" data-act="copy-llms">llms.txt 복사</button>
+          <button type="button" data-act="copy-md">MD 복사</button>
+          <button type="button" data-act="copy-llms">llms.txt 복사</button>
         </div>
       </div>
       <pre></pre>
@@ -221,23 +218,27 @@ function renderWebforAITabs({ docB, parsedB, docA, parsedA, profile, activeTab, 
     const effectiveA = docA.realLiveBytes || docA.size;
     const reductionPct = Math.round(((effectiveA - docB.size) / Math.max(1, effectiveA)) * 100);
     const diff = document.createElement('div');
-    diff.className = 'entity-card';
+    diff.className = 'entity-sheet';
     diff.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <strong style="color:var(--ink)">노이즈 ${parsedA.telemetry.noiseRowCount}개 구절 제거 · 핵심 사실 100% 보존</strong>
-        <span class="schema-badge">용량 -${reductionPct}%</span>
+      <div class="entity-sheet-head">
+        <h4>노이즈 ${parsedA.telemetry.noiseRowCount}행 제거 · 핵심 사실 보존</h4>
+        <span class="schema-tag">용량 -${reductionPct}%</span>
       </div>
-      <div class="risk-list">
-        <div class="risk-item warn">
-          <strong>제거된 A 노이즈 (${docB.removedRows}개 구절 · ${fmtKB(effectiveA)} → ${fmtKB(docB.size)})</strong>
-          <span>글로벌 네비게이션 메뉴, 중복 버튼, 계열사·법무 푸터, 장식성 문구, 비구조 HTML 마크업</span>
+      <div class="prop-rows">
+        <div class="prop-row">
+          <span class="prop-key">제거된 노이즈</span>
+          <span class="prop-val">글로벌 메뉴, 중복 버튼, 계열사·법무 푸터, 비구조 마크업 (${docB.removedRows}행 제거)</span>
+          <span class="prop-ref">${fmtKB(effectiveA)}</span>
         </div>
-        <div class="risk-item ok">
-          <strong>정규화된 B 핵심 구조 (${parsedB.rows.length}개 핵심 구절)</strong>
-          <span>엔티티 정체성 · 직통 연락처 단일화 · 운영 및 입장·주문 마감 분리 표기 · 예외 규정 · JSON-LD FAQPage</span>
+        <div class="prop-row">
+          <span class="prop-key">정규화 결과</span>
+          <span class="prop-val">엔티티 정체성 · 직통 연락처 단일화 · 운영 및 마감 규정 분리 · JSON-LD FAQPage (${parsedB.rows.length}행)</span>
+          <span class="prop-ref">${fmtKB(docB.size)}</span>
         </div>
       </div>
-      <button type="button" class="btn-pill-outline" style="justify-self:start;font-size:12.5px" data-act="lineage">줄별 원문 대조(§ID) 보기 →</button>
+      <div style="margin-top:14px">
+        <button type="button" class="text-action" data-act="lineage">줄별 원문 대조 열기 →</button>
+      </div>
     `;
     diff.querySelector('[data-act="lineage"]').onclick = () => onInspect?.(1, null, 'source');
     pane.appendChild(diff);
@@ -279,7 +280,7 @@ export function renderDualPanels(ctx) {
   const aDoneDemo = isDemoRunning && demoState.step >= 4;
   const effectiveA = docA.realLiveBytes || docA.size;
 
-  // --- ARM A CARD ---
+  // --- ARM A ---
   const cardA = document.createElement('section');
   cardA.className = 'arm-card arm-a';
 
@@ -301,31 +302,31 @@ export function renderDualPanels(ctx) {
         ]
       : mode === 'read'
         ? [
-            ['파싱·추출 시간', `${(parsedA.parseMs + factsA.extractMs).toFixed(1)} ms`],
+            ['파싱·추출', `${(parsedA.parseMs + factsA.extractMs).toFixed(1)} ms`],
             ['문서 크기', fmtKB(effectiveA)],
-            ['첫 핵심 사실', factsA.firstCoreFactRow ? `§${factsA.firstCoreFactRow}` : '—'],
-            ['추출 값', `${factsA.count}개`],
+            ['첫 핵심 정보', factsA.firstCoreFactRow ? `${factsA.firstCoreFactRow}번째` : '—'],
+            ['추출 값', `${factsA.count}건`],
           ]
         : [
             ['에이전트 탐색', aTimeLabel],
             ['문서 크기', fmtKB(effectiveA)],
-            ['노이즈 비율', `${parsedA.telemetry.noisePct}%`],
-            ['첫 핵심 사실', factsA.firstCoreFactRow ? `§${factsA.firstCoreFactRow}` : '—'],
+            ['비본문 노이즈', `${parsedA.telemetry.noisePct}%`],
+            ['첫 핵심 정보', factsA.firstCoreFactRow ? `${factsA.firstCoreFactRow}번째` : '—'],
           ];
 
-  const aBadgeClass = isDemoRunning && !aDoneDemo ? 'scanning' : 'warn';
-  const aBadgeText = isDemoRunning ? (aDoneDemo ? '탐색 완료 (지연)' : '스캔 진행 중') : `노이즈 ${parsedA.telemetry.noisePct}%`;
+  const aDotCls = isDemoRunning && !aDoneDemo ? 'scanning' : 'warn';
+  const aDotText = isDemoRunning ? (aDoneDemo ? '탐색 완료 (지연)' : '화면 스캔 중') : `비본문 노이즈 ${parsedA.telemetry.noisePct}%`;
 
   cardA.innerHTML = `
     <div class="arm-head">
       <div class="arm-title">
         <span class="arm-badge-letter">A</span>
         <div>
-          <h3>기존 웹 (Legacy HTML)</h3>
-          <div class="sub">${docA.format} · ${docA.via}</div>
+          <h3>기존 홈페이지</h3>
+          <div class="sub">${docA.format} 원문 · ${docA.via}</div>
         </div>
       </div>
-      <span class="status-chip ${aBadgeClass}">${aBadgeText}</span>
+      <span class="dot-status ${aDotCls}"><i></i>${aDotText}</span>
     </div>
     <dl class="arm-metrics">
       ${aMetricLabels.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}
@@ -380,7 +381,7 @@ export function renderDualPanels(ctx) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'fact-pill';
-      b.innerHTML = `<span class="pos">§${f.rowId}</span><span></span><span class="cat">${f.categoryLabel}</span>`;
+      b.innerHTML = `<span class="pos">${f.rowId}행</span><span></span><span class="cat">${f.categoryLabel}</span>`;
       b.children[1].textContent = f.value;
       b.onclick = () => onInspect?.(0, f.rowId);
       chips.appendChild(b);
@@ -407,10 +408,10 @@ export function renderDualPanels(ctx) {
       bodyA.appendChild(renderAnswerAndRisks(agentA, 0, onInspect));
     } else {
       const waitBox = document.createElement('div');
-      waitBox.className = 'answer-box';
+      waitBox.className = 'answer-section';
       waitBox.innerHTML = `
-        <div class="answer-head"><span>에이전트 A 탐색 진행 중</span><span class="mono">${demoState.clockA.toFixed(1)}초</span></div>
-        <div class="answer-text" style="color:var(--muted)">상단 글로벌 메뉴 노이즈와 이미지를 순차 스크롤하며 근거를 탐색하고 있습니다...</div>
+        <div class="answer-kicker"><span class="k-title">에이전트 A 탐색 진행 중</span><span class="k-method tnum">${demoState.clockA.toFixed(1)}초</span></div>
+        <div class="answer-prose" style="color:var(--muted)">상단 글로벌 메뉴 노이즈와 이미지를 순차 스크롤하며 근거를 탐색하고 있습니다.</div>
       `;
       bodyA.appendChild(waitBox);
     }
@@ -438,7 +439,7 @@ export function renderDualPanels(ctx) {
     const code = document.createElement('div');
     code.className = 'code-panel';
     code.innerHTML = `
-      <div class="code-bar"><span class="mono">A · LLM 1차 검색 입력 프롬프트 (${tokens.primary.aPrompt} tok)</span><button type="button" class="mini-btn" data-act="cp">복사</button></div>
+      <div class="code-bar"><span class="code-font">A · 1차 검색 입력 프롬프트 (${tokens.primary.aPrompt} tok)</span><button type="button" data-act="cp">복사</button></div>
       <pre></pre>
     `;
     code.querySelector('pre').textContent = tokens.promptA;
@@ -449,17 +450,17 @@ export function renderDualPanels(ctx) {
   const footA = document.createElement('div');
   footA.className = 'arm-foot';
   footA.innerHTML = `
-    <span>${parsedA.rows.length}개 구절 · JSON-LD ${parsedA.telemetry.jsonLdTypes.length ? parsedA.telemetry.jsonLdTypes.join(', ') : '없음'}</span>
+    <span class="tnum">총 ${parsedA.rows.length}행 · 감지 스키마 ${parsedA.telemetry.jsonLdTypes.length ? parsedA.telemetry.jsonLdTypes.length + '종' : '없음'}</span>
     <div class="foot-actions">
-      <button type="button" class="mini-btn" data-act="rows">읽은 구절</button>
-      <button type="button" class="mini-btn" data-act="raw">원문 HTML</button>
+      <button type="button" class="text-action" data-act="rows">읽은 구절</button>
+      <button type="button" class="text-action" data-act="raw">원문 HTML</button>
     </div>
   `;
   footA.querySelector('[data-act="rows"]').onclick = () => onInspect?.(0, null, 'rows');
   footA.querySelector('[data-act="raw"]').onclick = () => onInspect?.(0, null, 'raw');
   cardA.append(bodyA, footA);
 
-  // --- ARM B CARD ---
+  // --- ARM B ---
   const cardB = document.createElement('section');
   cardB.className = 'arm-card arm-b' + (bDoneDemo ? ' winner-glow' : '');
 
@@ -476,21 +477,21 @@ export function renderDualPanels(ctx) {
       ? [
           ['구조화 문서 토큰', `${tokens.primary.bRaw.toLocaleString('ko-KR')}`],
           ['원본 대비 절감', `-${tokens.primary.rawReductionPct}%`],
-          ['시각 토큰 필요량', '0 tok'],
+          ['시각 토큰 필요량', '0'],
           ['문서 크기', fmtKB(docB.size)],
         ]
       : mode === 'read'
         ? [
-            ['파싱·추출 시간', `${(parsedB.parseMs + factsB.extractMs).toFixed(1)} ms`],
+            ['파싱·추출', `${(parsedB.parseMs + factsB.extractMs).toFixed(1)} ms`],
             ['문서 크기', fmtKB(docB.size)],
-            ['첫 핵심 사실', factsB.firstCoreFactRow ? `§${factsB.firstCoreFactRow}` : '§2'],
-            ['추출 값', `${factsB.count}개`],
+            ['첫 핵심 정보', factsB.firstCoreFactRow ? `${factsB.firstCoreFactRow}번째` : '2번째'],
+            ['추출 값', `${factsB.count}건`],
           ]
         : [
             ['에이전트 조회', bTimeLabel],
             ['문서 크기', fmtKB(docB.size)],
-            ['신호 밀도 (SNR)', `${parsedB.telemetry.htmlSignalPct}%`],
-            ['첫 핵심 사실', factsB.firstCoreFactRow ? `§${factsB.firstCoreFactRow}` : '§2'],
+            ['핵심 정보 밀도', `${parsedB.telemetry.htmlSignalPct}%`],
+            ['첫 핵심 정보', factsB.firstCoreFactRow ? `${factsB.firstCoreFactRow}번째` : '2번째'],
           ];
 
   cardB.innerHTML = `
@@ -498,11 +499,11 @@ export function renderDualPanels(ctx) {
       <div class="arm-title">
         <span class="arm-badge-letter">B</span>
         <div>
-          <h3>AI 최적화 웹 (WebforAI)</h3>
-          <div class="sub">${docB.via} · JSON-LD + Semantic MD</div>
+          <h3>WebforAI 최적화</h3>
+          <div class="sub">구조화 엔티티 · Schema.org · Markdown</div>
         </div>
       </div>
-      <span class="status-chip ok">${bDoneDemo ? `${agentB.projectedAgentSec}초 선착 완료` : `신호 밀도 ${parsedB.telemetry.htmlSignalPct}%`}</span>
+      <span class="dot-status ok"><i></i>${bDoneDemo ? `${agentB.projectedAgentSec}초 선착 완료` : `정보 밀도 ${parsedB.telemetry.htmlSignalPct}%`}</span>
     </div>
     <dl class="arm-metrics">
       ${bMetricLabels.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}
@@ -538,7 +539,7 @@ export function renderDualPanels(ctx) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'fact-pill';
-      b.innerHTML = `<span class="pos">§${f.rowId}</span><span></span><span class="cat">${f.categoryLabel}</span>`;
+      b.innerHTML = `<span class="pos">${f.rowId}행</span><span></span><span class="cat">${f.categoryLabel}</span>`;
       b.children[1].textContent = f.value;
       b.onclick = () => onInspect?.(1, f.rowId);
       chips.appendChild(b);
@@ -586,7 +587,7 @@ export function renderDualPanels(ctx) {
     const code = document.createElement('div');
     code.className = 'code-panel';
     code.innerHTML = `
-      <div class="code-bar"><span class="mono">B · WebforAI 구조화 입력 프롬프트 (${tokens.primary.bPrompt} tok)</span><button type="button" class="mini-btn" data-act="cp">복사</button></div>
+      <div class="code-bar"><span class="code-font">B · WebforAI 입력 프롬프트 (${tokens.primary.bPrompt} tok)</span><button type="button" data-act="cp">복사</button></div>
       <pre></pre>
     `;
     code.querySelector('pre').textContent = tokens.promptB;
@@ -597,10 +598,10 @@ export function renderDualPanels(ctx) {
   const footB = document.createElement('div');
   footB.className = 'arm-foot';
   footB.innerHTML = `
-    <span>${parsedB.rows.length}개 핵심 구절 · 노이즈 0건 · 원문 §ID 추적 연결</span>
+    <span class="tnum">핵심 ${parsedB.rows.length}행 · 노이즈 0건 · 원문 행 번호 추적 연결</span>
     <div class="foot-actions">
-      <button type="button" class="mini-btn" data-act="source">원문 대조</button>
-      <button type="button" class="mini-btn" data-act="pack">WebforAI 코드 저장</button>
+      <button type="button" class="text-action" data-act="source">원문 대조</button>
+      <button type="button" class="text-action" data-act="pack">WebforAI 코드 저장</button>
     </div>
   `;
   footB.querySelector('[data-act="source"]').onclick = () => onInspect?.(1, null, 'source');

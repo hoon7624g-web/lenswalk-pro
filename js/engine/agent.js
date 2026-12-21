@@ -143,24 +143,24 @@ function evaluateClockReasoning(question, evidence) {
     const diff = at - cutoff;
     if (diff > 0) {
       return {
-        method: '근거 추출 + 마감 시각 계산 검증',
+        method: '마감 시각 검증',
         calc: `${fmtMins(at)} > ${fmtMins(cutoff)} (${diff}분 초과)`,
-        answer: `${fmtMins(at)} 도착 시 ${label}이 불가능합니다. 확인된 ${label} 마감 시각은 ${fmtMins(cutoff)}이며 ${diff}분 초과한 시각입니다. (근거 §${row.id})`,
+        answer: `${fmtMins(at)} 도착 시 ${label}이 불가능합니다. 확인된 ${label} 마감 시각은 ${fmtMins(cutoff)}이며 ${diff}분 초과한 시각입니다.`,
         evidence: [row],
       };
     }
     if (diff === 0) {
       return {
-        method: '근거 추출 + 마감 시각 계산 검증',
+        method: '마감 시각 검증',
         calc: `${fmtMins(at)} = ${fmtMins(cutoff)} (정각)`,
-        answer: `${fmtMins(at)}은 ${label} 마감 정각(${fmtMins(cutoff)})입니다. 현장 상황에 따른 허용 여부를 사전 확인해야 합니다. (근거 §${row.id})`,
+        answer: `${fmtMins(at)}은 ${label} 마감 정각(${fmtMins(cutoff)})입니다. 현장 상황에 따른 허용 여부를 사전 확인해야 합니다.`,
         evidence: [row],
       };
     }
     return {
-      method: '근거 추출 + 마감 시각 계산 검증',
+      method: '마감 시각 검증',
       calc: `${fmtMins(at)} < ${fmtMins(cutoff)} (${Math.abs(diff)}분 여유)`,
-      answer: `${fmtMins(at)} 도착 시 시간 기준으로 ${label} 가능합니다. ${label} 마감 시각(${fmtMins(cutoff)})보다 ${Math.abs(diff)}분 전입니다. (근거 §${row.id})`,
+      answer: `${fmtMins(at)} 도착 시 시간 기준으로 ${label} 가능합니다. ${label} 마감 시각(${fmtMins(cutoff)})보다 ${Math.abs(diff)}분 전입니다.`,
       evidence: [row],
     };
   }
@@ -228,36 +228,36 @@ function computeRiskDiagnostics({ armIndex, parsed, evidence, profile, doc }) {
     if (parsed.telemetry.noiseRowCount > 20) {
       flags.push({
         level: 'high',
-        title: `상·하단 노이즈 ${parsed.telemetry.noiseRowCount}구절 선행 스캔`,
-        desc: `핵심 근거(§${deepestEv})에 도달하기 전 네비게이션·계열사 푸터를 통과하며 컨텍스트 희석 발생`,
+        title: `비본문 노이즈 ${parsed.telemetry.noiseRowCount}행 선행 스캔`,
+        desc: `핵심 근거(${deepestEv}번째 행)에 도달하기 전 글로벌 메뉴·계열사 푸터를 통과하며 문맥이 희석됩니다.`,
       });
     }
     if (depthPct > 40) {
       flags.push({
         level: 'high',
-        title: `핵심 사실 매몰 깊이 ${depthPct}% (§${deepestEv}/${total})`,
-        desc: '크롤러 토큰 예산 제한 또는 컨텍스트 중간 망각(Lost-in-the-Middle) 시 답변 누락 위험',
+        title: `핵심 사실 하단 매몰 (${depthPct}% 지점 · ${deepestEv}/${total}행)`,
+        desc: '크롤러 토큰 예산이 제한되거나 긴 문맥을 요약할 때 핵심 조건이 누락될 위험이 높습니다.',
       });
     }
     if (profile?.conflictingFooterPhone) {
       flags.push({
         level: 'warn',
-        title: `연락처 충돌 (${profile.conflictingFooterPhone} vs ${profile.directPhone})`,
-        desc: 'JSON-LD에 직통번호가 빠져 있어 AI가 호텔/기관 대표번호를 대신 안내할 가능성 높음',
+        title: `연락처 혼선 위험 (${profile.conflictingFooterPhone} vs ${profile.directPhone})`,
+        desc: '구조화 데이터에 직통번호가 빠져 있어 AI가 기관·호텔 대표번호를 대신 안내할 수 있습니다.',
       });
     }
     if (parsed.telemetry.tableCount > 0) {
       flags.push({
         level: 'warn',
-        title: 'HTML 표(<br>) 내부 예외 조건 분리 위험',
-        desc: 'LAST ENTRY·위약금 등 핵심 제약 조건이 단순 줄바꿈 문자열에 묶여 구조적 강조 부재',
+        title: 'HTML 표 내부 예외 조건 분리 위험',
+        desc: '입장 마감·위약금 같은 핵심 제약이 단순 줄바꿈 문자열에 묶여 구조적 강조가 없습니다.',
       });
     }
   } else {
     flags.push({
       level: 'ok',
-      title: `전체 ${total}개 핵심 구절 중 §${evidence[0]?.id || 2} 즉시 매칭 (노이즈 0건)`,
-      desc: '단일 컨텍스트 내에서 핵심 사실·예외 규정·직통 연락처가 혼선 없이 즉시 확정됨',
+      title: `전체 ${total}행 중 ${evidence[0]?.id || 2}번째 행 즉시 매칭`,
+      desc: '노이즈 없이 단일 문맥 내에서 핵심 사실·예외 규정·직통 연락처가 혼선 없이 확정됩니다.',
     });
   }
 

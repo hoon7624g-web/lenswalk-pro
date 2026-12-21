@@ -320,7 +320,7 @@ async function runLiveAnalysis() {
     showStatus('');
   } finally {
     state.abortCtrl = null;
-    $('runLiveBtn').textContent = '실시간 분석 →';
+    $('runLiveBtn').textContent = '실시간 분석';
     $('runLiveBtn').classList.remove('stop');
   }
 }
@@ -368,7 +368,7 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
     ['rows', `읽은 구절 (${parsed.rows.length})`],
     ['raw', isB ? 'Markdown 원문' : '원본 HTML'],
   ];
-  if (isB && doc.lineage) views.push(['source', '줄별 원문 대조 (§ID)']);
+  if (isB && doc.lineage) views.push(['source', '줄별 원문 대조']);
 
   const renderModalBody = () => {
     const tabsEl = $('inspectTabs');
@@ -376,7 +376,7 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
     for (const [k, label] of views) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'mini-btn' + (view === k ? ' on' : '');
+      b.className = 'soft-btn' + (view === k ? ' on' : '');
       b.textContent = label;
       b.onclick = () => {
         view = k;
@@ -391,7 +391,7 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
 
     if (view === 'raw') {
       const pre = document.createElement('pre');
-      pre.style.cssText = 'font:12px/1.6 var(--mono);white-space:pre-wrap;color:var(--ink-2)';
+      pre.style.cssText = 'font:12px/1.65 var(--code);white-space:pre-wrap;color:var(--ink-2)';
       pre.textContent = doc.raw;
       body.appendChild(pre);
     } else if (view === 'source' && doc.lineage) {
@@ -399,8 +399,8 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
         const hit = highlightRowId ? row.id === highlightRowId : false;
         const div = document.createElement('div');
         div.className = 'inspect-line' + (hit ? ' hit' : '');
-        const srcRef = (row.sourceIds || []).map((id) => `A §${id}`).join(', ');
-        div.innerHTML = `<b>B §${row.id} ← ${srcRef || '—'}</b><div></div>`;
+        const srcRef = (row.sourceIds || []).map((id) => `A ${id}행`).join(', ');
+        div.innerHTML = `<b>B ${row.id}행 ← ${srcRef || '—'}</b><div></div>`;
         div.lastElementChild.textContent = row.text;
         body.appendChild(div);
         if (hit && !focusEl) focusEl = div;
@@ -411,7 +411,7 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
             const sub = document.createElement('div');
             sub.className = 'inspect-line';
             sub.style.opacity = '0.72';
-            sub.innerHTML = `<b style="color:var(--a)">원문 §${sid} (${orig.kind})</b><div></div>`;
+            sub.innerHTML = `<b style="color:var(--warn)">원문 ${sid}행 (${orig.kind})</b><div></div>`;
             sub.lastElementChild.textContent = orig.text;
             body.appendChild(sub);
           }
@@ -422,8 +422,8 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
         const hit = highlightRowId ? row.id === highlightRowId : false;
         const div = document.createElement('div');
         div.className = 'inspect-line' + (hit ? ' hit' : '');
-        const tagColor = row.nav || row.footer ? 'var(--muted)' : isB ? 'var(--b-dark)' : 'var(--a)';
-        div.innerHTML = `<b style="color:${tagColor}">§${row.id} · ${row.kind}</b><div></div>`;
+        const tagColor = row.nav || row.footer ? 'var(--muted)' : isB ? 'var(--ok-dark)' : 'var(--warn)';
+        div.innerHTML = `<b style="color:${tagColor}">${row.id}행 · ${row.kind}</b><div></div>`;
         div.lastElementChild.textContent = row.text;
         body.appendChild(div);
         if (hit && !focusEl) focusEl = div;
@@ -473,16 +473,17 @@ function renderDemoBanner() {
   const ds = state.demoState;
   const banner = $('demoBanner');
   const btn = $('demoBtn');
+  const lbl = $('demoBtnText');
   if (ds?.active) {
     banner.hidden = false;
     $('demoHeadline').textContent = ds.headline;
     $('demoSubline').textContent = ds.subline;
     $('demoBar').style.width = `${ds.progress}%`;
-    btn.textContent = '■ 시연 중지';
+    if (lbl) lbl.textContent = '시연 중지';
     btn.classList.add('running');
   } else {
     banner.hidden = true;
-    btn.textContent = '▶ 8초 자동 시연';
+    if (lbl) lbl.textContent = '8초 자동 시연';
     btn.classList.remove('running');
   }
 }
