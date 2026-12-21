@@ -1,41 +1,7 @@
 // Same-origin document reader for the Vercel deployment.
-import { lookup } from 'node:dns';
-import { BlockList, isIP } from 'node:net';
+import { validate, publicLookup, failure, allowSite } from '../lib/public-web.js';
 import { get as httpGet } from 'node:http';
 import { get as httpsGet } from 'node:https';
-
-const reserved = new BlockList();
-for (const cidr of [
-  '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
-  '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16',
-  '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4',
-]) {
-  const [subnet, prefix] = cidr.split('/');
-  reserved.addSubnet(subnet, Number(prefix));
-}
-
-const failure = (code, message) => Object.assign(new Error(message), { httpStatus: code });
-const blocked = () => failure(403, 'Only public web domains are allowed');
-
-function validate(url) {
-  if (!['https:', 'http:'].includes(url.protocol) || url.port || url.username || url.password ||
-      isIP(url.hostname) || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) ||
-      /\.(local|localhost|internal|lan|home)$/i.test(url.hostname)) throw blocked();
-  for (const key of url.searchParams.keys()) {
-    if (/token|password|auth|session|secret|signature|api[-_]?key/i.test(key)) throw blocked();
-  }
-  url.hash = '';
-}
-
-// Resolve once per connection and give the socket only a validated public IPv4.
-function publicLookup(host, options, callback) {
-  lookup(host, { family: 4 }, (error, address) => {
-    if (error) return callback(error);
-    if (isIP(address) !== 4 || reserved.check(address)) return callback(blocked());
-    if (options.all) return callback(null, [{ address, family: 4 }]);
-    callback(null, address, 4);
-  });
-}
 
 async function readDocument(url, signal, redirects = 0) {
   validate(url);
@@ -80,7 +46,7 @@ async function readDocument(url, signal, redirects = 0) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (!allowSite(req, res)) return res.status(403).end();
   if (req.method !== 'GET') return res.status(405).json({ error: 'Expected GET' });
   const raw = req.query?.url;
   if (typeof raw !== 'string' || raw.length > 4096 || !URL.canParse(raw)) {
