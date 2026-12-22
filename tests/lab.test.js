@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCases, defaults, experiment, suggest } from '../js/engine/lab.js';
 import { parseDocument } from '../js/engine/parser.js';
+import { operationLabel } from '../js/engine/optimizer.js';
 import { models, runPair, sampleTask, numbered } from '../js/engine/models.js';
 import { measured } from '../js/data/measurements.js';
 
@@ -73,6 +74,20 @@ test('weekday questions use only the schedule row for that day', () => {
 
   const range = ['월~금 09:00 - 18:00 (접수 마감 17:30)', '토요일 09:00 - 13:00 (접수 마감 12:30)'];
   assert.match(ask(range, '수요일 오후 5시 40분에 도착하면 접수할 수 있나요?'), /마감은 17:30.*10분 늦어/);
+});
+test('a lunch break inside a schedule row does not rename the row', () => {
+  for (const [row, label] of [
+    ['월·화·금 | 10:00-19:00 (점심시간 13:00-14:00, 접수 마감 18:00)', '운영 정보'],
+    ['목요일 (야간진료) | 10:00-21:00 (점심시간 13:00-14:00, 야간 접수 마감 20:00)', '야간 운영'],
+    ['토요일 | 10:00-14:00 (점심시간 없이 진료, 접수 마감 13:00)', '운영 정보'],
+    ['점심시간 | 13:00-14:00', '운영 정보'],
+    ['점심 매일 11:30-14:30 | 입장 마감 13:30 | 주문 마감 14:00', '점심 운영'],
+    ['저녁 매일 17:30-21:30 | 입장 마감 20:30 | 주문 마감 21:00', '저녁 운영'],
+    ['평일 | 점심 11:30-14:30', '점심 운영'],
+    ['점심·저녁 | 11:30-21:30', '운영 정보'],
+    ['', '운영 정보'],
+  ])
+    assert.equal(operationLabel(row), label, row);
 });
 test('limit, manual document and evidence suggestions never modify A', () => {
   const src = { ...source, other: { ...doc, raw: '홍연\n주문 마감 21:00' } };

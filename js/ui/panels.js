@@ -2,6 +2,9 @@
 // Zero nested pastel boxes — pure editorial typography, hairline dividers, and crisp human Korean labels.
 
 import { icon } from './icons.js?v=lens6';
+import { operationLabel } from '../engine/optimizer.js?v=lens6';
+import { hostOf } from '../engine/external.js?v=lens6';
+import { buildPage } from '../engine/page.js?v=lens6';
 import { createVisualStage, renderDomXray } from './visual-stage.js?v=lens6';
 
 const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
@@ -52,7 +55,7 @@ function renderAnswerAndRisks(armResult, armIndex, onInspect) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'cite-link';
-        btn.textContent = `근거 ${ev.id}행 · ${ev.text.slice(0, 56)}${ev.text.length > 56 ? '…' : ''}`;
+        btn.textContent = `${ev.external ? '외부 출처 ' + hostOf(ev.external.url) : '근거'} ${ev.id}행 · ${ev.text.slice(0, 56)}${ev.text.length > 56 ? '…' : ''}`;
         btn.onclick = () => onInspect?.(armIndex, ev.id);
         metaLine.appendChild(btn);
       }
@@ -112,6 +115,7 @@ function renderWebforAITabs({
   const bar = document.createElement('div');
   bar.className = 'subtabs';
   if (docB.supplied && !docB.jsonLd) tabs.splice(1, 1);
+  if (!docB.supplied) tabs.splice(1, 0, ['page', '홈페이지']);
   for (const [key, label] of tabs) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -157,6 +161,7 @@ function renderWebforAITabs({
           '수용 규모': 'users',
           '점심 운영': 'sun',
           '저녁 운영': 'moon',
+          '야간 운영': 'moon',
           '운영 정보': 'clock-3',
           가격: 'coins',
           '예약 공지': 'calendar-days',
@@ -189,12 +194,7 @@ function renderWebforAITabs({
     if (profile.price) addProp('가격', profile.price.slice(0, 52));
 
     for (const op of profile.operations) {
-      const lbl = /점심|중식/.test(op.text)
-        ? '점심 운영'
-        : /저녁|야간/.test(op.text)
-          ? '저녁 운영'
-          : '운영 정보';
-      addProp(lbl, op.text, `${docB.supplied ? 'B' : 'A'} ${op.ids[0]}행`);
+      addProp(operationLabel(op.text), op.text, `${docB.supplied ? 'B' : 'A'} ${op.ids[0]}행`);
     }
 
     for (const ex of profile.exceptions) {
@@ -226,6 +226,20 @@ function renderWebforAITabs({
     }
 
     pane.appendChild(sheet);
+  } else if (activeTab === 'page' && !docB.supplied) {
+    const html = buildPage(docB);
+    const code = document.createElement('div');
+    code.className = 'code-panel';
+    code.innerHTML = `
+      <div class="code-bar">
+        <span class="code-font">HTML · 자바스크립트 없음</span>
+        <button type="button" data-act="dl">저장</button>
+      </div>
+      <iframe class="made-page" title="AI 최적화 홈페이지" sandbox="allow-popups"></iframe>
+    `;
+    code.querySelector('iframe').srcdoc = html.replace('<head>', '<head>\n<base target="_blank">');
+    code.querySelector('[data-act="dl"]').onclick = () => onDownload?.('webforai-' + hostOf(docB.url) + '.html', html);
+    pane.appendChild(code);
   } else if (activeTab === 'jsonld') {
     const code = document.createElement('div');
     code.className = 'code-panel';

@@ -2,6 +2,8 @@
 // Supports Vercel serverless /api/fetch (auto-detected), direct CORS data files,
 // Jina Reader (HTML/Markdown), and AllOrigins fallback.
 
+import { decodeText } from './charset.js?v=lens6';
+
 export function normalizePublicUrl(input) {
   let raw = String(input || '').trim();
   if (!raw) throw new Error('분석할 공개 웹 주소를 입력해 주세요.');
@@ -52,8 +54,7 @@ async function readStreamWithLimit(res, maxBytes, signal) {
     return { raw: txt, size: bytes };
   }
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let raw = '';
+  const chunks = [];
   let size = 0;
   while (true) {
     signal?.throwIfAborted();
@@ -64,10 +65,15 @@ async function readStreamWithLimit(res, maxBytes, signal) {
       await reader.cancel().catch(() => {});
       throw new Error('문서 크기가 4.2 MB 한도를 초과했습니다.');
     }
-    raw += decoder.decode(value, { stream: true });
+    chunks.push(value);
   }
-  raw += decoder.decode();
-  return { raw, size };
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  return { raw: decodeText(bytes, res.headers.get('content-type') || '').text, size };
 }
 
 export async function fetchLiveDocument(url, signal, onStatus) {
@@ -122,7 +128,10 @@ export async function fetchLiveDocument(url, signal, onStatus) {
             raw: data.body,
             size: data.bytes || new TextEncoder().encode(data.body).length,
             format: detectFormat(data.body, data.contentType || '', url),
-            via: 'WebforAI Edge Proxy',
+            via:
+              'WebforAI Edge Proxy' +
+              (data.charset && data.charset !== 'utf-8' ? ' · ' + data.charset.toUpperCase() + ' 변환' : '') +
+              (data.frames?.length ? ' · 프레임 ' + data.frames.length + '개 포함' : ''),
             fetchMs: Math.round(performance.now() - start),
             live: true,
           };

@@ -2,8 +2,9 @@ import { optimizeForWebforAI } from './optimizer.js?v=lens6';
 import { parseDocument } from './parser.js?v=lens6';
 import { runAgentSide } from './agent.js?v=lens6';
 import { sampleTask } from './models.js?v=lens6';
+import { to24h } from './clock.js?v=lens6';
 
-export const revision = '2026.12.21-1';
+export const revision = '2026.12.22-1';
 export const defaults = { limit: 20, trim: true, labels: true, prioritize: true, extra: '', supplied: false };
 const sets = {
   hongyuan: [
@@ -67,7 +68,8 @@ const roles = [
   ['대리 문의자', '지인 대신 문의합니다. '],
   ['재방문객', '지난번과 같은지 확인하려고 합니다. '],
 ];
-const norm = (t) => t.toLowerCase().replace(/\s+/g, '');
+// "오후 2:00" and "14:00" count as the same time in either document.
+const norm = (t) => to24h(t).toLowerCase().replace(/\s+/g, '');
 function automatic(parsed) {
   const facts = [
     [/[\d]{2,4}-\d{3,4}-\d{4}/, '공식 문의 전화번호를 알려 주세요.'],

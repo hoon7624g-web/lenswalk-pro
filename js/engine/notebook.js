@@ -58,6 +58,8 @@ export function snapshot(source, settings, cases, result, hypothesis, models = n
 export async function renew(run, signal) {
   const pull = (doc) => fetchLiveDocument(normalizePublicUrl(doc.url), signal);
   const doc = await pull(run.source.doc);
+  // Outside information is not collected again, so keep what the first run used.
+  if (run.source.doc.external) doc.external = run.source.doc.external;
   const other = run.source.other ? await pull(run.source.other) : null;
   signal.throwIfAborted();
   const source = { doc, other, question: run.source.question, preset: null, parsed: parseDocument(doc) };

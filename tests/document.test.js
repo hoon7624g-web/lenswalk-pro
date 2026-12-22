@@ -1,0 +1,201 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { decodeText } from '../js/engine/charset.js';
+import { to24h } from '../js/engine/clock.js';
+import { frameSources, isFrameset, mergeFrames } from '../lib/frames.js';
+import { parseDocument } from '../js/engine/parser.js?v=lens6';
+import { optimizeForWebforAI } from '../js/engine/optimizer.js?v=lens6';
+import { runAgentSide } from '../js/engine/agent.js?v=lens6';
+import { buildPage } from '../js/engine/page.js?v=lens6';
+import { mentions } from '../js/engine/external.js?v=lens6';
+import { pagesFromFindings, sourceList } from '../js/engine/gather.js?v=lens6';
+import { readFindings, research } from '../js/engine/research.js?v=lens6';
+import { suggestQuestions } from '../js/engine/questions.js?v=lens6';
+
+const page = (raw, extra = {}) => ({ url: 'https://hotel.example.com/', raw, format: 'Markdown', size: raw.length, ...extra });
+const HOTEL = `# 바다호텔
+- 체크인 · 15:00 이후
+- 수영장 · 오전 9시~오후 6시 (입장 마감 오후 5시)
+- 문의 · 02-111-2222
+- 주차 · 투숙객 무료
+바다호텔은 해변 앞에 있습니다.`;
+
+test('EUC-KR bytes are read even when the label is missing or wrong', () => {
+  const bytes = Uint8Array.from([0xc7, 0xd1, 0xb1, 0xdb]); // 한글
+  assert.equal(decodeText(bytes).text, '한글');
+  assert.deepEqual(decodeText(bytes, 'text/html; charset=utf-8'), { text: '한글', charset: 'euc-kr' });
+  assert.deepEqual(decodeText(new TextEncoder().encode('한글'), 'text/html; charset=euc-kr'), {
+    text: '한글',
+    charset: 'utf-8',
+  });
+  assert.equal(decodeText(new Uint8Array()).text, '');
+});
+
+test('a frameset is read with its same-site pages only', () => {
+  const outer = `<html><head><title>리조트</title></head><!-- <frame src="/old.asp"> -->
+    <frameset rows="0,*"><frame name="a"><frame src="/hub/hub.asp"><frame src='https://ads.example.net/x'>
+    <noframes><body><p>고객센터 1544-0000</p></body></noframes></frameset></html>`;
+  assert.equal(isFrameset(outer), true);
+  assert.equal(isFrameset('<!-- <frameset> --><p>본문</p>'), false);
+  assert.deepEqual(frameSources(outer, 'https://www.resort.example.com/'), ['https://www.resort.example.com/hub/hub.asp']);
+  const html = mergeFrames(outer, ['<html><body class="x"><h1>객실 안내</h1></body></html>']);
+  assert.match(html, /<title>리조트<\/title>[\s\S]*고객센터 1544-0000[\s\S]*객실 안내/);
+  assert.doesNotMatch(html, /frameset/);
+});
+
+test('Korean clock notation becomes 24-hour time', () => {
+  assert.equal(to24h('오전 10:00 ~ 오후 7:00 (접수 마감 오후 6시)'), '10:00-19:00 (접수 마감 18:00)');
+  assert.equal(to24h('오후 1시~2시'), '13:00-14:00');
+  assert.equal(to24h('24시간 응답'), '24시간 응답');
+  assert.equal(to24h('10:00 - 19:00'), '10:00 - 19:00');
+});
+
+test('document B keeps a value with its conditions and a source for every line', () => {
+  const doc = page(HOTEL, { checkedAt: '2026-12-22' });
+  const { docB, parsedB } = optimizeForWebforAI(doc, parseDocument(doc));
+  assert.match(docB.raw, /수영장 · 09:00-18:00 \(입장 마감 17:00\)/);
+  assert.match(docB.raw, /출처 · https:\/\/hotel\.example\.com\/ \(확인일 2026-12-22\)/);
+  assert.ok(parsedB.rows.every((r) => r.sourceIds.length));
+  assert.equal(parsedB.rows.some((r) => r.text === '핵심 정보'), false);
+});
+
+test('outside facts stay below the page, keep their address and never repeat it', () => {
+  const source = { url: 'https://guide.example.org/a', title: '여행 안내', checkedAt: '2026-12-22' };
+  const doc = page(HOTEL, {
+    external: [
+      {
+        ...source,
+        text: '바다호텔 소개',
+        passages: [
+          { text: '바다호텔은 10kg 이하 반려견과 함께 묵을 수 있는 객실이 있습니다.', label: '', rank: 2 },
+          { text: '주차 · 투숙객 무료', label: '', rank: 1 },
+          { text: '예약 문의 02-999-8888', label: '', rank: 1 },
+          { text: '메뉴 / 객실 / 예약', label: '', rank: 3 },
+        ],
+      },
+      { ...source, url: 'https://other.example.org/', text: '산장호텔 소개', passages: [{ text: '산장호텔 조식 10,000원', rank: 1 }] },
+    ],
+  });
+  const parsed = parseDocument(doc);
+  const { docB, parsedB, profile } = optimizeForWebforAI(doc, parsed);
+  const [own, outside] = docB.raw.split('## 외부 출처 정보');
+  assert.match(outside, /반려견.*\(외부 출처: guide\.example\.org\)/);
+  assert.match(outside, /02-999-8888 \(기존 페이지에 없는 번호\)/);
+  assert.doesNotMatch(outside, /주차|산장호텔|메뉴/);
+  assert.doesNotMatch(own, /반려견/);
+  assert.equal(profile.directPhone, '02-111-2222');
+  const task = '반려견과 함께 묵을 수 있나요?';
+  const b = runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task, profile });
+  assert.equal(b.evidence[0].external.url, source.url);
+  assert.equal(runAgentSide({ armIndex: 0, doc, parsed, task, profile }).evidence.length, 0);
+});
+
+test('the business name alone is not evidence', () => {
+  const doc = page(HOTEL);
+  const parsed = parseDocument(doc);
+  const { docB, parsedB, profile } = optimizeForWebforAI(doc, parsed);
+  const task = '바다호텔은 언제 설립되었나요?';
+  for (const [armIndex, d, p] of [[0, doc, parsed], [1, docB, parsedB]]) {
+    const r = runAgentSide({ armIndex, doc: d, parsed: p, task, profile });
+    assert.deepEqual([r.method, r.evidence.length], ['근거 부족', 0]);
+  }
+});
+
+test('an outside page must be about the same business', () => {
+  const clinic = { name: '바른치과의원', aliases: ['Bareun Dental'], directPhone: '053-111-2222' };
+  assert.equal(mentions('바른치과 후기', clinic), true);
+  assert.equal(mentions('BAREUN DENTAL clinic', clinic), true);
+  assert.equal(mentions('예약 053.111.2222', clinic), true);
+  assert.equal(mentions('다른치과 예약 053-333-4444', clinic), false);
+  assert.throws(() => sourceList('https://a.com https://b.com https://c.com https://d.com'), /3개까지/);
+  assert.deepEqual(sourceList('https://a.com/\nhttps://a.com/', ''), ['https://a.com/']);
+});
+
+test('the HTML page escapes text and holds every line without scripts', () => {
+  const doc = page('# 가게 <b>\n- 메모 · <script>alert(1)</script> 10:00-12:00\n- 문의 · 02-111-2222\n- 주차 · 무료 2시간');
+  const { docB } = optimizeForWebforAI(doc, parseDocument(doc));
+  const html = buildPage(docB);
+  assert.doesNotMatch(html, /<script>|<b>/);
+  assert.match(html, /&lt;script&gt;alert\(1\)/);
+  assert.match(html, /02-111-2222/);
+  assert.equal(html.match(/<script/g).length, 1); // JSON-LD data only
+});
+
+const cited = (text, url) => ({
+  type: 'text',
+  text,
+  citations: [{ type: 'web_search_result_location', url, title: '안내', cited_text: text }],
+});
+test('web research keeps only sentences that carry a source', () => {
+  const { questions, facts } = readFindings([
+    { type: 'text', text: 'Q: 반려견과 함께 묵을 수 있나요?\n- 출처 없는 문장입니다.\n- 바다호텔 반려견 객실은 ' },
+    cited('10kg 이하만 이용합니다.', 'https://guide.example.org/a'),
+    { type: 'text', text: '\n- ' },
+    cited('주소가 이상한 항목입니다.', 'javascript:alert(1)'),
+  ]);
+  assert.deepEqual(questions, ['반려견과 함께 묵을 수 있나요?']);
+  assert.deepEqual(facts.map((f) => [f.text, f.url]), [
+    ['바다호텔 반려견 객실은 10kg 이하만 이용합니다.', 'https://guide.example.org/a'],
+  ]);
+  assert.equal(pagesFromFindings(facts)[0].passages.length, 1);
+});
+
+test('web research resumes a paused turn and reports failures', async (t) => {
+  const calls = [];
+  const replies = [
+    { stop_reason: 'pause_turn', content: [{ type: 'server_tool_use', id: 'a', name: 'web_search', input: {} }] },
+    { stop_reason: 'end_turn', content: [cited('- 바다호텔 조식은 07:00에 시작합니다.', 'https://guide.example.org/a')] },
+  ];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    calls.push({ url, init, body: JSON.parse(init.body) });
+    return Response.json(replies[calls.length - 1]);
+  });
+  const args = { key: ' test-key ', name: '바다호텔', url: 'https://hotel.example.com/', known: '', signal: new AbortController().signal };
+  const found = await research(args);
+  assert.equal(found.facts.length, 1);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].body.messages[1], { role: 'assistant', content: replies[0].content });
+  assert.equal(calls[0].init.headers['x-api-key'], 'test-key');
+  assert.doesNotMatch(calls[0].url + calls[0].init.body, /test-key/);
+  assert.deepEqual(calls[0].body.tools[0].blocked_domains, ['hotel.example.com']);
+
+  globalThis.fetch = async () => new Response('{}', { status: 400 });
+  await assert.rejects(research(args), /웹 검색이 꺼져 있는지.*\(400\)/);
+  globalThis.fetch = async () => Response.json({ stop_reason: 'refusal', content: [] });
+  await assert.rejects(research(args), /답하지 않았습니다/);
+  globalThis.fetch = async () =>
+    Response.json({ stop_reason: 'end_turn', content: [{ type: 'web_search_tool_result', content: { error_code: 'unavailable' } }] });
+  await assert.rejects(research(args), /unavailable/);
+  await assert.rejects(research({ ...args, key: ' ' }), /API 키/);
+});
+
+test('suggested questions say where they came from', () => {
+  const doc = page(HOTEL);
+  const { docB } = optimizeForWebforAI(doc, parseDocument(doc));
+  const list = suggestQuestions(docB, ['반려동물과 함께 묵을 수 있나요?', '']);
+  assert.deepEqual(list[0], { q: '반려동물과 함께 묵을 수 있나요?', origin: 'ai' });
+  assert.equal(list.filter((x) => x.q === list[0].q).length, 1);
+  assert.ok(list.some((x) => x.origin === 'common') && list.some((x) => x.origin === 'page'));
+});
+
+test('a question made from document B is answered by document B', () => {
+  const facts = {
+    '02-111-2222': /전화/,
+    '매주 월요일 휴무': /쉬는 날/,
+    '서울시 중구 바다로 12': /찾아가는 길/,
+    '주차장 무료 2시간': /주차/,
+    '성인 12,000원': /요금/,
+    '출발 3일 전 취소 시 위약금 30%': /취소/,
+    '예약 접수는 매월 1일': /예약/,
+    '10:00-18:00 (입장 마감 17:00)': /이용 시간/,
+  };
+  for (const [fact, asked] of Object.entries(facts)) {
+    const doc = page('# 바다가게\n- ' + fact);
+    const parsed = parseDocument(doc);
+    const { docB, parsedB, profile } = optimizeForWebforAI(doc, parsed);
+    const made = suggestQuestions(docB).filter((x) => x.origin === 'page');
+    assert.match(made.map((x) => x.q).join(), asked, fact);
+    for (const { q } of made)
+      assert.ok(runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task: q, profile }).evidence.length, q);
+  }
+});

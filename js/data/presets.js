@@ -1,3 +1,4 @@
+import { DENTAL_HTML } from './dental-page.js?v=lens6';
 import { examples } from './walkthroughs.js?v=lens6';
 
 // Curated Real-World Executive Presets grounded in actual AIO2O & WebforAI benchmarks.
@@ -180,49 +181,6 @@ const TRAVEL_HTML = `<!doctype html>
 </body>
 </html>`;
 
-const DENTAL_HTML = `<!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8">
-<title>서울탑플란트치과의원 | 대구 수성구 범어동</title>
-<meta name="description" content="대구 수성구 범어동 서울탑플란트치과의원 진료 안내. 서울대 치의학과 출신 통합치의학과 전문의 김찬영 대표원장 진료, 목요일 야간진료 운영.">
-</head>
-<body>
-<header>
-  <nav aria-label="병원 메뉴">
-    <a href="#">병원소개</a><a href="#">의료진소개</a><a href="#">진료시간</a><a href="#">오시는길</a>
-    <a href="#">임플란트</a><a href="#">앞니임플란트</a><a href="#">어금니임플란트</a><a href="#">전체임플란트</a><a href="#">네비게이션임플란트</a><a href="#">상악동거상술</a><a href="#">보험임플란트</a>
-    <a href="#">심미·미백</a><a href="#">충치·신경치료</a><a href="#">사랑니발치</a><a href="#">첨단장비</a><a href="#">병원둘러보기</a><a href="#">비급여수가안내</a><a href="#">커뮤니티</a><a href="#">공지사항</a><a href="#">온라인상담</a>
-  </nav>
-</header>
-<main>
-  <h1>서울탑플란트치과의원 (대구 수성구 범어동)</h1>
-  <p>대구광역시 수성구 범어동 위치. 서울대학교 치의학과 출신 통합치의학과 전문의 김찬영 대표원장이 진단부터 보철까지 체계적으로 진료합니다.</p>
-  <dl>
-    <dt>위치</dt><dd>대구광역시 수성구 동대구로 353, 범어353타워 3층 (범어역 4번 출구 도보 5분 이내)</dd>
-    <dt>대표전화</dt><dd>053-744-2804</dd>
-    <dt>대표원장</dt><dd>김찬영 대표원장 (통합치의학과 전문의)</dd>
-    <dt>지원언어</dt><dd>한국어 · 영어 · 중국어 · 러시아어 (4개국어 공식 안내 지원)</dd>
-    <dt>주차안내</dt><dd>건물 지하 주차타워 이용 가능 (기본 1시간 30분 무료, 대형 SUV는 주차 어려움)</dd>
-  </dl>
-  <h2>진료시간 안내</h2>
-  <table>
-    <caption>진료시간표</caption>
-    <tbody>
-      <tr><th>월·화·금</th><td>10:00 - 19:00 (점심시간 13:00 - 14:00, 접수 마감 18:00)</td></tr>
-      <tr><th>목요일 (야간진료)</th><td>10:00 - 21:00 (점심시간 13:00 - 14:00, 야간 접수 마감 20:00)</td></tr>
-      <tr><th>토요일</th><td>10:00 - 14:00 (점심시간 없이 진료, 접수 마감 13:00)</td></tr>
-      <tr><th>수요일·일요일·공휴일</th><td>휴진 (정기 휴무)</td></tr>
-    </tbody>
-  </table>
-  <p>※ 목요일은 오후 9시까지 야간진료를 운영합니다. 야간 접수 마감은 20:00입니다.</p>
-</main>
-<footer>
-  <p>서울탑플란트치과의원 | 대구광역시 수성구 범어동 | TEL 053-744-2804 | 비급여 진료비 고지 | 개인정보처리방침 | 환자권리장전</p>
-</footer>
-</body>
-</html>`;
-
 const GUNSAN_HTML = `<!doctype html>
 <html lang="ko">
 <head>
@@ -271,6 +229,7 @@ export const PRESETS = [
     name: '더 그레이트 홍연 (조선 팰리스)',
     url: 'https://jpg.josunhotel.com/dining/HongYuan.do',
     capturedAt: '2026-12-21 실측 캡처',
+    checkedAt: '2026-12-21',
     realLiveStats: {
       browserHtmlBytes: 166021,
       jinaHtmlBytes: 58193,
@@ -379,15 +338,13 @@ export const PRESETS = [
     industry: '의료 · 치과의원',
     name: '서울탑플란트치과의원 (대구 수성구)',
     url: 'https://topplantdaegu.co.kr/ko/',
-    capturedAt: '병의원 표준 진료안내 구조 비교',
+    capturedAt: '2026-12-22 공식 홈페이지 원문',
     realLiveStats: {
-      browserHtmlBytes: 98400,
-      jinaHtmlBytes: 34200,
-      domNodes: 360,
-      scriptCount: 19,
-      scrollHeight: 3200,
-      actualLdJsonIssue: '일반 병의원 홈페이지는 진료시간표를 이미지(JPG)로 올려 AI가 목요일 야간진료 접수 마감(20:00)을 판독하지 못함',
+      domNodes: 812,
+      actualLdJsonIssue:
+        'JSON-LD의 진료시간 항목에는 시작·종료 시각만 있습니다. 접수 마감 시각은 FAQ 문장과 페이지 하단에만 있어 요일별 조건을 함께 읽어야 합니다.',
     },
+    checkedAt: '2026-12-22',
     defaultTask: '목요일 저녁 8시 15분에 도착하면 야간진료 접수가 가능한가요?',
     quickTasks: [
       '목요일 저녁 8시 15분에 도착하면 야간진료 접수가 가능한가요?',

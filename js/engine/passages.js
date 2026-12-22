@@ -1,0 +1,224 @@
+// Turns parsed rows into passages that can be read on their own.
+//  · A value stays with its name and its conditions: "진료시간 · 토요일 10:00-14:00 (접수 마감 13:00)".
+//  · A question stays with its answer, and short lines stay with the heading above them.
+//  · Every passage keeps the ids of the source rows it came from.
+import { to24h } from './clock.js?v=lens6';
+
+const PHONE = /(?:\+82[-.\s]?\d{1,2}|0\d{1,2}|1[568]\d\d)[-.\s]\d{3,4}(?:[-.\s]\d{4})?/;
+const SPAN = /\d{1,2}:\d{2}\s*[-~–]\s*\d{1,2}:\d{2}/;
+const LEGAL = /개인정보|이용약관|copyright|©|사업자\s*(?:등록)?번호|통신판매|저작권|이메일무단수집/i;
+
+// In order of priority: the first type that fits names the passage.
+const TYPES = [
+  {
+    key: 'cancel',
+    label: '취소·환불',
+    test: (s) => /위약금|취소료|취소\s*수수료|전액\s*환불|환불\s*규정/.test(s),
+    heading: /취소|환불|위약/,
+  },
+  {
+    key: 'booking',
+    label: '예약 안내',
+    test: (s) => /예약\s*(?:오픈|접수|신청|가능|방법|변경)/.test(s),
+    heading: /예약/,
+  },
+  {
+    key: 'hours',
+    label: '운영시간',
+    test: (s) => SPAN.test(s) || /마감\s*:?\s*\d{1,2}:\d{2}/.test(s) || /\d{1,2}:\d{2}\s*(?:까지|종료)/.test(s),
+    heading: /시간|운영|영업|진료|관람|hours/i,
+  },
+  {
+    key: 'closed',
+    label: '휴무일',
+    test: (s) => /휴무|휴진|휴관|쉬는\s*날/.test(s),
+    heading: /휴무|휴진|휴관/,
+  },
+  { key: 'parking', label: '주차', test: (s) =>
+      /주차|발렛/.test(s) && /무료|유료|가능|불가|어려|주차장|주차타워|지하|\d\s*(?:시간|분|원|대|층)/.test(s), heading: /주차/ },
+  {
+    key: 'place',
+    label: '위치·교통',
+    test: (s) =>
+      /(?:주소|위치|오시는\s*길)\s*[·:]|출구|도보\s*\d|(?:로|길)\s*\d+(?:번길)?(?:[-,\s)]|$)|^(?:위치\s*·\s*)?.{0,24}\d+\s*층\b/.test(
+        s,
+      ),
+    heading: /주소|위치|오시는|교통|찾아/,
+  },
+  { key: 'phone', label: '전화·문의', test: (s) => PHONE.test(s), heading: /전화|문의|연락|상담/ },
+  {
+    key: 'price',
+    label: '요금',
+    test: (s) =>
+      /\d\s*(?:만\s*)?(?:원|엔)(?![가-힣])|입장료|본인부담/.test(s) && !/매출|이익|자산|자본금|주주/.test(s),
+    heading: /요금|가격|비용|수가|입장료/,
+  },
+];
+// A long paragraph touches on many subjects, so one name would mislead.
+const NAMED_LENGTH = 200;
+export const typeOf = (text) =>
+  (text.length <= NAMED_LENGTH && TYPES.find((t) => t.test(text))) || null;
+export const PLACE_TYPES = new Set(['hours', 'closed', 'parking', 'place', 'phone']);
+
+const clean = (s) => s.replace(/\s+/g, ' ').trim();
+const keyOf = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const BUTTON =
+  /^(?:(?:자세히\s*보기|더\s*보기|바로가기|본문\s*바로가기|목록|인쇄하기|다운로드|닫기|매장\s*이미지|객실\s*개요|메뉴\s*자세히\s*보기|다이닝\s*예약|이전|다음|상담\s*전화|전화\s*상담|네이버\s*예약|카카오톡(?:\s*상담)?|플러스친구|오시는\s*길|(?:공식\s*)?블로그|유튜브|인스타그램|페이스북|로그인|회원가입|top|point\s*\d+)\s*)+$/i;
+const BLANK_ALT = /^(?:이미지|사진|로고|배너|아이콘|image|img|logo|banner|icon|\d+)?$/i;
+
+// Image alt text is kept only when the words appear nowhere else on the page.
+function withoutImages(text, rows) {
+  return clean(
+    text.replace(/\[이미지: ([^\]]*)\]/g, (whole, alt) =>
+      BLANK_ALT.test(alt.trim()) || rows.some((r) => r.text !== text && keyOf(r.text.replace(/\[이미지: [^\]]*\]/g, '')).includes(keyOf(alt)))
+        ? ' '
+        : ' ' + alt + ' ',
+    ),
+  ).replace(/(?:자세히|전체|더)\s*보기\s*→?/g, ' ').replace(/^\s*\*\s*/, '');
+}
+
+// Days written as "월 / 화 / 금" become "월·화·금", and clock times use 24-hour notation.
+export function schedule(text) {
+  return clean(
+    to24h(text)
+      .replace(/(?<![가-힣])([월화수목금토일])\s*\/\s*(?=[월화수목금토일](?![가-힣]))/g, '$1·')
+      .replace(/(\d{1,2}:\d{2})\s*[-~–]\s*(?=\d{1,2}:\d{2})/g, '$1-'),
+  );
+}
+
+// Without a "Q." mark, a question counts only when a full sentence answers it.
+const isQuestion = (row, heading, next) =>
+  /^Q\s*[.:]/i.test(row.text) ||
+  (/[?？]$/.test(row.text) &&
+    row.text.length < 120 &&
+    /자주|FAQ|Q\s*&\s*A|질문/i.test(heading) &&
+    !!next &&
+    (/^A\s*[.:]/i.test(next.text) || /(?:다|요|음|함)[.!]?(?:\s|$)/.test(next.text)));
+
+// Contact and schedule lines that a page keeps only in its footer.
+export function footerFacts(rows, core) {
+  const has = new Set(core.map((r) => typeOf(schedule(r.text))?.key));
+  const kept = [];
+  for (const row of rows) {
+    if (!row.footer || row.kind === '제목') continue;
+    const type = typeOf(schedule(row.text));
+    if (!LEGAL.test(row.text)) {
+      if (type && PLACE_TYPES.has(type.key)) kept.push(row);
+      continue;
+    }
+    // A legal line is used only for an address or a number found nowhere else.
+    for (const part of row.text.split(/\s*[|│]\s*/)) {
+      const kind = typeOf(part)?.key;
+      if (!LEGAL.test(part) && ['place', 'phone'].includes(kind) && !has.has(kind)) {
+        has.add(kind);
+        kept.push({ ...row, text: part });
+      }
+    }
+  }
+  return kept;
+}
+
+export function buildPassages(rows, normalize, titleRow) {
+  const out = [];
+  const all = rows;
+  let heading = '';
+  let headingRow = null;
+  let used = true;
+  let open = null; // short lines being gathered under one heading
+  const close = (next) => {
+    if (open) {
+      out.push({
+        text: open.parts.join(' / '),
+        label: open.label,
+        ids: open.ids,
+        kind: '본문',
+        rank: 3,
+        type: null,
+      });
+    }
+    if (open) used = true;
+    open = null;
+    if (next && !used && headingRow && !TYPES.some((t) => t.heading.test(heading)) && !BUTTON.test(heading))
+      out.push({ text: heading, label: '', ids: [headingRow.id], kind: '제목', rank: 3, type: null });
+  };
+  for (let i = 0; i < rows.length; i++) {
+    let row = rows[i];
+    if (row === titleRow) continue;
+    const ids = [row.id];
+    // Join a long line that the reader cut into pieces.
+    let whole = row.text;
+    while (rows[i + 1]?.cont) {
+      i++;
+      whole += rows[i].text;
+      ids.push(rows[i].id);
+    }
+    row = { ...row, text: whole };
+    if (row.kind === '제목' && row.zone !== 'meta') {
+      close(true);
+      heading = clean(row.text.replace(/\[이미지: ([^\]]*)\]/g, ' $1 '));
+      headingRow = row;
+      used = false;
+      continue;
+    }
+    if (isQuestion(row, heading, rows[i + 1])) {
+      close();
+      used = true;
+      const next = rows[i + 1];
+      if (next && !isQuestion(next, heading) && next.kind !== '제목') {
+        let answer = '';
+        do {
+          i++;
+          answer += rows[i].text;
+          ids.push(rows[i].id);
+        } while (rows[i + 1]?.cont);
+        const q = clean(row.text.replace(/^Q\s*[.:]\s*/i, ''));
+        const a = clean(answer.replace(/^A\s*[.:]\s*/i, ''));
+        out.push({ text: 'Q. ' + q + ' A. ' + a, label: '', ids, kind: '질문', rank: 2, type: null, qa: { q, a } });
+      }
+      continue;
+    }
+    const text = withoutImages(normalize(row), all);
+    if (keyOf(text).length < 2 || BUTTON.test(text)) continue;
+    // "메뉴 · 메뉴" says nothing.
+    const pair = row.kind === '항목' ? text.split(' · ') : [];
+    if (pair.length === 2 && (!keyOf(pair[1]) || keyOf(pair[0]) === keyOf(pair[1]))) continue;
+    if (row.zone === 'meta') {
+      close();
+      out.push({ text, label: '소개', ids, kind: row.kind, rank: 3, type: null });
+      continue;
+    }
+    const timed = schedule(text);
+    const type = typeOf(timed);
+    // Old sites lay out whole menus in tables, so a table row needs a value to be a fact.
+    const named =
+      text.length <= NAMED_LENGTH && (row.kind === '항목' || (row.kind === '표' && (/\d/.test(text) || text.includes('|'))));
+    if (type || named) {
+      close();
+      used = true;
+      const body = type?.key === 'hours' || type?.key === 'closed' ? timed : text;
+      const fits = heading && heading.length <= 24 && (type ? type.heading.test(heading) : named);
+      // "본사 | 서울시 …" already names its value, unless the heading says more.
+      const cells = row.kind === '표' ? body.split(' | ') : [];
+      const pairRow = !fits && cells.length === 2 && cells[0].length <= 16;
+      const own = pairRow || (row.kind === '항목' && / · /.test(body));
+      out.push({
+        text: pairRow ? cells.join(' · ') : body,
+        label: own ? '' : fits ? heading : type?.label || '',
+        ids: fits && headingRow ? [...ids, headingRow.id] : ids,
+        kind: row.kind,
+        rank: named || (row.footer && type) || (type && text.length <= 120) ? 1 : 2,
+        type: type?.key || null,
+      });
+      continue;
+    }
+    // A sentence stands alone. Only short lines, such as a list, are read together.
+    const alone = text.length >= 60;
+    if (open && (alone || open.alone || open.size + text.length > 300)) close();
+    if (!open) open = { label: heading, parts: [], ids: headingRow ? [headingRow.id] : [], size: 0, alone };
+    open.parts.push(text);
+    open.ids.push(...ids);
+    open.size += text.length;
+  }
+  close(true);
+  return out;
+}

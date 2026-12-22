@@ -3,6 +3,11 @@ import { PRESETS } from './data/presets.js?v=lens6';
 import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens6';
 import { parseDocument, byteLength } from './engine/parser.js?v=lens6';
 import { optimizeForWebforAI } from './engine/optimizer.js?v=lens6';
+import { hostOf } from './engine/external.js?v=lens6';
+import { pagesFromFindings, readSources, sourceList } from './engine/gather.js?v=lens6';
+import { research } from './engine/research.js?v=lens6';
+import { buildPage } from './engine/page.js?v=lens6';
+import { ORIGINS, suggestQuestions } from './engine/questions.js?v=lens6';
 import { analyzeTokens } from './engine/tokenizer.js?v=lens6';
 import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens6';
 import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens6';
@@ -257,6 +262,7 @@ function loadPreset(presetId) {
     realLiveDomNodes: preset.realLiveStats?.domNodes || null,
     format: 'HTML',
     via: preset.capturedAt,
+    checkedAt: preset.checkedAt || '',
     live: false,
   };
 
@@ -269,6 +275,10 @@ function loadPreset(presetId) {
 function rerunQuestionOnly(newTask) {
   const task = String(newTask || '').trim();
   if (!task || !state.docA) return;
+  if (task !== state.agentA?.task)
+    state.questionOrigin =
+      (state.docB?.entries && suggestQuestions(state.docB, state.docA.proposed).find((x) => x.q === task)?.origin) ||
+      'typed';
   demoDirector.stop();
   $('taskInput').value = task;
   state.agentA = runAgentSide({
@@ -352,6 +362,9 @@ async function runLiveAnalysis(forceFetch = false) {
     const existing = !forceFetch && urlA === state.docA.url && state.isLive ? state.docA : null;
     const { first, second, shot } = await collectComparison(urlA, urlB, ctrl.signal, showStatus, existing);
     ctrl.signal.throwIfAborted();
+    // A refreshed page keeps the outside information that was added to it.
+    if (state.isLive && first.url === state.docA.url)
+      Object.assign(first, { external: state.docA.external, proposed: state.docA.proposed });
     applyDocument(first, second, task, shot);
     showStatus('');
     playComparison();
@@ -394,6 +407,16 @@ async function triggerLiveScreenshot() {
     setBusy(null);
     showStatus('');
   }
+}
+
+function sourceLink({ url, title, checkedAt }) {
+  const a = document.createElement('a');
+  a.className = 'source-link';
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.textContent = (title || hostOf(url)) + ' · ' + hostOf(url) + (checkedAt ? ' · 확인일 ' + checkedAt : '');
+  return a;
 }
 
 function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
@@ -442,8 +465,9 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
         const div = document.createElement('div');
         div.className = 'inspect-line' + (hit ? ' hit' : '');
         const srcRef = (row.sourceIds || []).map((id) => `A ${id}행`).join(', ');
-        div.innerHTML = `<b>B ${row.id}행 ← ${srcRef || '—'}</b><div></div>`;
+        div.innerHTML = `<b>B ${row.id}행 ← ${row.external ? '외부 출처' : srcRef || '—'}</b><div></div>`;
         div.lastElementChild.textContent = row.text;
+        if (row.external) div.append(sourceLink(row.external));
         body.appendChild(div);
         if (hit && !focusEl) focusEl = div;
 
@@ -502,7 +526,8 @@ function renderPresets() {
 function renderQuickQuestions(preset) {
   const strip = $('quickQStrip');
   strip.replaceChildren();
-  const questions = preset?.quickTasks || [
+  const own = !preset && samePage() && !state.docB?.supplied && state.docB?.entries;
+  const questions = preset?.quickTasks || (own && suggestQuestions(state.docB, state.docA.proposed).map((x) => x.q)) || [
     '이 페이지의 핵심 운영시간과 마감 조건을 근거와 함께 알려 주세요.',
     '대표 전화번호와 위치, 이용 제한 규정을 알려 주세요.',
     '이 페이지의 핵심 내용을 근거와 함께 요약해 주세요.',
@@ -981,6 +1006,8 @@ $('exportAllBtn').onclick = () => {
       ? { frames: state.scenes?.length || 0, issue: state.captureIssue || null }
       : undefined,
     suppliedB: Boolean(state.docB.supplied),
+    questionOrigin: state.isLive ? ORIGINS[state.questionOrigin] || ORIGINS.typed : undefined,
+    externalSources: (state.docB.external || []).map((e) => ({ text: e.text, note: e.note, ...e.source })),
     simulation: true,
     results: [state.agentA, state.agentB],
     summary: {
@@ -1041,6 +1068,8 @@ document.addEventListener('keydown', (e) => {
 
 function applyDocument(docA, suppliedDocB, task, shot) {
   computeAll({ docA, suppliedDocB, task, customScenes: shot.scenes });
+  state.questionOrigin =
+    (state.docB.entries && suggestQuestions(state.docB, docA.proposed).find((x) => x.q === task)?.origin) || 'typed';
   state.captureIssue = shot.error;
   state.documentOnly = shot.documentOnly;
   $('fetchNotice').hidden = true;
@@ -1296,14 +1325,114 @@ function updateCriteria() {
 }
 $('entryTask').addEventListener('input', updateCriteria);
 $('lxReference').addEventListener('input', updateCriteria);
+// The dialog makes document B first and asks for a question once it is ready. Comparing two
+// addresses, or adding a site to the lab, still takes the address and the question together.
+let draft = null;
+function entryStage() {
+  if (!$('lab').hidden || !$('entrySecond').hidden) return 'direct';
+  return draft ? 'ready' : 'make';
+}
+function showStage() {
+  const stage = entryStage();
+  const twoPages = !$('entrySecond').hidden;
+  $('entryMake').hidden = stage === 'ready';
+  $('entryMore').hidden = twoPages;
+  $('entryReady').hidden = stage !== 'ready';
+  $('entryAsk').hidden = stage === 'make';
+  $('entryNote').hidden = $('entryAdvanced').hidden = stage === 'ready';
+  $('entryTitle').textContent =
+    stage === 'ready' ? draft.docB.profile.name : twoPages ? '두 페이지 비교하기' : 'AI 최적화 홈페이지 만들기';
+  $('entryLead').textContent =
+    stage === 'ready'
+      ? 'AI가 읽기 쉽게 텍스트로 정리한 홈페이지입니다.'
+      : twoPages
+        ? '두 웹페이지에서 같은 질문의 답을 찾습니다.'
+        : '페이지의 정보를 텍스트로 정리한 뒤 같은 질문으로 비교합니다.';
+  $('entrySubmit').innerHTML =
+    (stage === 'make' ? 'AI 최적화 홈페이지 만들기' : $('lab').hidden ? '비교 시작' : '실험 시작') +
+    icon('arrow-right', 18);
+  updateCriteria();
+}
 function entryBusy(active) {
-  for (const field of [$('entryUrl'), $('entryPair'), $('entryTask'), $('entryAdvanced'), $('lxReference')])
-    field.disabled = active;
-  $('entrySubmit').innerHTML = active
-    ? '수집 중단' + icon('circle-stop', 18)
-    : ($('lab').hidden ? '비교 시작' : '실험 시작') + icon('arrow-right', 18);
+  for (const id of ['entryUrl', 'entryPair', 'entryTask', 'entryAdvanced', 'lxReference', 'entrySources', 'entryResearch', 'entryKey'])
+    $(id).disabled = active;
+  if (active) $('entrySubmit').innerHTML = '수집 중단' + icon('circle-stop', 18);
+  else showStage();
   $('entryStatus').hidden = !active;
   entry.setAttribute('aria-busy', active);
+}
+function showDraft({ first, notes }) {
+  const { docB } = draft;
+  const own = docB.entries.length;
+  const hosts = [...new Set(docB.external.map((e) => hostOf(e.source.url)))];
+  $('madeSummary').textContent =
+    '기존 페이지 정보 ' + own + '개' +
+    (hosts.length ? '  ·  외부 정보 ' + docB.external.length + '개 (' + hosts.join(', ') + ')' : '');
+  $('madeNotes').replaceChildren(
+    ...notes.map((note) => Object.assign(document.createElement('li'), { textContent: note })),
+  );
+  $('madeNotes').hidden = !notes.length;
+  $('madePage').srcdoc = buildPage(docB).replace('<head>', '<head>\n<base target="_blank">');
+  const chips = suggestQuestions(docB, first.proposed).map(({ q, origin }) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.append(q, Object.assign(document.createElement('small'), { textContent: ORIGINS[origin] }));
+    chip.setAttribute('aria-pressed', 'false');
+    chip.onclick = () => {
+      $('entryTask').value = q;
+      markChip();
+    };
+    chip.dataset.q = q;
+    return chip;
+  });
+  $('madeQuestions').replaceChildren(...chips);
+  showStage();
+  $('entryForm').scrollTop = 0;
+}
+function markChip() {
+  for (const chip of $('madeQuestions').children)
+    chip.setAttribute('aria-pressed', chip.dataset.q === $('entryTask').value.trim());
+}
+$('entryTask').addEventListener('input', markChip);
+$('madeSave').onclick = () =>
+  downloadText('webforai-' + hostOf(draft.first.url) + '.html', buildPage(draft.docB), 'text/html;charset=utf-8');
+$('madeBack').onclick = () => {
+  draft = null;
+  $('entryTask').value = '';
+  $('entryError').hidden = true;
+  showStage();
+  $('entryUrl').focus();
+};
+$('entryResearch').onchange = () => {
+  $('entryKeyRow').hidden = !$('entryResearch').checked;
+  $('entryKey').required = $('entryResearch').checked;
+};
+// Outside information is an addition. If it cannot be read, the page is still made.
+async function addExternal(first, urls, signal, progress) {
+  const parsed = parseDocument(first);
+  const { docB } = optimizeForWebforAI(first, parsed);
+  const { pages, skipped } = await readSources(urls, docB.profile, signal, progress);
+  const notes = skipped.map(({ url, reason }) => hostOf(url) + ' · ' + reason);
+  if ($('entryResearch').checked) {
+    try {
+      const found = await research({
+        key: $('entryKey').value,
+        name: docB.profile.name,
+        url: first.url,
+        known: docB.raw,
+        signal,
+        progress,
+      });
+      pages.push(...pagesFromFindings(found.facts));
+      first.proposed = found.questions;
+      if (!found.facts.length) notes.push('AI 웹 검색에서 출처가 있는 새 정보를 찾지 못했습니다.');
+    } catch (e) {
+      signal.throwIfAborted();
+      notes.push('AI 웹 검색 · ' + e.message);
+    }
+  }
+  if (pages.length) first.external = pages;
+  return notes;
 }
 document.querySelectorAll('[data-start]').forEach(
   (b) =>
@@ -1311,9 +1440,9 @@ document.querySelectorAll('[data-start]').forEach(
       tour.pause();
       state.abortCtrl?.abort();
       $('entryError').hidden = true;
-      $('entrySubmit').innerHTML = ($('lab').hidden ? '비교 시작' : '실험 시작') + icon('arrow-right', 18);
+      draft = null;
       if (!state.isLive && !$('entryUrl').value) $('entryTask').value = '';
-      updateCriteria();
+      showStage();
       entry.showModal();
       $('entryUrl').focus();
     }),
@@ -1321,8 +1450,11 @@ document.querySelectorAll('[data-start]').forEach(
 $('closeEntry').onclick = () => entry.close();
 entry.onclose = () => {
   pending?.abort();
-  pending = null;
+  pending = draft = null;
   entryBusy(false);
+  // The key is kept only while the dialog is open.
+  $('entryKey').value = '';
+  $('madePage').removeAttribute('srcdoc');
 };
 entry.onclick = (e) => {
   if (e.target === entry) entry.close();
@@ -1331,10 +1463,8 @@ $('entryAdvanced').onclick = () => {
   const open = $('entrySecond').hidden;
   $('entrySecond').hidden = !open;
   $('entryPair').required = open;
-  $('entryLead').textContent = open
-    ? '두 웹페이지에서 같은 질문의 답을 찾습니다.'
-    : '기존 페이지와 AI용으로 정리한 문서를 비교합니다.';
-  $('entryAdvanced').textContent = open ? 'AI용 문서 자동 생성으로 돌아가기' : '두 주소 직접 비교하기';
+  $('entryAdvanced').textContent = open ? 'AI 최적화 홈페이지 만들기로 돌아가기' : '두 주소 직접 비교하기';
+  showStage();
   $('entryAdvanced').setAttribute('aria-expanded', open);
   if (open) $('entryPair').focus();
 };
@@ -1351,13 +1481,27 @@ $('entryForm').onsubmit = async (e) => {
     const url = normalizePublicUrl($('entryUrl').value);
     const other = $('entrySecond').hidden ? '' : normalizePublicUrl($('entryPair').value);
     const task = $('entryTask').value.trim() || '이 페이지의 핵심 내용을 근거와 함께 요약해 주세요.';
-    entryBusy(true);
-    $('entryStatus').textContent = '공개 페이지를 읽고 있습니다…';
+    const stage = entryStage();
+    const urls = other || stage === 'ready' ? [] : sourceList($('entrySources').value, url);
     const progress = (msg) => {
       if (pending === ctrl) $('entryStatus').textContent = msg;
     };
-    const { first, second: pair, shot } = await collectComparison(url, other, ctrl.signal, progress);
-    ctrl.signal.throwIfAborted();
+    let made = draft;
+    if (stage !== 'ready') {
+      entryBusy(true);
+      progress('공개 페이지를 읽고 있습니다…');
+      const { first, second, shot } = await collectComparison(url, other, ctrl.signal, progress);
+      const notes = second ? [] : await addExternal(first, urls, ctrl.signal, progress);
+      ctrl.signal.throwIfAborted();
+      made = { first, pair: second, shot, notes };
+      if (stage === 'make') {
+        made.docB = optimizeForWebforAI(first, parseDocument(first)).docB;
+        draft = made;
+        showDraft(made);
+        return;
+      }
+    }
+    const { first, pair, shot } = made;
     applyDocument(first, pair, task, shot);
     $('bUrlInput').value = pair?.url || '';
     $('bUrlRow').hidden = !pair;

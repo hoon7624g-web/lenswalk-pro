@@ -172,8 +172,10 @@
           <details name="questions">
             <summary>AI 최적화 웹은 어떻게 만드나요?</summary>
             <p>
-              원문에서 반복되는 메뉴를 덜어 내고, 위치나 운영 시간 같은 정보를 항목별로 정리해 비교용 문서를
-              만듭니다. 실제 웹사이트는 변경되지 않습니다. 상세 분석에서 각 항목의 원문을 대조할 수 있습니다.
+              원문에서 반복되는 메뉴를 덜어 내고, 위치나 운영 시간 같은 정보를 조건과 함께 항목별로 정리합니다.
+              외부 정보를 더하면 기존 페이지의 정보와 섞지 않고 아래쪽에 출처와 함께 넣습니다. 결과는 HTML로
+              저장할 수 있으며 실제 웹사이트는 변경되지 않습니다. 상세 분석에서 각 항목의 원문을 대조할 수
+              있습니다.
             </p>
           </details>
           <details name="questions">
@@ -215,8 +217,9 @@
     <dialog id="entry" aria-labelledby="entryTitle">
       <button id="closeEntry" aria-label="닫기" data-icon="x" data-size="21"></button>
       <form id="entryForm">
-        <h2 id="entryTitle">내 사이트 분석하기</h2>
-        <p id="entryLead">기존 페이지와 AI용으로 정리한 문서를 비교합니다.</p>
+        <h2 id="entryTitle">AI 최적화 홈페이지 만들기</h2>
+        <p id="entryLead">페이지의 정보를 텍스트로 정리한 뒤 같은 질문으로 비교합니다.</p>
+        <div id="entryMake">
         <label for="entryUrl">웹사이트 주소</label>
         <div class="entry-control" data-icon="globe" data-size="19">
           <input
@@ -245,6 +248,54 @@
             />
           </div>
         </div>
+        <details id="entryMore">
+          <summary>외부 정보 더하기 <span>선택</span></summary>
+          <p>기존 페이지에 없는 정보를 문서 아래쪽에 출처와 함께 넣습니다.</p>
+          <label for="entrySources">참고할 공개 페이지 <span>한 줄에 하나, 최대 3개</span></label>
+          <div class="entry-control">
+            <textarea
+              id="entrySources"
+              rows="2"
+              maxlength="6000"
+              placeholder="https://example.com/guide"
+              autocomplete="off"
+              spellcheck="false"
+            ></textarea>
+          </div>
+          <label class="entry-check"
+            ><input type="checkbox" id="entryResearch" /> AI로 웹에서 찾고 질문도 제안받기</label
+          >
+          <div id="entryKeyRow" hidden>
+            <div class="entry-control">
+              <input
+                id="entryKey"
+                type="password"
+                aria-label="Anthropic API 키"
+                placeholder="Anthropic API 키"
+                autocomplete="new-password"
+                spellcheck="false"
+              />
+            </div>
+            <p>
+              업체 이름, 주소, 정리한 본문 일부를 Anthropic에 보냅니다. Claude Haiku 5.5가 웹을 최대 5번
+              검색하며, 검색료(1,000회당 10달러)와 토큰 비용이 키 소유자에게 청구됩니다. 키는 저장하지
+              않습니다.
+            </p>
+          </div>
+        </details>
+        </div>
+        <div id="entryReady" hidden>
+          <p id="madeSummary"></p>
+          <ul id="madeNotes" hidden></ul>
+          <iframe id="madePage" title="AI 최적화 홈페이지 미리보기" sandbox="allow-popups"></iframe>
+          <div class="made-actions">
+            <button type="button" id="madeSave">HTML 저장</button>
+            <button type="button" id="madeBack">다른 주소 입력</button>
+          </div>
+          <p id="madeHint">이런 질문으로 비교해 보세요.</p>
+          <div id="madeQuestions"></div>
+        </div>
+        <div id="entryAsk" hidden>
         <label for="entryTask">궁금한 점 <span>선택</span></label>
         <div class="entry-control">
           <input
@@ -255,20 +306,21 @@
             autocomplete="off"
           />
         </div>
+        </div>
         <div id="labCriteria" hidden>
           <label for="lxReference">답변에서 확인할 기준어</label>
           <div class="entry-control">
             <input type="text" id="lxReference" maxlength="160" placeholder="예시 · 20:30 | 21:00" />
           </div>
         </div>
-        <p class="entry-note">
+        <p class="entry-note" id="entryNote">
           공개 주소만 입력하세요. Lenswalk 서버에서 화면을 캡처하며, 원문 수집 시 주소를 Jina Reader 또는
           AllOrigins로 보낼 수 있습니다.
         </p>
         <div id="entryStatus" role="status" hidden></div>
         <div id="entryError" role="alert" hidden></div>
         <button type="submit" class="action" id="entrySubmit">
-          비교 시작 <i data-icon="arrow-right" data-size="18"></i>
+          AI 최적화 홈페이지 만들기 <i data-icon="arrow-right" data-size="18"></i>
         </button>
         <button type="button" id="entryAdvanced" aria-controls="entrySecond" aria-expanded="false">
           두 주소 직접 비교하기
@@ -510,7 +562,8 @@
           <b>같은 질문으로 근거 찾기</b><br />A는 수집한 원문이고 B는 메뉴와 중복 구절을 정리해 생성한
           Markdown 또는 직접 지정한 문서입니다. 두 문서에 같은 검색 규칙을 적용해 최대 다섯 개의 구절에서
           근거를 찾고, 마감 시각과 취소 조건을 계산합니다. 답변은 원문과 검색 규칙으로 생성하며 상용 LLM을
-          호출하지 않습니다.
+          호출하지 않습니다. 외부 정보를 더한 B는 기존 웹에 없는 내용도 답할 수 있으므로, 외부 출처를 근거로 쓴
+          답변에는 그 주소를 표시합니다.
         </p>
         <p>
           <b>실측과 시뮬레이션</b><br />파싱·추출 시간(ms)은 브라우저에서 측정합니다. 8초 재생은 두 가지 읽기
