@@ -1342,7 +1342,7 @@ function showStage() {
   const stage = entryStage();
   const twoPages = !$('entrySecond').hidden;
   $('entryMake').hidden = stage === 'ready';
-  $('entryMore').hidden = twoPages;
+  $('entryResearchBox').hidden = $('entryMore').hidden = twoPages;
   $('entryReady').hidden = stage !== 'ready';
   $('entryAsk').hidden = stage === 'make';
   $('entryNote').hidden = $('entryAdvanced').hidden = stage === 'ready';
@@ -1413,13 +1413,20 @@ $('madeBack').onclick = () => {
 };
 // The visitor's own key is asked for only when the server cannot search with its key.
 let serverSearch;
-$('entryResearch').onchange = async () => {
-  const ready = await (serverSearch ??= serverReady(serverBase()));
+async function syncResearchOption() {
   const on = $('entryResearch').checked;
-  $('entryServerNote').hidden = !on || !ready;
-  $('entryKeyRow').hidden = !on || ready;
-  $('entryKey').required = on && !ready;
-};
+  if (!on) {
+    $('entryServerNote').hidden = $('entryKeyRow').hidden = true;
+    $('entryKey').required = false;
+    return;
+  }
+  const ready = await (serverSearch ??= serverReady(serverBase()));
+  const stillOn = $('entryResearch').checked;
+  $('entryServerNote').hidden = !stillOn || !ready;
+  $('entryKeyRow').hidden = !stillOn || ready;
+  $('entryKey').required = stillOn && !ready;
+}
+$('entryResearch').onchange = syncResearchOption;
 // Outside information is an addition. If it cannot be read, the page is still made.
 async function addExternal(first, urls, signal, progress) {
   const parsed = parseDocument(first);
@@ -1457,6 +1464,8 @@ document.querySelectorAll('[data-start]').forEach(
       draft = null;
       if (!state.isLive && !$('entryUrl').value) $('entryTask').value = '';
       showStage();
+      serverSearch ??= serverReady(serverBase());
+      syncResearchOption();
       entry.showModal();
       $('entryUrl').focus();
     }),

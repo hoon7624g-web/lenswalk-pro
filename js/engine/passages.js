@@ -222,3 +222,72 @@ export function buildPassages(rows, normalize, titleRow) {
   close(true);
   return out;
 }
+
+const COMPOUND_HEAD = /\s*(?:위치|주소|전화|전화번호|문의|연락처|좌석(?:\s*수)?|규모)(?:\s*[·,/]\s*(?:위치|주소|전화|전화번호|문의|연락처|좌석(?:\s*수)?|규모))+$/;
+
+function classifyFactPart(part) {
+  const s = part.trim();
+  if (!s) return null;
+  if (PHONE.test(s) && s.replace(PHONE, '').replace(/[^\p{L}\p{N}]/gu, '').length <= 6) {
+    return { label: '전화번호', type: 'phone', value: s };
+  }
+  if (/^(?:총\s*)?\d[\d,]*\s*석(?:\s*\([^)]*\))?$/.test(s)) {
+    return { label: '좌석 수', type: 'capacity', value: s };
+  }
+  if (/^(?:지하\s*)?\d+(?:-\d+)?\s*층(?:$|\s)|(?:로|길)\s*\d+|로비$/.test(s)) {
+    return { label: '위치', type: 'place', value: s };
+  }
+  return null;
+}
+
+// Split a compact fact line that packs location, seating capacity and phone into one row
+// (e.g. "식당 위치·문의 · 36층, 121석, 02-727-7620") into self-contained per-attribute rows.
+export function splitCompositeFact(item) {
+  if (!item || item.qa || item.rank > 2 || !item.text || item.text.length > 190) return [item];
+  const sep = item.text.indexOf(' · ');
+  if (sep <= 0 || sep > 48) return [item];
+  const head = item.text.slice(0, sep).trim();
+  const body = item.text.slice(sep + 3).trim();
+
+  // Case 1: Inline labeled fields ("위치 서울 ... 문의 02-... 좌석 수 총 66석")
+  const markers = [...body.matchAll(/(?:^|\s)(위치|주소|전화번호|전화|문의|좌석\s*수|좌석)\s+(?=\S)/g)];
+  if (markers.length >= 2 && item.external !== false) {
+    const pieces = [];
+    for (let i = 0; i < markers.length; i++) {
+      const m = markers[i];
+      const name = m[1].replace(/\s+/g, ' ');
+      const start = m.index + m[0].length;
+      const end = i + 1 < markers.length ? markers[i + 1].index : body.length;
+      const val = body.slice(start, end).trim().replace(/[,/·]\s*$/, '');
+      if (!val) continue;
+      const normLabel = name === '문의' && PHONE.test(val) ? '전화번호' : name === '좌석' ? '좌석 수' : name;
+      pieces.push({
+        ...item,
+        text: `${head} ${normLabel} · ${val}`,
+        label: '',
+        type: normLabel === '전화번호' ? 'phone' : normLabel === '위치' || normLabel === '주소' ? 'place' : item.type,
+      });
+    }
+    if (pieces.length >= 2) return pieces;
+  }
+
+  // Case 2: Delimited values ("36층 중식당, 121석, 02-727-7620") with compound header or 3+ attributes
+  const hasCompoundHead = COMPOUND_HEAD.test(head);
+  const parts = body.split(/\s*(?:,\s*(?![^(]*\))|\/\s*)/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return [item];
+  const classified = parts.map(classifyFactPart);
+  const valid = classified.filter(Boolean);
+  const distinctTypes = new Set(valid.map((v) => v.type));
+  const hasContactOrSeats = distinctTypes.has('phone') || distinctTypes.has('capacity');
+  if (valid.length === parts.length && distinctTypes.size >= 2 && hasContactOrSeats && (hasCompoundHead || parts.length >= 3)) {
+    const subject = head.replace(COMPOUND_HEAD, '').trim() || head;
+    return valid.map((v) => ({
+      ...item,
+      text: `${subject} ${v.label} · ${v.value}`,
+      label: '',
+      type: v.type === 'capacity' ? null : v.type,
+    }));
+  }
+
+  return [item];
+}

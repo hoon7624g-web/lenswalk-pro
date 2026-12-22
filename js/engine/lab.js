@@ -4,7 +4,7 @@ import { runAgentSide } from './agent.js?v=lens6';
 import { sampleTask } from './models.js?v=lens6';
 import { to24h } from './clock.js?v=lens6';
 
-export const revision = '2026.12.22-1';
+export const revision = '2026.12.22-2';
 export const defaults = { limit: 20, trim: true, labels: true, prioritize: true, extra: '', supplied: false };
 const sets = {
   hongyuan: [
@@ -113,12 +113,68 @@ function automatic(parsed) {
   }
   return result.length ? result : [['이 페이지의 핵심 내용은 무엇인가요?', [rows[0].text.slice(0, 20)]]];
 }
+export const unanswerableSets = {
+  hongyuan: [
+    '홍연 발렛파킹 요금은 얼마인가요?',
+    '홍연에 반려견을 데려갈 수 있나요?',
+    '홍연 셰프 나이가 몇 살인가요?',
+    '홍연 와인 콜키지 비용은 얼마인가요?',
+  ],
+  travel: [
+    '규슈 여행에 항공 마일리지가 적립되나요?',
+    '료칸 노천탕 물 온도는 몇 도인가요?',
+    '위탁 수하물 무게 제한은 몇 kg인가요?',
+    '비행기 기내식은 무엇이 나오나요?',
+  ],
+  dental: [
+    '원장님 나이는 몇 살인가요?',
+    '진료실은 몇 개인가요?',
+    '치과에 어린이 놀이방이 있나요?',
+    '발렛파킹 서비스가 있나요?',
+  ],
+  gunsan: [
+    '박물관 안에 카페가 있나요?',
+    '유모차를 무료로 대여할 수 있나요?',
+    '박물관 건물 높이는 몇 층인가요?',
+    '반려견과 함께 입장할 수 있나요?',
+  ],
+  palace: [
+    '수영장 물 온도는 몇 도인가요?',
+    '호텔 직원은 총 몇 명인가요?',
+    '객실 TV 크기는 몇 인치인가요?',
+    '이타닉 가든에서 혼자 식사할 수 있나요?',
+  ],
+};
+const LIVE_UNANSWERABLE = [
+  ['담당자 생년월일은 언제인가요?', /생년월일|생일|출생/],
+  ['건물 내부 엘리베이터는 몇 대인가요?', /엘리베이터|승강기/],
+  ['와이파이 비밀번호는 무엇인가요?', /비밀번호|패스워드|password/i],
+  ['실내 수영장 물 온도는 몇 도인가요?', /수영장|온도|℃/],
+  ['반려견 전용 놀이터가 있나요?', /놀이터|애견/],
+  ['옥상 헬기장을 이용할 수 있나요?', /헬기장|옥상/],
+];
+function automaticUnanswerable(parsed) {
+  const body = parsed?.fullText || '';
+  return LIVE_UNANSWERABLE.filter(([, re]) => !re.test(body))
+    .slice(0, 4)
+    .map(([question]) => ({ role: '답 없는 질문', topic: -1, question, expected: [], unanswerable: true }));
+}
 export function makeCases(source) {
   const fixtures = sets[source.preset];
   const topics = fixtures ? fixtures.map(([q, a]) => [q, a.split('|')]) : automatic(source.parsed);
-  return roles.flatMap(([role, prefix]) =>
+  const answerable = roles.flatMap(([role, prefix]) =>
     topics.map(([task, expected], i) => ({ role, topic: i, question: prefix + task, expected })),
   );
+  const missing = unanswerableSets[source.preset]
+    ? unanswerableSets[source.preset].map((question) => ({
+        role: '답 없는 질문',
+        topic: -1,
+        question,
+        expected: [],
+        unanswerable: true,
+      }))
+    : automaticUnanswerable(source.parsed);
+  return [...answerable, ...missing];
 }
 export function sourceOf(state) {
   return {
@@ -167,22 +223,47 @@ export function experiment(source, settings, cases) {
         task: item.question,
       });
       const evidence = r.evidence.map((r) => ({ id: r.id, text: r.text }));
-      const found = item.expected.filter((t) => evidence.some((e) => norm(e.text).includes(norm(t))));
-      item[key] = {
-        evidence,
-        answer: r.answer,
-        found,
-        status: found.length === item.expected.length ? 'hit' : found.length ? 'part' : 'miss',
-      };
+      if (item.unanswerable) {
+        const refused = evidence.length === 0;
+        item[key] = {
+          evidence,
+          answer: r.answer,
+          found: [],
+          top1: false,
+          status: refused ? 'refuse' : 'false_hit',
+        };
+      } else {
+        const found = item.expected.filter((t) => evidence.some((e) => norm(e.text).includes(norm(t))));
+        const top1 = Boolean(evidence[0] && item.expected.every((t) => norm(evidence[0].text).includes(norm(t))));
+        item[key] = {
+          evidence,
+          answer: r.answer,
+          found,
+          top1,
+          status: found.length === item.expected.length ? 'hit' : found.length ? 'part' : 'miss',
+        };
+      }
     }
   }
-  const count = (key) => results.filter((t) => t[key].status === 'hit').length;
-  return { sides, results, scores: [count('a'), count('b')] };
+  const answerable = results.filter((t) => !t.unanswerable);
+  const unanswerable = results.filter((t) => t.unanswerable);
+  const count = (key) => answerable.filter((t) => t[key].status === 'hit').length;
+  const countTop1 = (key) => answerable.filter((t) => t[key].top1).length;
+  const countRefusal = (key) => unanswerable.filter((t) => t[key].status === 'refuse').length;
+  return {
+    sides,
+    results,
+    scores: [count('a'), count('b')],
+    top1: [countTop1('a'), countTop1('b')],
+    refusal: [countRefusal('a'), countRefusal('b')],
+    answerableCount: answerable.length,
+    unanswerableCount: unanswerable.length,
+  };
 }
 export function suggest(source, results) {
   const rows = new Set();
   for (const item of results) {
-    if (item.b.status === 'hit') continue;
+    if (item.unanswerable || item.b.status === 'hit') continue;
     for (const token of item.expected) {
       if (item.b.found.includes(token)) continue;
       const r = source.parsed.rows.find((r) => norm(r.text).includes(norm(token)));
