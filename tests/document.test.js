@@ -123,6 +123,12 @@ test('the HTML page escapes text and holds every line without scripts', () => {
   assert.match(html, /&lt;script&gt;alert\(1\)/);
   assert.match(html, /02-111-2222/);
   assert.equal(html.match(/<script/g).length, 1); // JSON-LD data only
+  assert.match(html, /class="wiki-hero"/);
+  assert.match(html, /class="kpi-grid"/);
+  assert.match(html, /class="fact-row" id="fact-1"/);
+  assert.match(html, /class="notice-box"/);
+  assert.match(html, /hreflang="ko"/);
+  assert.match(html, /href="#fact-1" target="_self"/);
 });
 
 const cited = (text, url) => ({
