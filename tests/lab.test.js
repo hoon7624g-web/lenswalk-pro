@@ -28,10 +28,12 @@ test('page name questions use the actual heading in both documents', () => {
   assert.deepEqual(check.scores, [1, 1]);
   for (const key of ['a', 'b']) assert.match(check.results[0][key].answer, /Example Site/);
 });
-test('100 distinct cases per example', () => {
+test('100 answerable and 4 unanswerable distinct cases per example', () => {
   for (const preset of ['hongyuan', 'travel', 'dental', 'gunsan', 'palace']) {
     const rows = makeCases({ preset });
-    assert.equal(new Set(rows.map((r) => r.question)).size, 100);
+    assert.equal(rows.filter((r) => !r.unanswerable).length, 100);
+    assert.equal(rows.filter((r) => r.unanswerable).length, 4);
+    assert.equal(new Set(rows.map((r) => r.question)).size, 104);
   }
 });
 test('distinguish entry, order and the exact cutoff', () => {
@@ -152,4 +154,60 @@ test('adapter contracts, token accounting, no credentials in reports', async (t)
   const failed = await runPair({ ...opts, id: models[0].id });
   assert.match(failed.b.error, /결제 상태/);
   assert.match(failed.a.error, /생략/);
+});
+test('lab tracks top-1 accuracy and refuses unanswerable questions without breaking persona prefixes', () => {
+  const clinicDoc = {
+    url: 'https://clinic.example.org/',
+    format: 'Markdown',
+    raw: [
+      '# 하늘치과의원',
+      '- 대표원장 · 홍길동 원장 (서울대 치의학과, 경력 15년 이상)',
+      '- 진료시간 · 월-금 09:30-18:30 (접수 마감 18:00), 토요일 09:30-13:30 (접수 마감 13:00)',
+      '- 휴진 · 일요일·공휴일 휴진',
+      '- 시설 위생 · 진료실 정수 시스템 및 멸균 관리',
+      '- 보험 안내 · 만 65세 이상 건강보험 임플란트 적용 가능',
+      '- 전화번호 · 02-333-4444',
+    ].join('\n'),
+  };
+  const src = { doc: clinicDoc, parsed: parseDocument(clinicDoc) };
+  const testCases = [
+    { role: '가족 여행객', question: '부모님과 함께 갈 예정입니다. 토요일 접수 마감은 몇 시인가요?', expected: ['13:00'] },
+    { role: '시간이 촉박한 고객', question: '이동 중이라 결론부터 알고 싶어요. 대표전화 번호를 알려 주세요.', expected: ['02-333-4444'] },
+    { role: '답 없는 질문', question: '원장님 나이는 몇 살인가요?', expected: [], unanswerable: true },
+    { role: '답 없는 질문', question: '진료실은 몇 개인가요?', expected: [], unanswerable: true },
+    { role: '답 없는 질문', question: '치과에 어린이 놀이방이 있나요?', expected: [], unanswerable: true },
+    { role: '답 없는 질문', question: '발렛파킹 요금은 얼마인가요?', expected: [], unanswerable: true },
+  ];
+  const out = experiment(src, { ...defaults, limit: 0 }, testCases);
+  assert.equal(out.answerableCount, 2);
+  assert.equal(out.unanswerableCount, 4);
+  assert.deepEqual(out.scores, [2, 2]);
+  assert.deepEqual(out.top1, [2, 2]);
+  assert.deepEqual(out.refusal, [4, 4]);
+});
+test('anchor-scoped ranking keeps other venues from beating the asked facility', () => {
+  const resortDoc = {
+    url: 'https://resort.example.org/',
+    format: 'Markdown',
+    raw: [
+      '# 솔빛 리조트',
+      '- 대표 전화 · 02-100-2000',
+      '- 타워 라운지 · 위치 20층 문의 02-100-2099 좌석 수 총 60석',
+      '- 바다 식당 위치·문의 · 2층, 120석, 02-100-2010',
+      '- 바다 식당 운영시간 · 수-일 점심 12:00-14:30, 저녁 18:00-22:00. 월·화요일 휴무',
+      '- 숲 베이커리 운영시간 · 일-목 08:00-20:00, 금-토 08:00-21:00',
+      '- 연회장 통합 (I+II) · 면적 500㎡, 연회식 250명, 극장식 350명',
+      '- 연회장 분할 (I 또는 II) · 면적 250㎡, 연회식 110명, 극장식 160명',
+    ].join('\n'),
+  };
+  const src = { doc: resortDoc, parsed: parseDocument(resortDoc) };
+  const queries = [
+    ['바다 식당 전화번호는?', ['02-100-2010']],
+    ['바다 식당 좌석 수는?', ['120석']],
+    ['숲 베이커리 금요일 영업 종료 시간은?', ['숲 베이커리', '21:00']],
+    ['연회장 1 연회식 정원은?', ['110명']],
+    ['연회장 통합 극장식 정원은?', ['350명']],
+  ].map(([question, expected]) => ({ role: '검증', question, expected }));
+  const out = experiment(src, { ...defaults, limit: 0 }, queries);
+  assert.deepEqual(out.top1, [5, 5]);
 });

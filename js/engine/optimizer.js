@@ -7,7 +7,7 @@
 
 import { byteLength, parseDocument } from './parser.js?v=lens6';
 import { weekdaysIn } from './clock.js?v=lens6';
-import { buildPassages, footerFacts } from './passages.js?v=lens6';
+import { buildPassages, footerFacts, splitCompositeFact } from './passages.js?v=lens6';
 import { cite, hostOf, mentions, pickFacts, sameSite } from './external.js?v=lens6';
 
 const LABEL_MAP = {
@@ -395,6 +395,25 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
   const dupRemoved = Math.max(0, rows.length - kept.size - removedNavFooter);
 
   const profile = extractEntityProfile(source, parsedA, compact, titleRow?.text);
+  // Split bundled facility rows (location + seats + phone) into dedicated lines,
+  // without expanding unrelated sister-business snippets at the top of the document.
+  if (trim && options.labels !== false) {
+    const ownDigits = profile.directPhone?.replace(/\D/g, '') || '';
+    const ownExchange = ownDigits.length >= 7 ? ownDigits.slice(0, -4) : ownDigits;
+    const ownTokens = (profile.name.match(/[\p{L}\p{N}]{2,}/gu) || []).filter(
+      (w) => !/^(?:호텔|리조트|병원|의원|치과|식당|레스토랑|박물관|공식|홈페이지|안내)$/i.test(w),
+    );
+    const expanded = [];
+    for (const item of compact) {
+      const m = item.text.match(PHONE);
+      const itemDigits = m ? m[1].replace(/\D/g, '') : '';
+      const itemExchange = itemDigits.length >= 7 ? itemDigits.slice(0, -4) : itemDigits;
+      const sharesBrand = ownTokens.length > 0 && ownTokens.every((w) => bare(item.text).includes(bare(w)));
+      const isSister = Boolean(itemExchange && ownExchange && itemExchange !== ownExchange && !sharesBrand);
+      expanded.push(...(isSister ? [item] : splitCompositeFact(item)));
+    }
+    compact.splice(0, compact.length, ...expanded);
+  }
   // The line with this business's own name and phone leads, ahead of any sister business.
   const lead = compact.findIndex((r) => r.rank === 1 && isNamedContact(r.text, profile.name));
   if (sorted && trim && lead > 0) compact.unshift(...compact.splice(lead, 1));
@@ -414,9 +433,13 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
       rows.filter((r) => r.zone === 'ldjson' && /alternateName/.test(r.text)).map((r) => r.id),
     );
   const named = (item) => (item.label && !item.text.startsWith(item.label) ? item.label + ' · ' : '') + item.text;
-  const external = trim
+  const rawExternal = trim
     ? gatherExternal(source, profile, compact.map(named).join('\n') + '\n' + parsedA.fullText)
     : [];
+  const external =
+    trim && options.labels !== false
+      ? rawExternal.flatMap((item) => splitCompositeFact({ ...item, rank: item.qa ? 2 : 1 }))
+      : rawExternal;
   const sources = [];
   const pushExternal = (item, name) => {
     sources[mdLines.length] = item.source;

@@ -20,7 +20,14 @@ const date = (t) =>
   });
 const action = (k, name, cls = '', glyph = '') =>
   `<button type="button" class="lx-btn ${cls}" data-act="${k}">${glyph ? icon(glyph, 16) : ''}${name}</button>`;
-const label = { hit: '모두 확인', part: '일부 확인', miss: '미확인' };
+const label = {
+  hit: '모두 확인',
+  part: '일부 확인',
+  miss: '미확인',
+  refuse: '정상 보류',
+  false_hit: '근거 오반환',
+};
+const pct = (part, total) => (total ? Math.round((part / total) * 100) + '%' : '—');
 const change = (n) => (n === 0 ? '동일' : Math.abs(n) + '건 ' + (n > 0 ? '증가' : '감소'));
 const note = '구절에 포함된 기준어를 대조합니다. 실제 고객 통계나 모델 정답률과는 구분됩니다.';
 export function createLab({ state, presets, pick, submitUrl, back, download }) {
@@ -155,9 +162,14 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
     if (tab === 'tests') inspect();
   }
   function testView() {
-    const n = cases.length,
+    const answerable = output.results.map((x, j) => ({ x, j })).filter(({ x }) => !x.unanswerable);
+    const unanswerable = output.results.map((x, j) => ({ x, j })).filter(({ x }) => x.unanswerable);
+    const n = answerable.length,
+      u = unanswerable.length,
       [a, b] = output.scores,
       delta = b - a;
+    const top1 = output.top1 || [0, 0];
+    const refusal = output.refusal || [0, 0];
     const range = config.limit ? '첫 ' + config.limit + '구절' : '문서 전체';
     const diff =
       delta === 0
@@ -167,13 +179,14 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
     const custom = cases.some((x) => x.custom);
     const reportFull =
       src.preset && config.limit && !record ? experiment(src, { ...config, limit: 0 }, cases).scores : null;
+    const legendKeys = u ? ['hit', 'part', 'miss', 'refuse', 'false_hit'] : ['hit', 'part', 'miss'];
     return `<div class="lx-line"><div><h2>${n}개 질문 중 근거를 얼마나 찾았을까요?</h2>
- <p>${esc(src.preset ? '예시' : title())} · ${new Set(cases.map((x) => x.role)).size}가지 상황 · 규칙 기반 탐색</p></div>
+ <p>${esc(src.preset ? '예시' : title())} · ${new Set(answerable.map(({ x }) => x.role)).size}가지 상황${u ? ' · 답 없는 질문 ' + u + '개 포함' : ''} · 규칙 기반 탐색</p></div>
  <div class="lx-actions">${action('settings', '실험 조건', '', 'sliders-horizontal')}${action('save', '기록 저장', '', 'database')}</div></div>
  <section class="lx-results">
  <div class="lx-tools"><div class="lx-range" role="group" aria-label="검색 구절 범위">${[5, 20, 0].map((x) => `<button type="button" data-limit="${x}" aria-pressed="${x === config.limit}">${x ? '첫 ' + x + '구절' : '문서 전체'}</button>`).join('')}</div>
- <div class="lx-legend">${Object.entries(label)
-   .map(([k, t]) => `<span><i class="${k}"></i>${t}</span>`)
+ <div class="lx-legend">${legendKeys
+   .map((k) => `<span><i class="${k}"></i>${label[k]}</span>`)
    .join('')}</div></div>
  <div class="lx-compare">${['a', 'b']
    .map(
@@ -182,16 +195,18 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
        i,
      ) => `<article><h3>${i ? heading : '기존 웹'}<span>${output.sides[key].length} / ${output.sides.total[i]}구절 검색</span></h3>
  <div class="lx-big"><strong>${output.scores[i]}</strong> / ${n}건</div>
- <div class="lx-grid" role="group" aria-label="${i ? heading : '기존 웹'} 질문별 근거">${output.results.map((x, j) => `<button class="${x[key].status}" data-point="${j}" aria-pressed="${j === selected}" title="${esc(j + 1 + ' · ' + x.role + ' · ' + x.question + ' · ' + label[x[key].status])}" aria-label="${j + 1}번 · ${esc(x.role)} · ${label[x[key].status]}" style="--d:${Math.min(60, j) * 7}ms"></button>`).join('')}</div>
+ <div class="lx-substats"><span>1위 적중 <b>${top1[i]}/${n}</b> (${pct(top1[i], n)})</span>${u ? `<span>미확인 보류 <b>${refusal[i]}/${u}</b> (${pct(refusal[i], u)})</span>` : ''}</div>
+ <div class="lx-grid" role="group" aria-label="${i ? heading : '기존 웹'} 질문별 근거">${answerable.map(({ x, j }, idx) => `<button class="${x[key].status}" data-point="${j}" aria-pressed="${j === selected}" title="${esc(idx + 1 + ' · ' + x.role + ' · ' + x.question + ' · ' + label[x[key].status] + (x[key].top1 ? ' (1위 적중)' : ''))}" aria-label="${idx + 1}번 · ${esc(x.role)} · ${label[x[key].status]}" style="--d:${Math.min(60, idx) * 7}ms"></button>`).join('')}</div>
+ ${u ? `<div class="lx-refusal-row" role="group" aria-label="${i ? heading : '기존 웹'} 답 없는 질문 보류"><span>답 없는 질문</span><div>${unanswerable.map(({ x, j }, idx) => `<button class="${x[key].status}" data-point="${j}" aria-pressed="${j === selected}" title="${esc('보류 ' + (idx + 1) + ' · ' + x.question + ' · ' + label[x[key].status])}" aria-label="답 없는 질문 ${idx + 1}번 · ${label[x[key].status]}"></button>`).join('')}</div></div>` : ''}
  </article>`,
    )
    .join('')}</div>
- <div class="lx-take"><div>${icon('scan-search', 20)}<strong>${diff}</strong>${reportFull ? '<small>전체 검색 시 ' + reportFull[0] + ' → ' + reportFull[1] + '건</small>' : ''}${baseline ? '<small>직전 설정 대비 ' + change(b - baseline[1]) + '</small>' : ''}</div>
+ <div class="lx-take"><div>${icon('scan-search', 20)}<strong>${diff}</strong><small>1위 적중 ${top1[0]} → ${top1[1]}건${u ? ' · 미확인 보류 ' + refusal[0] + ' → ' + refusal[1] + '/' + u + '건' : ''}</small>${reportFull ? '<small>전체 검색 시 ' + reportFull[0] + ' → ' + reportFull[1] + '건</small>' : ''}${baseline ? '<small>직전 설정 대비 ' + change(b - baseline[1]) + '</small>' : ''}</div>
  ${action('settings', '가상 문서 수정', 'lx-violet', 'file-text')}</div></section>
  <div class="lx-sub"><span>${range} · 칸을 누르면 질문별 답변과 근거가 열립니다. 기준어 확인 건수는 정답률과 다릅니다.</span>
  ${action('custom', custom ? '질문 편집' : '내 질문 추가', 'lx-plain', 'plus')}</div>
  ${src.preset === 'hongyuan' && !modelData ? `<button class="lx-story" data-tab="models"><span>${icon('activity', 19)} Qwen3는 마감 시각을 읽고도 입장 가능하다고 답했습니다.</span><strong>실측 기록 보기 ${icon('arrow-right')}</strong></button>` : ''}<div id="lxInspect"></div>
- <details class="lx-read"><summary>실험 방법과 판정 기준</summary><p>${note} 같은 검색기로 양쪽 문서의 선택 범위에서 후보 5개를 추린 후, 최종 근거에 모든 기준어가 있으면 모두 확인으로 표시합니다. 같은 구절 수라도 글자 수와 토큰 수는 다를 수 있습니다.</p><p>${src.preset ? '예시별 질문 10개에 10가지 상황을 조합했습니다.' : '수집한 페이지의 제목과 내용에서 질문과 기준어를 자동 추출했습니다. 직접 검토하거나 내 질문을 추가하세요.'} 상황별 질문은 서로 독립된 표본이 아닙니다. 운영 페이지는 수정되지 않습니다.</p><p>가설 · ${esc(hypothesis)}</p>
+ <details class="lx-read"><summary>실험 방법과 판정 기준</summary><p>${note} 같은 검색기로 양쪽 문서의 선택 범위에서 후보 5개를 추린 후, 최종 근거에 모든 기준어가 있으면 모두 확인으로, 첫 번째 근거 구절에 모두 있으면 1위 적중으로 표시합니다. 답 없는 질문은 근거를 반환하지 않으면 정상 보류로 셉니다. 같은 구절 수라도 글자 수와 토큰 수는 다를 수 있습니다.</p><p>${src.preset ? '예시별 질문 10개에 10가지 상황을 조합하고 답 없는 질문 4개를 더했습니다.' : '수집한 페이지의 제목과 내용에서 질문과 기준어를 자동 추출하고, 본문에 없는 주제의 보류 확인 질문을 더했습니다. 직접 검토하거나 내 질문을 추가하세요.'} 상황별 질문은 서로 독립된 표본이 아닙니다. 운영 페이지는 수정되지 않습니다.</p><p>가설 · ${esc(hypothesis)}</p>
  ${action('json', '실험 JSON 저장', '', 'download')} ${action('md', '비교 문서 받기', '', 'file-down')}</details>`;
   }
   function inspect() {
@@ -202,10 +217,16 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
         ({ x }) =>
           filter === 'all' ||
           (filter === 'skip'
-            ? x.b.status !== 'hit'
-            : filter === 'diff'
-              ? x.a.status !== x.b.status
-              : x.custom),
+            ? x.unanswerable
+              ? x.b.status !== 'refuse'
+              : x.b.status !== 'hit'
+            : filter === 'not-top1'
+              ? !x.unanswerable && !x.b.top1
+              : filter === 'unanswerable'
+                ? !!x.unanswerable
+                : filter === 'diff'
+                  ? x.a.status !== x.b.status || !!x.a.top1 !== !!x.b.top1
+                  : x.custom),
       );
     if (eligible.length && !eligible.some((r) => r.j === selected)) selected = eligible[0].j;
     const row = items[selected];
@@ -219,7 +240,9 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
  <div class="lx-actions"><select aria-label="결과 필터" id="lxFilter">${[
    ['all', '모든 질문'],
    ['diff', '결과가 다른 질문'],
-   ['skip', '비교 문서 누락'],
+   ['not-top1', '비교 문서 1위 미적중'],
+   ['skip', '비교 문서 누락·오반환'],
+   ['unanswerable', '답 없는 질문'],
    ['custom', '내 질문'],
  ]
    .map(([id, t]) => `<option ${id === filter ? 'selected' : ''} value="${id}">${t}</option>`)
@@ -228,18 +251,18 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
  ${
    eligible.length
      ? `<div class="lx-detail"><small>${String(selected + 1).padStart(2, '0')}　${esc(row.role)}</small><h2>${esc(row.question)}</h2>
- <p>기준어　${esc(row.expected.join(' · '))}</p>
+ <p>${row.unanswerable ? '기대 결과　근거 부족으로 보류 (문서에 없는 정보)' : '기준어　' + esc(row.expected.join(' · '))}</p>
  <div class="lx-two">${['a', 'b']
    .map(
      (
        key,
        i,
-     ) => `<article><h4>${i ? '비교 문서' : '기존 웹'} <b class="v-${row[key].status}">${label[row[key].status]}</b></h4>
+     ) => `<article><h4>${i ? '비교 문서' : '기존 웹'} <b class="v-${row[key].status}">${label[row[key].status]}</b>${!row.unanswerable && row[key].status === 'hit' ? `<small class="v-rank">${row[key].top1 ? '1위 적중' : '하위 순위'}</small>` : ''}</h4>
  <p>${esc(row[key].answer)}</p>
  ${row[key].evidence.length ? `<details><summary>근거 ${row[key].evidence.length}개</summary>${row[key].evidence.map((e) => '<p>§' + e.id + '　' + esc(e.text) + '</p>').join('')}</details>` : ''}</article>`,
    )
    .join('')}</div>
- <div class="lx-foot">${action('measure', '이 질문으로 모델 실측', 'lx-plain', 'activity')}${state.docA === src.doc && state.scenes?.length ? action('heat', '기준어 위치 보기', 'lx-plain', 'focus') : ''}${action('single', '원문 비교 재생', 'lx-plain', 'scan-eye')}</div></div>`
+ <div class="lx-foot">${action('measure', '이 질문으로 모델 실측', 'lx-plain', 'activity')}${!row.unanswerable && state.docA === src.doc && state.scenes?.length ? action('heat', '기준어 위치 보기', 'lx-plain', 'focus') : ''}${action('single', '원문 비교 재생', 'lx-plain', 'scan-eye')}</div></div>`
      : '<p class="lx-empty">조건에 맞는 질문이 없습니다.</p>'
  }`;
     root.querySelectorAll('[data-step]').forEach(
@@ -607,7 +630,7 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
            ) => `<section class="lx-detail lx-record"><div><small>${esc(date(r.time))} · ${r.modelTest ? '모델 실측' : '가상 고객'} ${r.source.preset ? '· 예시' : ''}</small>
  <h3>${esc(presets.find((p) => p.id === r.source.preset)?.name || new URL(r.source.doc.url).hostname)}</h3>
  <p>${esc(r.modelTest?.question || r.hypothesis)}</p>
- ${r.modelTest ? '<p>' + r.modelTest.pairs.length + '세트 · ' + esc(r.modelTest.pairs.map((p) => p.id).join(', ')) + '</p>' : `<p>${r.settings.limit ? '첫 ' + r.settings.limit + '구절' : '문서 전체'} · 근거 확인　${r.scores[0]} → ${r.scores[1]} / ${r.cases.length}건</p>`}
+ ${r.modelTest ? '<p>' + r.modelTest.pairs.length + '세트 · ' + esc(r.modelTest.pairs.map((p) => p.id).join(', ')) + '</p>' : `<p>${r.settings.limit ? '첫 ' + r.settings.limit + '구절' : '문서 전체'} · 근거 확인　${r.scores[0]} → ${r.scores[1]} / ${r.answerableCount ?? r.cases.filter((c) => !c.unanswerable).length}건${r.top1 ? ' · 1위 적중 ' + r.top1[0] + ' → ' + r.top1[1] + '건' : ''}${r.refusal && r.unanswerableCount ? ' · 보류 ' + r.refusal[0] + ' → ' + r.refusal[1] + '/' + r.unanswerableCount + '건' : ''}</p>`}
  ${r.previousScores ? `<b>${r.changed ? '문서 변경' : '문서 동일'} · 비교 문서 확인 ${change(r.scores[1] - r.previousScores[1])} · 새 누락 ${r.regressions.length}건</b>` : ''}
  ${r.regressions?.length ? `<details><summary>새 누락 보기</summary>${r.regressions.map((t) => '<p>' + esc(t) + '</p>').join('')}</details>` : ''}
  </div><div class="lx-actions" data-index="${i}">${action('view', '열기', '', 'file-search')}${!r.source.preset && !r.modelTest ? action('refresh', '재검증', '', 'refresh-cw') + action('weekly', r.weekly ? '주간 점검 켜짐' : '주간 점검', r.weekly ? 'lx-violet' : '', 'clock-3') : ''}${action('export', 'JSON', 'lx-plain', 'download')}${action('delete', '삭제', 'lx-plain')}</div></section>`,
@@ -782,6 +805,16 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
         output = experiment(src, config, []);
         output.results = run.results;
         output.scores = run.scores;
+        output.top1 = run.top1 || [
+          run.results.filter((r) => !r.unanswerable && r.a?.top1).length,
+          run.results.filter((r) => !r.unanswerable && r.b?.top1).length,
+        ];
+        output.refusal = run.refusal || [
+          run.results.filter((r) => r.unanswerable && r.a?.status === 'refuse').length,
+          run.results.filter((r) => r.unanswerable && r.b?.status === 'refuse').length,
+        ];
+        output.answerableCount = run.answerableCount ?? run.results.filter((r) => !r.unanswerable).length;
+        output.unanswerableCount = run.unanswerableCount ?? run.results.filter((r) => r.unanswerable).length;
         output.source = src;
         output.signature = JSON.stringify([config, cases]);
         render();

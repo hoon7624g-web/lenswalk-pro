@@ -5336,6 +5336,12 @@ body:has(#showreel.film-large) #front {
 #lab .miss {
   background: #dedee8;
 }
+#lab .refuse {
+  background: #3d63dd;
+}
+#lab .false_hit {
+  background: #d9463e;
+}
 #lab .v-hit {
   color: #007959;
 }
@@ -5343,6 +5349,18 @@ body:has(#showreel.film-large) #front {
   color: #a3530d;
 }
 #lab .v-miss {
+  color: var(--dim);
+}
+#lab .v-refuse {
+  color: #2b4cb8;
+}
+#lab .v-false_hit {
+  color: #b52d26;
+}
+#lab .v-rank {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 550;
   color: var(--dim);
 }
 .lx-compare,
@@ -5392,6 +5410,47 @@ body:has(#showreel.film-large) #front {
 }
 .lx-compare article + article .lx-big strong {
   color: #5f3de6;
+}
+.lx-substats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: -6px 0 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.lx-substats b {
+  color: var(--labInk);
+  font-weight: 680;
+}
+.lx-refusal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--thin);
+  font-size: 12px;
+  color: var(--dim);
+}
+.lx-refusal-row > div {
+  display: flex;
+  gap: 6px;
+}
+#lab .lx-refusal-row button {
+  width: 18px;
+  height: 18px;
+  border-radius: 32%;
+  transition: transform 0.18s;
+}
+#lab .lx-refusal-row button:hover {
+  transform: scale(1.16);
+}
+#lab .lx-refusal-row button[aria-pressed='true'] {
+  outline: 2px solid #15151b;
+  outline-offset: 1px;
 }
 .lx-grid {
   display: grid;
@@ -6043,8 +6102,30 @@ body:has(#showreel.film-large) #front {
 }
 
 /* Making document B in the entry dialog */
+#entryResearchBox {
+  margin-top: 16px;
+}
+#entryResearchBox p {
+  margin-top: 8px;
+  font-size: 13px;
+}
+#entryResearchBox .entry-control {
+  margin-top: 10px;
+}
+#entry .entry-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  font-weight: 560;
+  cursor: pointer;
+}
+#entry .entry-check span {
+  margin-left: 0;
+}
 #entryMore {
-  margin-top: 18px;
+  margin-top: 14px;
 }
 #entryMore summary {
   font-size: 14px;
@@ -6062,12 +6143,6 @@ body:has(#showreel.film-large) #front {
 }
 #entryMore label {
   margin-top: 14px;
-}
-#entryMore .entry-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 550;
 }
 .entry-check input {
   width: 17px;

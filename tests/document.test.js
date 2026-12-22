@@ -276,3 +276,53 @@ test('the prepared hotel pages belong only to its own address and all have a sou
     assert.ok(p.title && p.passages.length && p.passages.every((x) => x.text.trim()));
   }
 });
+
+test('composite facility facts split into per-attribute rows while keeping source lineage', () => {
+  const doc = page(`# 솔빛 호텔
+- 솔빛 중식당 위치·문의 · 12층, 90석, 02-444-5555
+- 솔빛 베이커리 · 위치 1층 로비 문의 02-444-5566 좌석 수 총 30석`);
+  const parsed = parseDocument(doc);
+  const { docB, parsedB, profile } = optimizeForWebforAI(doc, parsed);
+  assert.match(docB.raw, /솔빛 중식당 위치 · 12층/);
+  assert.match(docB.raw, /솔빛 중식당 좌석 수 · 90석/);
+  assert.match(docB.raw, /솔빛 중식당 전화번호 · 02-444-5555/);
+  assert.match(docB.raw, /솔빛 베이커리 전화번호 · 02-444-5566/);
+  assert.ok(parsedB.rows.every((r) => r.sourceIds.length > 0));
+  const phoneHit = runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task: '솔빛 중식당 전화번호는?', profile });
+  assert.match(phoneHit.evidence[0].text, /02-444-5555/);
+  const seatHit = runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task: '솔빛 중식당 좌석 수는?', profile });
+  assert.match(seatHit.evidence[0].text, /90석/);
+});
+
+test('unseen holdout questions rank Josun Palace facts first and refuse missing topics', () => {
+  const base = page('# 조선 팰리스\n- 주소 · 서울시 강남구 테헤란로 231\n- 전화 · 02-727-7200', {
+    url: 'https://jpg.josunhotel.com/main.do',
+    checkedAt: '2026-12-22',
+    external: preparedPages('https://jpg.josunhotel.com/main.do'),
+  });
+  const { docB, parsedB, profile } = optimizeForWebforAI(base, parseDocument(base));
+  const ask = (task) => runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task, profile });
+  const holdouts = [
+    ['로얄 챔버 통합 극장식 정원은 몇 명인가요?', /162명/],
+    ['비즈니스 센터 미팅룸 취소 위약금 기준은?', /18:00/],
+    ['조선델리 직통 번호가 몇 번인가요?', /02-727-7650/],
+    ['이타닉 가든 예약은 어디서 하나요?', /캐치테이블/],
+    ['체크아웃 연장하면 오후 4시에 얼마인가요?', /200,000/],
+    ['그레이트 홀 1 연회식 정원은?', /연회식 100명/],
+    ['1914 라운지 좌석 수는?', /147석/],
+  ];
+  for (const [q, expected] of holdouts) {
+    const r = ask(q);
+    assert.ok(r.evidence.length > 0, q);
+    assert.match(r.evidence[0].text, expected, q);
+  }
+  for (const missing of [
+    '수영장 물 온도는 몇 도인가요?',
+    '호텔 직원은 총 몇 명인가요?',
+    '객실 TV 크기는 몇 인치인가요?',
+    '이타닉 가든에서 혼자 식사할 수 있나요?',
+  ]) {
+    const r = ask(missing);
+    assert.equal(r.evidence.length, 0, missing);
+  }
+});

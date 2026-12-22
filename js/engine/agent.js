@@ -17,29 +17,153 @@ const VOCAB_GROUPS = [
     '접수 마감',
   ],
   ['주문', '라스트오더', 'last order', '주문 마감'],
-  ['영업', '시간', '오픈', '운영', '이용시간', '진료', '관람', '야간', 'hours', 'open', 'closed'],
+  ['영업', '시간', '시각', '시작', '종료', '오픈', '운영', '이용시간', '진료시간', '야간진료', '진료하', '진료하나', '진료일', '관람', '야간', 'hours', 'open', 'closed'],
   ['점심', '중식', 'lunch'],
   ['석식', '저녁', '디너', 'dinner', '야간진료'],
-  ['전화', '문의', '연락처', '전화번호', '직통', 'inquiry', 'contact', 'tel', 'phone'],
-  ['좌석', '정원', '수용', '몇석', '몇 석', 'capacity', '인원'],
+  ['전화', '전화번호', '문의', '연락처', '직통', 'inquiry', 'contact', 'tel', 'phone'],
+  ['좌석', '정원', '수용', '몇석', '몇 석', 'capacity', '인원', '연회', '극장식', '클래스'],
   ['위치', '몇 층', '몇층', '주소', '어디', '주차', '찾아가', '찾아오', '오시는 길', '교통', 'location', 'floor', 'address'],
-  ['비용', '가격', '요금', '얼마', '할인', '싱글차지', '경비', '입장권', 'price', 'fee', 'cost'],
+  ['비용', '가격', '요금', '정상가', '얼마', '할인', '싱글차지', '경비', '입장권', '수가', 'price', 'fee', 'cost'],
   ['복장', '드레스', 'dress code', '슬리퍼', '옷차림', '제한'],
   ['예약', '예약하기', '예약 오픈', 'booking', 'reservation'],
   ['취소', '환불', '위약금', '수수료', '특별약관', 'refund', 'cancel'],
-  ['휴무', '휴관', '휴진', '쉬는 날', '공휴일', '일요일', '월요일'],
+  ['휴무', '휴관', '휴진', '쉬는 날', '쉬는', '공휴일', '일요일', '월요일'],
   ['상견례', '프라이빗', '모임', '귀빈', '원장', '언어'],
+  ['어른', '성인'],
+  ['아이', '어린이', '유아', '아동', '초등', '아기', '연령', '나이', '몇 살', '세 미만', '세 이상', '세 이하', '개월'],
+  ['도보', '걸어서', '지하철'],
+  ['식사', '조식', '중식', '석식', '아침', '점심', '저녁', '뷔페'],
+  ['언어', '외국어', '국어', '영어', '중국어', '일본어', '러시아어', '지원언어'],
+  ['객실', '룸', '스위트'],
+  ['체크인', '체크아웃', '레이트', '얼리', '연장'],
+  ['면적', '넓이', '㎡', '제곱미터'],
 ];
 
 const EXCEPTION_BOOSTERS = [
   [
-    /시간|운영|영업|진료|관람|입장|접수|주문|마감|방문|도착|\d\s*시|\d:\d\d/i,
+    /시간|운영|영업|진료시간|야간진료|진료하|관람|입장|접수|주문|마감|방문|도착|\d\s*시|\d:\d\d/i,
     /입장\s*마감|주문\s*마감|접수\s*마감|last entry|last order|휴무|휴관|휴진|동절기|하절기|야간/i,
   ],
   [/취소|환불|위약금|수수료|변경/i, /위약금|취소료|특별약관|환불|전액|별도|\d+%/i],
-  [/가격|요금|얼마|할인|비용|추가|경비/i, /원|만원|엔|할인|별도|불포함|포함|싱글차지|무료/i],
+  [/가격|요금|정상가|얼마|할인|비용|추가|경비/i, /(?:\d[\d,.]*\s*(?:만\s*)?(?:원|엔|\+)|[$₩€]\s*\d|할인|별도|불포함|싱글차지|무료|유료)/i],
   [/복장|상견례|제한|주의|규정/i, /복장|dress code|제한|금지|트레이닝|슬리퍼|샌들/i],
 ];
+
+const META_SENTENCE =
+  /^(?:근거와\s*함께|쉽게|간단히|자세히|결론부터|빠르게)?\s*(?:알려\s*주세요|설명해\s*주세요|답변해\s*주세요|알려줘요?)[.!?]*$/;
+
+const FILLER_TERMS = new Set([
+  '알려', '가능', '불가', '해주세요', '있나', '있을까', '알려줘', '있는', '있어', '해줘',
+  '근거', '함께', '같이', '있을까요', '어떻게', '무엇', '뭔가요', '요약해', '주세요', '설명해',
+  '얼마', '얼마나', '언제', '어디', '무슨', '어느', '어떤', '여부', '기준', '방법', '안내',
+  '정보', '내용', '경우', '보통', '정도', '바로', '직접', '지금', '현재', '새로', '기존',
+  '따로', '별도', '혹시', '근처', '주변', '이상', '이하', '미만', '초과', '도착', '방문',
+  '이용', '사용', '들어가', '들어갈', '가도', '가면', '묵을', '묵어', '묵으', '내리면',
+  '데려갈', '데려가', '입고', '신고', '쓰면', '걸리', '걸려', '확인', '질문', '답변',
+  '요약', '정리', '전체', '핵심', '관련', '대한', '대해', '주요', '조건', '규정', '정책',
+  '이용할', '사용할', '예약할', '취소하면', '도착하면', '연장하면', '포함되', '나오',
+  '하나요', '되나요', '할까요', '인가요', '일까요', '해야', '하면', '하고', '해서', '부터',
+  '까지', '모든', '모두', '남아', '남아야', '알고', '싶어', '싶어요', '적용', '제공',
+  '이용해', '사용해', '가져', '갈수', '있어요', '없나요', '없어요', '몇시', '몇분',
+  '필수', '의무', '대상', '시간대', '합계', '가장', '제일', '먼저', '모객', '일반',
+]);
+
+const GENERIC_SUBJECTS = new Set([
+  '호텔', '리조트', '레스토랑', '중식당', '식당', '다이닝', '병원', '의원', '치과',
+  '박물관', '관광지', '여행', '패키지', '상품', '매장', '가게', '업체', '브랜드',
+  '사이트', '페이지', '홈페이지', '문서', '서비스', '건물', '시설', '공간', '대표',
+  '공식', '지점', '고객', '방문객', '투숙객', '이용객', '본관', '내부', '외부',
+]);
+
+const INTENT_TERMS = new Set([
+  '시간', '요금', '가격', '비용', '정상가', '전화', '전화번호', '번호', '연락처', '문의',
+  '직통', '위치', '주소', '운영', '영업', '운영시간', '영업시간', '진료시간', '관람시간',
+  '마감', '입장', '주문', '접수', '예약', '취소', '환불', '위약금', '수수료', '할인',
+  '무료', '유료', '주차', '휴무', '휴관', '휴진', '정원', '좌석', '수용', '인원', '면적',
+  '연령', '나이', '제한', '종료', '시작', '오픈', '평일', '주말', '매일', '점심', '저녁',
+  '조식', '중식', '석식', '아침', '오전', '오후', '야간', '성인', '어른', '어린이', '아이',
+  '소아', '유아', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일', '공휴일',
+  '복장', '드레스', '도보', '걸어서', '지하철', '식사', '언어', '외국어', '지원', '객실', '룸',
+  '일반', '통합', '분할', '변경', '추가', '포함', '불포함', '단독', '전액', '계약금',
+]);
+
+const PROTECTED_STEM = /(?:나이|어린이|와이파이|높이|길이|깊이|정상가|특가|추가|불가|사우나|코로나|테헤란로|해망로|시청로|무료|유료|진료|취소|주소|장소|숙소|취소료|도보)$/;
+
+const ANSWER_TYPES = [
+  [/몇\s*층|높이/, /\d+\s*층|지하\s*\d*|floor/i],
+  [/몇\s*살|나이|연령/, /\d+\s*(?:세|살|개월)|나이|연령|만\s*\d+/],
+  [/몇\s*도|온도/, /온도|\d+\s*(?:도|℃|°)/],
+  [/몇\s*인치/, /인치|inch/i],
+  [/몇\s*kg|무게/i, /kg|무게|킬로|\d+\s*g\b/i],
+  [/몇\s*개(?![월])/, /\d+\s*(?:개|실|곳|관|대|종|침대|룸|좌석)|개관/],
+  [/몇\s*명|몇\s*인(?![치])/, /\d+\s*(?:명|인)|정원|최소|최대|성인/],
+  [/몇\s*석/, /\d+\s*석|좌석|capacity/i],
+  [
+    /(?:요금|가격|비용|정상가|위약금|수수료|경비)(?:은|는|이|가)?\s*얼마|(?:^|[^나])\s*얼마(?:인가|예요|에요|\?|$)/,
+    /(?:\d[\d,.]*\s*(?:만\s*)?(?:원|엔|%|\+)|[$₩€]\s*\d|무료|유료|전액\s*환불|추가\s*요금|할인|없음|없습니다)/,
+  ],
+];
+
+function extractCoreQuestion(question) {
+  const parts = String(question || '')
+    .trim()
+    .split(/(?<=[.!?？])\s+/)
+    .map((p) => p.trim())
+    .filter((p) => p && !META_SENTENCE.test(p));
+  if (!parts.length) return String(question || '').trim();
+  const asked = parts.filter((p) => /[?？]/.test(p));
+  return (asked.length ? asked.join(' ') : parts.at(-1)) || String(question || '').trim();
+}
+
+const ONE_CHAR_PARTICLE =
+  /^(?:날|달|방|물|밤|낮|층|석|명|살|도|시|분|일|월|년|원|개|곳|때|수|것|안|밖|앞|뒤|위|홀|길)(?:은|는|이|가|을|를|의|에|와|과|로|도|만)$/;
+
+function stripKoreanEnding(token) {
+  let t = token.replace(/^(\d+(?:개|명|인|층|석|박|일))인$/, '$1');
+  if (ONE_CHAR_PARTICLE.test(t)) return t[0];
+  for (let pass = 0; pass < 2; pass++) {
+    const next = t
+      .replace(/(?:인가요|일까요|하나요|되나요|있나요|없나요|할까요|하려면|려면|인가|나요|에는|에도|에서|까지|부터|으로|에게|하고|보다|처럼|들은|들을|들의|이면|라면|하면|해야)$/, '')
+      .replace(/^([가-힣]{2,})(?:되었|하였|됐|했|님)$/, '$1');
+    if (next === t) break;
+    t = next;
+  }
+  if (ONE_CHAR_PARTICLE.test(t)) return t[0];
+  if (t.length >= 3 && !PROTECTED_STEM.test(t)) {
+    t = t.replace(/(?:은|는|을|를|의|에|와|과|도|만|들)$/, '');
+  }
+  if (t.length >= 3 && !PROTECTED_STEM.test(t)) {
+    t = t.replace(/(?:이|가|로|서|나)$/, '');
+  }
+  return t;
+}
+
+// Normalize Roman hall/room markers (e.g. "I+II", "I 또는 II") so queries using 1/2 match them.
+function normalizeSearchText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/\(\s*i\s*\+\s*ii[^)]*\)/g, '(i+ii 1+2 통합)')
+    .replace(/\(\s*i\s*또는\s*ii[^)]*\)/g, '(i 또는 ii 1 2 1홀 2홀 분할)')
+    .replace(/(홀|챔버|룸)\s*i\b/g, '$1 i 1')
+    .replace(/(홀|챔버|룸)\s*ii\b/g, '$1 ii 2');
+}
+
+function termInText(t, s) {
+  if (s.includes(t)) return true;
+  // Compound noun root fallback (e.g., 지하철역 -> 지하철, 주차요금 -> 주차, 대표전화 -> 전화)
+  if (t.length >= 4 && /^[가-힣]+$/.test(t)) {
+    const suffixMatch = t.match(/(역|요금|비용|가격|시간|번호|전화|규정|안내|조건|할인|여부|가능)$/);
+    if (suffixMatch) {
+      const prefix = t.slice(0, -suffixMatch[1].length);
+      if (prefix.length >= 2 && !GENERIC_SUBJECTS.has(prefix) && s.includes(prefix)) return true;
+      if (GENERIC_SUBJECTS.has(prefix) && suffixMatch[1].length >= 2 && s.includes(suffixMatch[1])) return true;
+    }
+  }
+  if (t === '셋' && /3\s*(?:인|명)/.test(s)) return true;
+  if (t === '둘' && /2\s*(?:인|명|개)/.test(s)) return true;
+  if (t === '진료' && /진료|휴진/.test(s)) return true;
+  return false;
+}
 
 const sharesDay = (a, b) => [...a].some((d) => b.has(d));
 
@@ -67,13 +191,21 @@ function clauseFor(text, askedDays) {
 const toMins = (h, m) => Number(h) * 60 + Number(m);
 const fmtMins = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 
+function findTimeRanges(text) {
+  const ranges = [];
+  for (const m of to24h(text).matchAll(/(\d{1,2}):([0-5]\d)\s*(?:-|~|–|—|부터)\s*(\d{1,2}):([0-5]\d)/g)) {
+    ranges.push([toMins(m[1], m[2]), toMins(m[3], m[4])]);
+  }
+  return ranges;
+}
+
 function findTimeRange(text) {
-  const m = to24h(text).match(/(\d{1,2}):([0-5]\d)\s*(?:-|~|–|—)\s*(\d{1,2}):([0-5]\d)/);
-  return m ? [toMins(m[1], m[2]), toMins(m[3], m[4])] : null;
+  return findTimeRanges(text)[0] || null;
 }
 
 export function retrievePassages(rows, question) {
-  const q = String(question || '').toLowerCase();
+  const coreQ = extractCoreQuestion(question);
+  const q = coreQ.toLowerCase();
   const title =
     /(?:웹\s*사이트|사이트|페이지|문서|홈페이지|서비스)(?:의)?\s*(?:이름|명칭|제목|타이틀)|(?:page|site|website)\s+(?:name|title)/i.test(
       q,
@@ -81,82 +213,188 @@ export function retrievePassages(rows, question) {
       ? rows.find((r) => r.kind === '제목' && r.zone === 'meta') || rows.find((r) => r.kind === '제목')
       : null;
   const clock = parseClockQuery(q);
+  const rawTokens = (q.match(/[가-힣a-z0-9]+/g) || []).map(stripKoreanEnding);
   const terms = new Set(
-    (q.match(/[가-힣a-z0-9]+/g) || [])
-      .map((t) =>
-        t
-          .replace(/(인가요|일까요|인가|나요|에는|에서|까지|으로|의|에|를|은|을|는|이|가|와|과)$/, '')
-          .replace(/^([가-힣]{2,})(?:되었|하였|됐|했|님)$/, '$1'),
-      )
-      .filter(
-        (t) =>
-          t.length > 1 &&
-          !/^(알려|가능|해주세요|있나|있을까|알려줘|있는|있어|해줘|근거|함께|있을까요|어떻게|무엇|뭔가요|요약해|주세요)$/.test(
-            t,
-          ),
-      ),
+    rawTokens.filter(
+      (t) =>
+        (t.length > 1 || (/^\d+$/.test(t) && /(?:홀|챔버|연회장|회의실|미팅룸|객실|룸|층|부|관|실)\s*\d|\d\s*(?:홀|층|번)/.test(q))) &&
+        !FILLER_TERMS.has(t),
+    ),
   );
   // The page's own name is on many rows. On its own it is not evidence for an answer.
   const squash = (s) => s.toLowerCase().replace(/[^가-힣a-z0-9]/g, '');
   const pageName = squash((rows.find((r) => r.kind === '제목')?.text || '').split('|')[0]);
+  const isPageOrGeneric = (t) =>
+    GENERIC_SUBJECTS.has(t) || (t.length >= 2 && pageName.includes(t));
+
   const matchedGroups = VOCAB_GROUPS.filter((g) => g.some((w) => q.includes(w)));
   const isSummary = /요약|핵심|정리|전체|무슨 내용/.test(q);
   const activeBoosters = EXCEPTION_BOOSTERS.filter(([topic]) => topic.test(q));
-  const isWinterQuery = /11월|12월|1월|2월|동절기|겨울/.test(q);
-  const isSummerQuery = /3월|4월|5월|6월|7월|8월|9월|10월|하절기|여름/.test(q);
+  const isWinterQuery = /11월|12월|(?:^|\s)[12]월|동절기|겨울/.test(q);
+  const isSummerQuery = /(?:^|\s)(?:[3-9]|10)월|하절기|여름/.test(q);
   const isNightQuery = /야간/.test(q);
   const askedDays = weekdaysIn(q);
+  const requiredTypes = ANSWER_TYPES.filter(([ask]) => ask.test(q)).map(([, need]) => need);
 
-  const scored = rows.map((r) => {
-    const s = r.text.toLowerCase();
+  // Pre-normalize rows once and compute term document frequency (IDF) for anchor detection.
+  const normRows = rows.map((r) => normalizeSearchText(r.text));
+  const contentIndices = rows.map((r, i) => (!r.nav && !r.footer ? i : -1)).filter((i) => i >= 0);
+  const contentTotal = Math.max(1, contentIndices.length);
+  const df = new Map();
+  for (const t of terms) {
+    let c = 0;
+    for (const idx of contentIndices) if (termInText(t, normRows[idx])) c++;
+    df.set(t, c);
+  }
+  // Rare entity/subject anchors present in the document prevent other facilities from taking #1.
+  const maxAnchorDf = Math.max(6, Math.floor(contentTotal * 0.16));
+  const anchors = [...terms].filter(
+    (t) =>
+      t.length >= 2 &&
+      !isPageOrGeneric(t) &&
+      !INTENT_TERMS.has(t) &&
+      !/^\d+(?:시|분|일|월|년|세|살|명|인|석|개|층|원|엔|%)?$/.test(t) &&
+      (df.get(t) || 0) > 0 &&
+      (df.get(t) || 0) <= maxAnchorDf,
+  );
+  const anchorSet = new Set(anchors);
+
+  // Substantive terms that are completely absent from the document (neither literal nor via vocab/time/day rules).
+  const isTemporalOrUnit = (t) =>
+    /^\d+(?:시|분|일|월|년|세|살|명|인|석|개|층|원|엔|%)?$/.test(t) ||
+    /^(?:월|화|수|목|금|토|일)요일$/.test(t) ||
+    /^(?:오전|오후|저녁|밤|아침|점심|낮|동절기|하절기|겨울|여름|주말|평일|매일|공휴일|다음|익월)$/.test(t);
+  const termInAnyMatchedGroup = (t) => matchedGroups.some((g) => g.some((w) => w === t || w.includes(t) || t.includes(w)));
+  const absentTerms = [...terms].filter((t) => {
+    if (isPageOrGeneric(t) || isTemporalOrUnit(t)) return false;
+    if ((df.get(t) || 0) > 0) return false;
+    // Check if any row in the slice satisfies this term via a matched vocab group.
+    if (termInAnyMatchedGroup(t)) {
+      const grp = matchedGroups.find((g) => g.some((w) => w === t || w.includes(t) || t.includes(w)));
+      if (grp && normRows.some((s) => grp.some((w) => s.includes(w)))) return false;
+    }
+    return true;
+  });
+
+  const asksGeneralRoom = /일반/.test(q) && !/베이|스위트|주니어/.test(q);
+  const asksBanquet = /연회|극장식|클래스|미팅룸|회의실|홀|챔버/.test(q);
+  const asksCombinedHall = /통합|합치|합쳐|1\s*\+\s*2|i\s*\+\s*ii|두\s*홀/.test(q);
+  const asksSingleHall = /(?:홀|챔버|연회장|회의실|미팅룸)\s*[12i]|(?:^|\s)[12]\s*(?:홀|실)/.test(q) && !asksCombinedHall;
+  const asksFloorOnly = /몇\s*층|높이/.test(q) && !/위치|주소|어디|찾아/.test(q);
+
+  const scored = rows.map((r, idx) => {
+    const s = normRows[idx];
+    const isCategoryLine = /^분류\s*·/.test(r.text);
     let score = r === title ? 36 : 0;
     let named = 0;
     let shared = false;
+    let directHits = 0;
+    let anchorHits = 0;
+    let nonAnchorDirectHits = 0;
+    let groupHits = 0;
+
     for (const t of terms) {
-      if (!s.includes(t)) continue;
-      if (pageName.includes(t)) named += Math.min(5, t.length);
-      else {
-        score += Math.min(5, t.length);
+      if (!termInText(t, s)) continue;
+      if (isPageOrGeneric(t)) {
+        if (!isCategoryLine) named += Math.min(3, t.length);
+      } else {
+        const freq = df.get(t) || 1;
+        const idfBonus = Math.round(Math.max(0, 1 - (freq / contentTotal) * 4) * 10);
+        score += Math.min(6, t.length) + idfBonus;
         shared = true;
+        directHits++;
+        if (anchorSet.has(t)) anchorHits++;
+        else nonAnchorDirectHits++;
       }
     }
-    for (const g of matchedGroups) if (g.some((w) => s.includes(w))) score += 5;
-    for (const [, rule] of activeBoosters) if (rule.test(r.text)) score += 7;
 
-    if (/몇\s*층|위치|주소/.test(q) && /\d+\s*층|주소|범어|[가-힣]{2,}(?:로|길)\s*\d+/.test(s)) score += 8;
-    if (/좌석|몇\s*석|정원/.test(q) && /\d+\s*석/.test(s)) score += 8;
-    if (/전화|연락처|문의|번호/.test(q) && /\d{2,4}-\d{3,4}-\d{4}/.test(s)) score += 7;
-    if (/오픈|변경/.test(q) && /예약\s*오픈|오후\s*3시/.test(s)) score += 12;
-    if (/복장|드레스|상견례/.test(q) && /dress|복장|트레이닝|슬리퍼|business casual/.test(s)) score += 10;
-    if (/출발\s*\d+일\s*전/.test(q) && /출발\s*\d+일/.test(s)) score += 15;
-    if (/취소|위약금|환불/.test(q) && /위약금|취소|환불|특별약관/.test(s)) score += 10;
-    if (isWinterQuery && /동절기|16:30/.test(s)) score += 14;
-    if (isSummerQuery && /하절기|17:30/.test(s)) score += 14;
-    if (askedDays.size && sharesDay(askedDays, weekdaysIn(s))) score += 18;
-    else if (isNightQuery && /야간/.test(s)) score += 14;
-
-    if (/전화|문의/.test(q) && /전화|문의/.test(s)) score += 8;
-    if (/언어/.test(q) && /지원언어|국어|한국어/.test(s)) score += 24;
-    if (/여권/.test(q) && /여권/.test(s)) score += 24;
-    if (/주차/.test(q) && /주차/.test(s)) score += 14;
-    if (/휴진|휴관/.test(q) && /휴진|휴관/.test(s)) score += 17;
-    if (/좌석|수용/.test(q) && /석|capacity/.test(s)) score += 12;
-    if (/통합입장권/.test(q) && /통합입장권/.test(s)) score += 12;
-    // Being open at the asked time says nothing about a row on another subject.
-    if (clock !== null && score > 0 && (shared || matchedGroups.length)) {
-      const span = findTimeRange(s);
-      if (span && clock >= span[0] && clock <= span[1]) score += 12;
+    let boosterScore = 0;
+    for (const g of matchedGroups) {
+      if (g.some((w) => s.includes(w))) {
+        boosterScore += 5;
+        groupHits++;
+      }
     }
-    if (isSummary && !r.nav && !r.footer) {
+    for (const [, rule] of activeBoosters) if (rule.test(r.text)) boosterScore += 7;
+
+    if (/몇\s*층/.test(q) && /\d+\s*층|지하\s*\d*|floor/i.test(s)) boosterScore += 10;
+    if (!asksFloorOnly && /위치|주소|어디|찾아/.test(q) && /\d+\s*층|주소|범어|[가-힣]{2,}(?:로|길)\s*\d+|출구|도보/.test(s))
+      boosterScore += 8;
+    if (/정원|수용|인원|연회|극장식|클래스/.test(q) && /\d+\s*(?:명|인|석)/.test(s)) boosterScore += 8;
+    if (!asksBanquet && /좌석|몇\s*석/.test(q) && /\d+\s*석|좌석|capacity/i.test(s)) boosterScore += 12;
+    if (/전화|연락처|문의|번호/.test(q) && /\d{2,4}-\d{3,4}-\d{4}/.test(s)) boosterScore += 8;
+    if (/오픈|변경/.test(q) && /예약\s*오픈|오후\s*3시/.test(s)) boosterScore += 12;
+    if (/복장|드레스|상견례/.test(q) && /dress|복장|트레이닝|슬리퍼|business casual/.test(s)) boosterScore += 10;
+    if (/출발\s*\d+일\s*전/.test(q) && /출발\s*\d+일/.test(s)) boosterScore += 15;
+    if (/취소|위약금|환불/.test(q) && /위약금|취소|환불|특별약관/.test(s)) boosterScore += 10;
+    if (isWinterQuery && /동절기|16:30|11월\s*~\s*2월/.test(s)) boosterScore += 14;
+    if (isSummerQuery && /하절기|17:30|3월\s*~\s*10월/.test(s)) boosterScore += 14;
+    if (askedDays.size && sharesDay(askedDays, weekdaysIn(s))) boosterScore += 18;
+    else if (isNightQuery && /야간/.test(s)) boosterScore += 14;
+
+    if (/전화|문의/.test(q) && /전화|문의/.test(s)) boosterScore += 6;
+    if (/언어|외국어/.test(q) && /지원언어|국어|한국어/.test(s)) boosterScore += 18;
+    if (/언어|외국어/.test(q) && /(?:영어|중국어|러시아어|일본어)/.test(s)) boosterScore += 14;
+    if (/여권/.test(q) && /여권/.test(s)) boosterScore += 20;
+    if (/주차/.test(q) && /주차/.test(s)) boosterScore += 12;
+    if (/휴진|휴관/.test(q) && /휴진|휴관/.test(s)) boosterScore += 16;
+    if (/통합입장권/.test(q) && /통합입장권/.test(s)) boosterScore += 12;
+    if (/정상가|가격|요금|얼마/.test(q) && /\d[\d,]*\s*(?:만\s*)?(?:원|엔|\+)/.test(s)) boosterScore += 10;
+    if (/연령|나이|몇\s*살/.test(q) && /\d+\s*(?:세|살|개월)|미만|이상/.test(s)) boosterScore += 10;
+    if (/면적|크기|넓이/.test(q) && /\d+(?:\.\d+)?\s*(?:㎡|평)/.test(s)) boosterScore += 12;
+
+    // Being open at the asked time says nothing about a row on another subject.
+    if (clock !== null && (shared || matchedGroups.length)) {
+      const spans = findTimeRanges(s);
+      if (spans.some(([from, to]) => clock >= from && clock <= to)) boosterScore += 12;
+    }
+
+    // Dampen generic boosters on rows that miss the specific facility/subject anchor asked for.
+    if (anchors.length > 0 && anchorHits === 0) {
+      boosterScore = Math.round(boosterScore * 0.25);
+    }
+
+    // Prefer base room over bay/suite variants when the question asks for the standard ("일반") room.
+    if (asksGeneralRoom && /베이|스위트|주니어/.test(s)) {
+      score = Math.max(0, score - 12);
+    }
+    // Distinguish single hall ("홀 1") from combined hall ("I+II 통합").
+    if (asksSingleHall && /통합|i\+ii|1\+2/.test(s)) {
+      score = Math.max(0, score - 8);
+    } else if (asksCombinedHall && /통합|i\+ii|1\+2/.test(s)) {
+      boosterScore += 8;
+    }
+
+    // Only add generic boosters when the row has substantive relevance (or is a summary/title query).
+    const hasSubstantive = shared || groupHits > 0 || (askedDays.size > 0 && sharesDay(askedDays, weekdaysIn(s)));
+    if (hasSubstantive) score += boosterScore;
+
+    if (isSummary && !r.nav && !r.footer && !isCategoryLine) {
       score += (r.id <= 12 ? 6 : 2) + (r.kind === '표' || r.kind === '항목' ? 5 : 0);
     }
-    // Navigation/footer noise incurs slight natural dilution in real crawlers
-    if (score) score += named;
-    if (r.external && !r.external.same && score) score = Math.max(1, score - 4);
+
+    // Refuse rows that fail an explicit quantitative/unit answer type asked by the question.
+    if (!isSummary && !title && requiredTypes.length > 0 && !requiredTypes.every((re) => re.test(r.text))) {
+      score = 0;
+    }
+
+    // Category metadata line alone is never evidence for a specific factual question.
+    if (isCategoryLine && !isSummary && !title) score = 0;
+
+    if (score > 0) score += named;
+    if (r.external && !r.external.same && score) score = Math.max(1, score - 3);
     if (r.nav) score = Math.max(0, score - 6);
     if (r.footer && !/전화|주소|이메일/.test(q)) score = Math.max(0, score - 3);
 
-    return { ...r, score, requestedTitle: r === title };
+    return {
+      ...r,
+      score,
+      requestedTitle: r === title,
+      directHits,
+      anchorHits,
+      nonAnchorDirectHits,
+      groupHits,
+    };
   });
 
   scored.sort((a, b) => b.score - a.score || a.id - b.id);
@@ -168,11 +406,45 @@ export function retrievePassages(rows, question) {
     return true;
   });
 
-  const eligible = unique.filter((r) => r.score > 0);
+  let eligible = unique.filter((r) => r.score > 0);
+
+  // Unanswerable refusal check: do not pretend to answer when core asked topic/attribute is absent.
+  if (!isSummary && !title && eligible.length > 0) {
+    const best = eligible[0];
+    // If the question named a specific subject/entity present in the document, an unrelated row that
+    // never mentions it cannot answer an explicit quantitative or attribute-missing query.
+    if (anchors.length > 0 && best.anchorHits === 0 && (requiredTypes.length > 0 || absentTerms.length > 0)) {
+      eligible = [];
+    } else if (absentTerms.length > 0) {
+      const hasClockEvidence = clock !== null && /\d{1,2}:\d{2}/.test(best.text);
+      const hasDayEvidence = askedDays.size > 0 && sharesDay(askedDays, weekdaysIn(best.text));
+      const coveredTotal = best.directHits + (best.groupHits > 0 && best.nonAnchorDirectHits === 0 ? 1 : 0);
+      const onlyEntityMatched = best.anchorHits > 0 && best.nonAnchorDirectHits === 0 && best.groupHits === 0;
+      const onlySingleBroadMatch =
+        !hasClockEvidence &&
+        !hasDayEvidence &&
+        best.directHits <= 1 &&
+        best.nonAnchorDirectHits <= 1 &&
+        coveredTotal <= 1;
+      const mostlyAbsent =
+        !hasClockEvidence && absentTerms.length >= 2 && absentTerms.length >= Math.max(1, best.directHits);
+      const entityPlusBroadOnly =
+        best.anchorHits > 0 &&
+        best.nonAnchorDirectHits === 0 &&
+        absentTerms.length >= 1 &&
+        !requiredTypes.length &&
+        !hasClockEvidence &&
+        !hasDayEvidence;
+      if (onlyEntityMatched || onlySingleBroadMatch || mostlyAbsent || entityPlusBroadOnly) {
+        eligible = [];
+      }
+    }
+  }
+
   const primary = eligible.length ? eligible : unique;
   return {
     primary,
-    top5: primary.slice(0, 5),
+    top5: eligible.length ? eligible.slice(0, 5) : [],
     uniqueCount: unique.length,
     eligibleCount: eligible.length,
   };

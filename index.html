@@ -248,22 +248,10 @@
             />
           </div>
         </div>
-        <details id="entryMore">
-          <summary>외부 정보 더하기 <span>선택</span></summary>
-          <p>기존 페이지에 없는 정보를 문서 아래쪽에 출처와 함께 넣습니다.</p>
-          <label for="entrySources">참고할 공개 페이지 <span>한 줄에 하나, 최대 3개</span></label>
-          <div class="entry-control">
-            <textarea
-              id="entrySources"
-              rows="2"
-              maxlength="6000"
-              placeholder="https://example.com/guide"
-              autocomplete="off"
-              spellcheck="false"
-            ></textarea>
-          </div>
+        <div id="entryResearchBox">
           <label class="entry-check"
-            ><input type="checkbox" id="entryResearch" /> AI로 웹에서 찾고 질문도 제안받기</label
+            ><input type="checkbox" id="entryResearch" /> AI로 웹에서 찾고 질문도 제안받기
+            <span>약 30초 · 선택</span></label
           >
           <p id="entryServerNote" hidden>
             업체 이름, 주소, 정리한 본문 일부를 이 사이트의 서버를 거쳐 Anthropic에 보냅니다. Claude Haiku 5.5가
@@ -285,6 +273,21 @@
               검색하며, 검색료(1,000회당 10달러)와 토큰 비용이 키 소유자에게 청구됩니다. 키는 저장하지
               않습니다.
             </p>
+          </div>
+        </div>
+        <details id="entryMore">
+          <summary>참고할 공개 페이지 직접 넣기 <span>선택</span></summary>
+          <p>기존 페이지에 없는 정보를 문서 아래쪽에 출처와 함께 넣습니다.</p>
+          <label for="entrySources">참고할 공개 페이지 <span>한 줄에 하나, 최대 3개</span></label>
+          <div class="entry-control">
+            <textarea
+              id="entrySources"
+              rows="2"
+              maxlength="6000"
+              placeholder="https://example.com/guide"
+              autocomplete="off"
+              spellcheck="false"
+            ></textarea>
           </div>
         </details>
         </div>

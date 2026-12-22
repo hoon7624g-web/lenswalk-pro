@@ -51,6 +51,10 @@ export function snapshot(source, settings, cases, result, hypothesis, models = n
     modelTest: models,
     comparisonText: result.sides.doc.raw,
     scores: result.scores,
+    top1: result.top1,
+    refusal: result.refusal,
+    answerableCount: result.answerableCount,
+    unanswerableCount: result.unanswerableCount,
     results: result.results,
     weekly: false,
   };
@@ -69,7 +73,13 @@ export async function renew(run, signal) {
   next.previousScores = run.scores;
   next.changed = doc.raw !== run.source.doc.raw || other?.raw !== run.source.other?.raw;
   next.regressions = output.results
-    .filter((r, i) => r.b.status !== 'hit' && run.results[i].b.status === 'hit')
+    .filter((r, i) => {
+      const prev = run.results[i];
+      if (!prev) return false;
+      return r.unanswerable
+        ? r.b.status !== 'refuse' && prev.b.status === 'refuse'
+        : r.b.status !== 'hit' && prev.b.status === 'hit';
+    })
     .map((r) => r.question);
   next.weekly = run.weekly;
   // Avoid duplicate checks when two tabs are open.
