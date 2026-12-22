@@ -5471,6 +5471,49 @@ body:has(#showreel.film-large) #front {
   background: #fef2f2;
   color: #b91c1c;
 }
+.crawler-audit {
+  display: grid;
+  gap: 8px;
+}
+.crawler-audit > span {
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.bot-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+}
+.bot-chip.ok b {
+  color: #15803d;
+}
+.bot-chip.warn {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+.bot-chip.warn b {
+  color: #b91c1c;
+}
+.conflict-clean .conflict-q {
+  color: #b91c1c;
+}
+.lx-diff-add {
+  color: #15803d;
+}
+.lx-diff-del {
+  color: #b91c1c;
+}
 .lx-refusal-row {
   display: flex;
   align-items: center;

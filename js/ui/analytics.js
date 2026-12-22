@@ -252,6 +252,28 @@ export function renderAuditSection({
     card.appendChild(callout);
   }
 
+  if (audit.crawler) {
+    const c = audit.crawler;
+    const box = document.createElement('div');
+    box.className = 'audit-finding crawler-audit';
+    const files = [
+      `robots.txt ${c.hasRobots ? '확인' : '미발견'}`,
+      `sitemap.xml ${c.hasSitemap ? '확인' : '미발견'}`,
+      `llms.txt ${c.hasLlms ? '확인' : '미발견'}`,
+    ].join(' · ');
+    const headline = c.blockedBots.length
+      ? `AI 크롤러 차단 감지 (${c.blockedBots.join(', ')})`
+      : 'AI 크롤러 차단 규칙 없음';
+    const botHtml = c.bots
+      .map(
+        (b) =>
+          `<span class="bot-chip ${b.allowed ? 'ok' : 'warn'}" title="${esc(b.rule)}">${esc(b.name)} <b>${b.allowed ? '허용' : '차단'}</b></span>`,
+      )
+      .join('');
+    box.innerHTML = `<strong>${esc(headline)}</strong><span>${esc(files)}</span><div class="bot-strip">${botHtml}</div>`;
+    card.appendChild(box);
+  }
+
   const tblWrap = document.createElement('div');
   tblWrap.className = 'data-table-wrap';
   tblWrap.innerHTML = `

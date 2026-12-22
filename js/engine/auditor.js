@@ -147,8 +147,15 @@ export function auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB 
     const aux = [
       doc.format === 'Markdown' ? 'Markdown' : '',
       t.jsonLdNodes.length ? 'JSON-LD' : '',
-      doc.llmsTxt ? 'llms.txt' : '',
+      doc.llmsTxt || doc.crawler?.hasLlms ? 'llms.txt' : '',
+      doc.crawler?.hasSitemap ? 'sitemap.xml' : '',
     ].filter(Boolean);
+    let crawlerScore = Math.round((Math.min(3, aux.length) * 100) / 3);
+    let crawlerVal = aux.join(' · ') || '미발견';
+    if (doc.crawler?.blockedBots?.length) {
+      crawlerScore = Math.max(0, crawlerScore - doc.crawler.blockedBots.length * 20);
+      crawlerVal = `AI 봇 차단 (${doc.crawler.blockedBots.slice(0, 3).join(', ')}${doc.crawler.blockedBots.length > 3 ? ' 외' : ''})`;
+    }
     const depth = first ? Math.round((first / t.totalRows) * 100) : 100;
     return {
       snr: [t.htmlSignalPct + '%', Math.round(t.htmlSignalPct)],
@@ -158,7 +165,7 @@ export function auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB 
       phone_clarity: [phones.size + '개 번호', phones.size === 1 ? 100 : phones.size ? 50 : 0],
       dom_weight: [(bytes / 1024).toFixed(1) + ' KB', Math.round(100 / (1 + bytes / 30000))],
       meta_i18n: [meta + '/4', meta * 25],
-      crawler_aux: [aux.join(' · ') || '미발견', Math.round((aux.length * 100) / 3)],
+      crawler_aux: [crawlerVal, crawlerScore],
     };
   }
   const a = inspect(docA, parsedA, factsA, ldA);
@@ -186,8 +193,8 @@ export function auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB 
     ['meta_i18n', '메타데이터', '제목, 설명, 공유용 제목, 다국어 링크가 있는지 확인합니다.'],
     [
       'crawler_aux',
-      'AI용 문서 형식',
-      '입력 자료에 포함된 Markdown, JSON-LD, llms.txt를 확인합니다. 자동 생성한 파일은 아직 게시되지 않은 초안입니다.',
+      'AI 크롤러·보조 파일',
+      '대상 사이트의 robots.txt AI 봇 차단 여부와 sitemap.xml·JSON-LD·llms.txt 구비 여부를 확인합니다. B의 자동 생성 파일은 게시 전 초안입니다.',
     ],
   ].map(([id, name, note]) => ({
     id,
@@ -231,6 +238,7 @@ export function auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB 
     overallB,
     ldA,
     ldB,
+    crawler: docA.crawler || null,
     factPairs,
     commonCount: factPairs.filter((p) => p.both).length,
   };

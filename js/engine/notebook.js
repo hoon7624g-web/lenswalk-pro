@@ -1,7 +1,33 @@
 // User-saved runs stay in this browser. Model credentials never enter a run.
 import { parseDocument } from './parser.js?v=lens6';
 import { fetchLiveDocument, normalizePublicUrl } from './fetcher.js?v=lens6';
+import { optimizeForWebforAI } from './optimizer.js?v=lens6';
+import { readSources } from './gather.js?v=lens6';
+import { sameSite } from './external.js?v=lens6';
 import { experiment, revision } from './lab.js?v=lens6';
+
+function extractFactMap(raw) {
+  const map = new Map();
+  for (const line of String(raw || '').split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('- ')) continue;
+    const body = trimmed.slice(2).trim();
+    if (!body || /^(?:분류|출처)\s*·/.test(body)) continue;
+    const key = body.toLowerCase().replace(/\s+/g, '');
+    if (key.length >= 4 && !map.has(key)) map.set(key, body);
+  }
+  return map;
+}
+
+export function diffFacts(prevRaw, nextRaw) {
+  const prev = extractFactMap(prevRaw);
+  const next = extractFactMap(nextRaw);
+  const added = [];
+  const removed = [];
+  for (const [k, text] of next) if (!prev.has(k) && added.length < 12) added.push(text);
+  for (const [k, text] of prev) if (!next.has(k) && removed.length < 12) removed.push(text);
+  return { added, removed };
+}
 
 function db() {
   return new Promise((resolve, reject) => {
@@ -43,6 +69,7 @@ export function snapshot(source, settings, cases, result, hypothesis, models = n
           raw: doc.raw,
           ...(doc.checkedAt ? { checkedAt: doc.checkedAt } : null),
           ...(doc.external?.length ? { external: doc.external } : null),
+          ...(doc.crawler ? { crawler: doc.crawler } : null),
         }
       : null;
   return {
@@ -72,8 +99,23 @@ export function snapshot(source, settings, cases, result, hypothesis, models = n
 export async function renew(run, signal) {
   const pull = (doc) => fetchLiveDocument(normalizePublicUrl(doc.url), signal);
   const doc = await pull(run.source.doc);
-  // Outside information is not collected again, so keep what the first run used.
-  if (run.source.doc.external) doc.external = run.source.doc.external;
+  if (run.source.doc.crawler) doc.crawler = run.source.doc.crawler;
+  // Refresh same-site subpages when present; retain third-party external snapshots.
+  if (run.source.doc.external?.length) {
+    const prevExt = run.source.doc.external;
+    const samePages = prevExt.filter((p) => sameSite(p.url, doc.url));
+    const outsidePages = prevExt.filter((p) => !sameSite(p.url, doc.url));
+    if (samePages.length) {
+      const profile = optimizeForWebforAI(doc, parseDocument(doc)).profile;
+      const targets = samePages.slice(0, 3).map((p) => p.url);
+      const { pages: refreshed } = await readSources(targets, profile, signal);
+      const refreshedByUrl = new Map(refreshed.map((p) => [p.url, p]));
+      const mergedSame = samePages.map((old) => refreshedByUrl.get(old.url) || old);
+      doc.external = [...mergedSame, ...outsidePages];
+    } else {
+      doc.external = prevExt;
+    }
+  }
   const other = run.source.other ? await pull(run.source.other) : null;
   signal.throwIfAborted();
   const source = { doc, other, question: run.source.question, preset: null, parsed: parseDocument(doc) };
@@ -81,7 +123,12 @@ export async function renew(run, signal) {
   const next = snapshot(source, run.settings, run.cases, output, run.hypothesis);
   next.previous = run.id;
   next.previousScores = run.scores;
-  next.changed = doc.raw !== run.source.doc.raw || other?.raw !== run.source.other?.raw;
+  next.factDiff = diffFacts(run.comparisonText, next.comparisonText);
+  next.changed =
+    doc.raw !== run.source.doc.raw ||
+    other?.raw !== run.source.other?.raw ||
+    next.factDiff.added.length > 0 ||
+    next.factDiff.removed.length > 0;
   next.regressions = output.results
     .filter((r, i) => {
       const prev = run.results[i];

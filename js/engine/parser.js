@@ -192,7 +192,66 @@ export function parseDocument(doc) {
       const isBlock = blockRe.test(tag);
       if (isBlock) flush();
 
-      if (tag === 'TR') {
+      if (tag === 'TABLE' && !node.querySelector('table')) {
+        const trs = [...node.querySelectorAll('tr')];
+        const grid = [];
+        const meta = [];
+        for (let r = 0; r < trs.length; r++) {
+          grid[r] ??= [];
+          const cells = [...trs[r].children].filter((el) => el.tagName === 'TH' || el.tagName === 'TD');
+          const inThead = trs[r].parentElement?.tagName === 'THEAD';
+          const allTh = cells.length > 0 && cells.every((cell) => cell.tagName === 'TH');
+          meta.push({ inThead, allTh });
+          let c = 0;
+          for (const cell of cells) {
+            while (grid[r][c] !== undefined) c++;
+            const text = cleanText(cell.textContent);
+            const rs = Math.max(1, Math.min(50, parseInt(cell.getAttribute('rowspan'), 10) || 1));
+            const cs = Math.max(1, Math.min(30, parseInt(cell.getAttribute('colspan'), 10) || 1));
+            for (let dr = 0; dr < rs; dr++) {
+              grid[r + dr] ??= [];
+              for (let dc = 0; dc < cs; dc++) {
+                grid[r + dr][c + dc] = { text, isTh: cell.tagName === 'TH', originRow: r, originCol: c };
+              }
+            }
+            c += cs;
+          }
+        }
+        const hasThead = meta.some((m) => m.inThead);
+        const headerRows = new Set();
+        if (hasThead) {
+          meta.forEach((m, r) => {
+            if (m.inThead) headerRows.add(r);
+          });
+        } else if (trs.length > 1 && meta[0]?.allTh) {
+          for (let r = 0; r < meta.length && meta[r].allTh; r++) headerRows.add(r);
+        }
+        const colCount = Math.max(0, ...grid.map((row) => row.length));
+        const colHeads = Array.from({ length: colCount }, (_, c) => {
+          const parts = [];
+          for (const r of headerRows) {
+            const txt = grid[r]?.[c]?.text;
+            if (txt && !parts.includes(txt)) parts.push(txt);
+          }
+          return parts.join(' ');
+        });
+        for (let r = 0; r < trs.length; r++) {
+          if (headerRows.has(r)) continue;
+          const row = grid[r] || [];
+          const out = [];
+          let lastOrigin = '';
+          for (let c = 0; c < row.length; c++) {
+            const cell = row[c];
+            if (!cell || !cell.text) continue;
+            const origin = `${cell.originRow}:${cell.originCol}`;
+            if (origin === lastOrigin) continue;
+            lastOrigin = origin;
+            const head = colHeads[c];
+            out.push(head && head !== cell.text && !cell.isTh ? `${head} ${cell.text}` : cell.text);
+          }
+          if (out.length) add(out.join(' | '), '표', nextZone);
+        }
+      } else if (tag === 'TR') {
         const cells = Array.from(node.children, (e) => cleanText(e.textContent)).filter(Boolean);
         const table = node.closest('table');
         const heads = Array.from(table?.querySelectorAll('thead tr:first-child th') || [], (e) => cleanText(e.textContent));
