@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import https from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
 import { Readable } from 'node:stream';
-import handler from '../api/fetch.js';
+import handler, { createFetchApi } from '../api/fetch.js';
+import { createQuota } from '../lib/quota.js';
+import { validate } from '../lib/public-web.js';
+import { normalizePublicUrl } from '../js/engine/fetcher.js?v=lens6';
 import { frameSources, isFrameset, mergeFrames } from '../lib/frames.js';
 
 const SELF = 'https://lenswalk-pro.vercel.app/api/fetch?url=https%3A%2F%2Fpage.example.com%2F';
 
 // Runs the API with prepared pages instead of the network.
-async function read(t, address, pages, headers = {}) {
+async function read(t, address, pages, headers = {}, api = handler) {
   const sent = [];
   const mock = t.mock.method(https, 'get', (url, options, done) => {
     sent.push({ url: url.href, headers: options.headers });
@@ -21,11 +24,18 @@ async function read(t, address, pages, headers = {}) {
     return { once() {} };
   });
   syncBuiltinESMExports();
-  const res = { code: 0, body: null, setHeader() {}, end() { return this; } };
+  const res = { code: 0, body: null, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end() { return this; } };
   res.status = (code) => ((res.code = code), res);
   res.json = (body) => ((res.body = body), res);
   try {
-    await handler({ method: 'GET', query: { url: address }, headers: { host: 'preview.example.app', ...headers } }, res);
+    await api(
+      {
+        method: 'GET',
+        query: { url: address },
+        headers: { host: 'preview.example.app', 'sec-fetch-site': 'same-origin', 'x-real-ip': '203.0.113.10', ...headers },
+      },
+      res,
+    );
   } finally {
     mock.mock.restore();
     syncBuiltinESMExports();
@@ -84,4 +94,45 @@ test('frames are read for HTML only, and a refused frame is left out', async (t)
 
   const json = await read(t, start, { ...pages, [start]: { body, headers: { 'content-type': 'application/json' } } });
   assert.deepEqual([json.code, json.sent.length, json.body.body], [200, 1, body]);
+});
+
+test('the document reader requires a browser origin or same-origin header and enforces IP quota', async (t) => {
+  const page = 'https://page.example.com/';
+  const pages = { [page]: { body: '<p>본문</p>' } };
+  const api = createFetchApi({ quota: createQuota({ perVisitor: 1, perDay: 10, together: 2 }) });
+
+  const bare = await read(t, page, pages, { 'sec-fetch-site': undefined, origin: undefined }, api);
+  assert.deepEqual([bare.code, bare.sent.length], [403, 0]);
+
+  const foreign = await read(t, page, pages, { origin: 'https://evil.example.com', 'sec-fetch-site': undefined }, api);
+  assert.deepEqual([foreign.code, foreign.sent.length], [403, 0]);
+
+  const ghPages = await read(t, page, pages, { origin: 'https://hoon7624g-web.github.io', 'sec-fetch-site': undefined }, api);
+  assert.equal(ghPages.code, 200);
+  assert.equal(ghPages.headers['Access-Control-Allow-Origin'], 'https://hoon7624g-web.github.io');
+
+  const throttled = await read(t, page, pages, { origin: 'https://hoon7624g-web.github.io', 'sec-fetch-site': undefined }, api);
+  assert.deepEqual([throttled.code, throttled.body], [429, { error: 'VISITOR_LIMIT' }]);
+});
+
+test('URL validation allows benign params like author and IDN TLDs while blocking secrets', () => {
+  for (const good of [
+    'https://blog.example.com/posts?author=kim&category=ai',
+    'https://example.com/?authority=public',
+    'https://청와대.한국/',
+  ]) {
+    assert.doesNotThrow(() => validate(new URL(good)), good);
+    assert.doesNotThrow(() => normalizePublicUrl(good), good);
+  }
+  for (const bad of [
+    'https://example.com/?token=abc',
+    'https://example.com/?access_token=abc',
+    'https://example.com/?apiKey=xyz',
+    'https://example.com/?auth=1',
+    'https://example.com/?session_id=123',
+    'https://example.com/?userPassword=pw',
+  ]) {
+    assert.throws(() => validate(new URL(bad)), bad);
+    assert.throws(() => normalizePublicUrl(bad), bad);
+  }
 });

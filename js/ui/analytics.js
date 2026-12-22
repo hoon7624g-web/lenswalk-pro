@@ -270,7 +270,7 @@ export function renderAuditSection({
             (x) => `
           <tr>
             <td><strong>${esc(x.name)}</strong></td>
-            <td><span class="td-status ${x.aStatus}"><i></i>${esc(x.aVal.replaceAll('§', '') + (x.aVal.startsWith('§') ? '' : ''))}</span></td>
+            <td><span class="td-status ${x.aStatus}"><i></i>${esc(x.aVal.replaceAll('§', ''))}</span></td>
             <td><span class="td-status ${x.bStatus}"><i></i>${esc(x.bVal.replaceAll('§', ''))}</span></td>
             <td style="color:var(--ink-dim)">${esc(x.note.replaceAll('§', ''))}</td>
           </tr>

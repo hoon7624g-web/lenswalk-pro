@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCases, defaults, experiment, suggest } from '../js/engine/lab.js';
+import { snapshot, resume } from '../js/engine/notebook.js';
 import { parseDocument } from '../js/engine/parser.js';
 import { operationLabel } from '../js/engine/optimizer.js';
 import { models, runPair, sampleTask, numbered } from '../js/engine/models.js';
@@ -210,4 +211,25 @@ test('anchor-scoped ranking keeps other venues from beating the asked facility',
   ].map(([question, expected]) => ({ role: '검증', question, expected }));
   const out = experiment(src, { ...defaults, limit: 0 }, queries);
   assert.deepEqual(out.top1, [5, 5]);
+});
+test('notebook snapshot retains external sources and checkedAt for re-verification', () => {
+  const external = [
+    {
+      url: 'https://guide.example.org/info',
+      title: '외부 안내',
+      checkedAt: '2026-12-22',
+      text: '홍연 반려견 동반 불가',
+      passages: [{ text: '홍연은 반려견 동반이 불가합니다.', label: '', rank: 2, type: null }],
+    },
+  ];
+  const extDoc = { ...doc, checkedAt: '2026-12-22', external };
+  const src = { doc: extDoc, parsed: parseDocument(extDoc), preset: null, other: null, question: sampleTask };
+  const sampleCases = [{ role: '검증', question: '홍연 반려견 동반이 가능한가요?', expected: ['반려견'] }];
+  const out = experiment(src, { ...defaults, limit: 0 }, sampleCases);
+  const saved = snapshot(src, { ...defaults, limit: 0 }, sampleCases, out, '가설');
+  assert.equal(saved.source.doc.checkedAt, '2026-12-22');
+  assert.deepEqual(saved.source.doc.external, external);
+  assert.deepEqual(saved.top1, [0, 1]);
+  const resumed = resume(saved);
+  assert.deepEqual(resumed.doc.external, external);
 });

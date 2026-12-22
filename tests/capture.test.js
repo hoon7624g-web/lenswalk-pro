@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { limitNetwork, pictureMissing, waitForPictures } from '../lib/render-web.js';
+import { createCaptureApi } from '../lib/capture-api.js';
+import { createQuota } from '../lib/quota.js';
 
 const frame = (...answers) => ({
   asked: 0,
@@ -79,4 +81,41 @@ test('images on their way are known by the address the page uses, until they set
   await done;
   await new Promise(setImmediate);
   assert.equal(loading.size, 0);
+});
+
+test('the capture API requires an allowed browser Origin and enforces per-visitor quota', async () => {
+  let calls = 0;
+  const api = createCaptureApi({
+    quota: createQuota({ perVisitor: 1, perDay: 10, together: 2 }),
+    capture: async (url) => ((calls++), { url: url.href, width: 1280, height: 633, scenes: [] }),
+  });
+  const call = async ({ method = 'POST', headers = {}, body = { url: 'https://example.com/?author=kim' } } = {}) => {
+    const res = { code: 0, body: null, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end() { return this; } };
+    res.status = (code) => ((res.code = code), res);
+    res.json = (value) => ((res.body = value), res);
+    await api(
+      {
+        method,
+        headers: {
+          host: 'lenswalk-pro.vercel.app',
+          origin: 'https://lenswalk-pro.vercel.app',
+          'content-type': 'application/json',
+          'x-real-ip': '203.0.113.20',
+          ...headers,
+        },
+        body,
+      },
+      res,
+    );
+    return res;
+  };
+
+  assert.equal((await call({ headers: { origin: undefined } })).code, 403);
+  assert.equal((await call({ headers: { origin: 'https://other.example.com' } })).code, 403);
+  assert.equal((await call({ body: { url: 'https://example.com/?api_key=1' } })).code, 403);
+  assert.equal(calls, 0);
+
+  assert.equal((await call()).code, 200);
+  assert.deepEqual([(await call()).code, (await call()).body], [429, { error: 'VISITOR_LIMIT' }]);
+  assert.equal((await call({ headers: { 'x-real-ip': '203.0.113.21' } })).code, 200);
 });
