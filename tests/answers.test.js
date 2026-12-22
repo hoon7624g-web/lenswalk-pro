@@ -89,10 +89,10 @@ test('without a firm answer the unknown word is named and the closest rows are o
   assert.match(r.answer, /‘상차림’ 표현을 문서에서 찾지 못해 답을 확정하지 않았습니다/);
   assert.match(r.answer, /가까운 구절 \(답이 아닐 수 있음\)/);
   assert.ok(r.near.length && r.near.every((x) => /숲속 식당/.test(x.text)));
-  // Nothing close: no rows are made up.
+  // Nothing close: no rows are made up, and the unknown words are still named.
   const none = resort('유심 로밍 챙겨주나요?');
   assert.deepEqual([none.evidence.length, none.near.length], [0, 0]);
-  assert.equal(none.answer, '문서에서 이 질문에 답할 근거를 찾지 못했습니다.');
+  assert.equal(none.answer, '질문의 ‘유심’, ‘로밍’ 표현을 문서에서 찾지 못해 답을 확정하지 않았습니다.');
 });
 
 test('the purpose of a visit is a detail, the thing that is asked for is not', () => {
@@ -134,6 +134,46 @@ test('everyday wording of seats, calls and meal times is understood', () => {
   assert.match(diner('역에서 걸어서 얼마나 걸려요?').evidence[0].text, /도보 3분/);
   assert.match(diner('점심에 2시 10분쯤 가면 주문 받아 주나요?').answer, /마감은 14:00.*10분 늦어/);
   assert.match(diner('저녁에 8시쯤 가도 되나요?').answer, /마감은 20:30.*30분 남습니다/);
+});
+
+test('a noun that ends like a verb is still a thing the document has to mention', () => {
+  const papers = '안내서 계약서 확인서 진단서 청구서 소견서 동의서 신청서 견적서 설명서 증명서 명세서 보증서'.split(' ');
+  const stores = '창고 냉장고 비고 광고 재고 금고 연고 중고'.split(' ');
+  const machines = '주차기 충전기 정수기 공기청정기 세탁기 건조기 드라이기 가습기 안마기 복사기 발권기 자판기 보청기 유축기 소독기'.split(' ');
+  const others = '영수증 반지 휴지 돼지 강아지 집게 샤워 투어 장어 필러 컬러 사이다 바구니'.split(' ');
+  const ask = [(n) => n + ' 있나요?', (n) => n + ' 좀 받을 수 있나요?', (n) => '숲속 식당에 ' + n + ' 있어요?', (n) => n + '도 되나요?', (n) => '헬스장에서 ' + n + ' 빌려주나요?'];
+  for (const n of [...papers, ...stores, ...machines, ...others]) for (const q of ask) assert.equal(resort(q(n)).evidence.length, 0, q(n));
+});
+
+test('a paper or a machine that the document has is found, with or without a particle', () => {
+  const clinic = site([
+    '# 솔빛의원', '- 안내 · 예약 확인과 접수는 1층', '- 진단서 발급 · 1통 10,000원', '- 진료 확인서 · 1통 3,000원', '- 이용 안내서 · 접수대에 비치',
+    '- 보관 창고 · 지하 1층', '- 전기차 충전기 · 지하 2층 4대', '- 정수기 · 각 층 복도', '- 영수증 재발급 · 접수대에서 무료',
+  ]);
+  for (const [q, want] of [
+    ['진단서 떼려면 얼마예요?', /진단서/], ['진단서는 얼마인가요?', /진단서/], ['확인서도 있나요?', /확인서/], ['안내서를 받고 싶어요', /안내서/],
+    ['창고가 어디예요?', /창고/], ['충전기 몇 대 있나요?', /충전기/], ['정수기는 어디 있어요?', /정수기/], ['영수증 다시 받을 수 있나요?', /영수증/],
+  ])
+    assert.match(clinic(q).evidence[0]?.text || '', want, q);
+});
+
+test('a verb or an adverb the rules have never seen is no reason to refuse', () => {
+  for (const [q, want] of [
+    ['엑스트라 베드 하나 끼워 넣으면 얼마예요?', /엑스트라 베드/], ['마사지 미루고 싶으면 예약을 바꿔야 하나요?', /마사지/], ['주차는 그냥 무료예요?', /주차/],
+    ['마사지는 떠나기 전에 받아도 돼요?', /마사지/], ['주차 맡겨 놓고 놀러 가도 되나요?', /주차/], ['바다 라운지 몇 시부터 여는지랑 언제 닫는지 궁금해요', /바다 라운지 운영시간/],
+  ])
+    assert.match(resort(q).evidence[0]?.text || '', want, q);
+});
+
+test('a verb that was left out is named, and alone it finds nothing', () => {
+  const r = resort('마사지 미루고 싶은 날은 어떻게 해요?');
+  assert.match(r.answer, /‘미루고’의 뜻은 반영하지 않고 찾은 결과입니다/);
+  assert.doesNotMatch(resort('마사지 얼마예요?').answer, /반영하지 않고/);
+  // Nothing in this question names a thing the document knows.
+  assert.equal(resort('떠나기 전에 뭉쳐서 섞여 있으면 얼마예요?').evidence.length, 0);
+  // The noun in front of a verb still counts.
+  for (const q of ['유모차 끌고 숲속 식당 가도 되나요?', '숲속 식당에서 케이크 꺼내 먹어도 되나요?', '헬스장에서 금식해야 하나요?'])
+    assert.equal(resort(q).evidence.length, 0, q);
 });
 
 test('the notice of a bot wall is not taken for the page', () => {

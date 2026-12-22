@@ -314,7 +314,10 @@ export function retrievePassages(rows, question) {
     df.set(t, c);
   }
   // What the question is about, such as a facility or an item. A row that names it comes first.
-  const topics = readQuestion(coreQ)
+  const words = readQuestion(coreQ);
+  const skipped = words.filter((t) => t.verb).map((t) => t.text);
+  const topics = words
+    .filter((t) => !t.verb)
     .filter((t) => (t.hint || !isAttribute(t.text)) && !isGeneric(t.text) && !isPageOrGeneric(t.text))
     .map((t) => ({ ...t, forms: formsOf(t.text) }));
   const topicRows = topics.map((t) => normRows.map((s) => covers(s, t.forms)));
@@ -325,6 +328,9 @@ export function retrievePassages(rows, question) {
   // "땅바닥에 모닥불" is about the fire. The place or tool is a detail when the main thing is known.
   const known = topics.some((t, i) => !t.background && !t.hint && !t.where && topicRows[i].includes(true));
   const missing = absent.filter((t) => !(t.where && known));
+  // Without its verbs the question still has to name something the document knows.
+  if (!missing.length && skipped.length && !topics.some((t, i) => !t.background && topicRows[i].includes(true)))
+    missing.push(...skipped.map((text) => ({ text })));
   const maxAnchorDf = Math.max(6, Math.floor(contentTotal * 0.16));
   const anchors = topics.filter((t, i) => {
     const n = topicRows[i].filter(Boolean).length;
@@ -515,6 +521,7 @@ export function retrievePassages(rows, question) {
     topics,
     near,
     missing: missing.map((t) => t.word || t.text),
+    skipped: skipped.filter((w) => !normRows.some((s) => s.includes(w))),
     aside: absent.filter((t) => t.occasion && !missing.includes(t)).map((t) => t.word || t.text),
     rows: eligible.length ? rows.filter((r) => !r.nav) : [],
   };
@@ -659,10 +666,12 @@ function rowsAbout({ topics, parts: rows }, skip) {
 }
 
 function noEvidence({ near, missing }) {
-  if (!near.length) return '문서에서 이 질문에 답할 근거를 찾지 못했습니다.';
   const why = missing.length
     ? '질문의 ' + missing.map((w) => '‘' + w + '’').join(', ') + ' 표현을 문서에서 찾지 못해 답을 확정하지 않았습니다.'
-    : '문서에서 답을 확정할 근거를 찾지 못했습니다.';
+    : near.length
+      ? '문서에서 답을 확정할 근거를 찾지 못했습니다.'
+      : '문서에서 이 질문에 답할 근거를 찾지 못했습니다.';
+  if (!near.length) return why;
   return why + '\n가까운 구절 (답이 아닐 수 있음)\n' + near.map((r) => `• ${r.text} (§${r.id})`).join('\n');
 }
 
@@ -743,7 +752,7 @@ function synthesizeGroundedAnswer(question, found, armIndex, parsed, profile) {
   return {
     method: '관련 구절 추출',
     calc: null,
-    answer: `관련 구절\n${bulletFacts}` + (found.aside.length ? `\n${found.aside.map((w) => '‘' + w + '’').join(', ')}에 대한 별도 안내는 문서에 없습니다.` : ''),
+    answer: `관련 구절\n${bulletFacts}` + (found.aside.length ? `\n${found.aside.map((w) => '‘' + w + '’').join(', ')}에 대한 별도 안내는 문서에 없습니다.` : '') + (found.skipped.length ? `\n${found.skipped.map((w) => '‘' + w + '’').join(', ')}의 뜻은 반영하지 않고 찾은 결과입니다.` : ''),
     evidence: picked,
     warning: extraWarning,
   };
