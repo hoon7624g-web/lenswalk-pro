@@ -29,7 +29,7 @@ test('page name questions use the actual heading in both documents', () => {
   for (const key of ['a', 'b']) assert.match(check.results[0][key].answer, /Example Site/);
 });
 test('100 distinct cases per example', () => {
-  for (const preset of ['hongyuan', 'travel', 'dental', 'gunsan']) {
+  for (const preset of ['hongyuan', 'travel', 'dental', 'gunsan', 'palace']) {
     const rows = makeCases({ preset });
     assert.equal(new Set(rows.map((r) => r.question)).size, 100);
   }

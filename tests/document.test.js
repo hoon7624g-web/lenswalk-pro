@@ -11,6 +11,7 @@ import { mentions } from '../js/engine/external.js?v=lens6';
 import { pagesFromFindings, sourceList } from '../js/engine/gather.js?v=lens6';
 import { readFindings, research } from '../js/engine/research.js?v=lens6';
 import { suggestQuestions } from '../js/engine/questions.js?v=lens6';
+import { preparedPages } from '../js/data/josun-palace.js?v=lens6';
 
 const page = (raw, extra = {}) => ({ url: 'https://hotel.example.com/', raw, format: 'Markdown', size: raw.length, ...extra });
 const HOTEL = `# 바다호텔
@@ -197,5 +198,56 @@ test('a question made from document B is answered by document B', () => {
     assert.match(made.map((x) => x.q).join(), asked, fact);
     for (const { q } of made)
       assert.ok(runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task: q, profile }).evidence.length, q);
+  }
+});
+
+test('a sister business on the page does not take over the contact details', () => {
+  const doc = page(`# 바다호텔
+## 산장 라운지
+- 산장 라운지 문의 · 산길 3, 051-333-4444
+## 안내
+- 바다호텔 · 서울시 중구 바다로 12, 02-111-2222
+- 수영장 · 오전 9시~오후 6시`);
+  const { docB, profile } = optimizeForWebforAI(doc, parseDocument(doc));
+  assert.equal(profile.directPhone, '02-111-2222');
+  assert.match(docB.raw.split('## 핵심 정보\n')[1], /^- .*바다호텔 · 서울시 중구/);
+});
+
+test('pages of the same site and outside pages are kept apart in document B', () => {
+  const facts = (url, title, text) => ({
+    url,
+    title,
+    checkedAt: '2026-12-22',
+    text: '바다호텔 ' + text,
+    passages: [
+      { text, label: '', rank: 1, type: null },
+      { text: 'Q. ' + title + '은 어떤가요? A. ' + text, label: '', rank: 2, type: null, qa: { q: title + '은 어떤가요?', a: text } },
+    ],
+  });
+  const doc = page(HOTEL, {
+    external: [
+      facts('https://hotel.example.com/parking', '주차장', '전기차 충전기 4대가 지하 2층에 있습니다.'),
+      facts('https://bus.example.org/line', '셔틀', '공항 셔틀은 40분마다 출발합니다.'),
+    ],
+  });
+  const { docB, profile } = optimizeForWebforAI(doc, parseDocument(doc));
+  const at = (text) => docB.raw.indexOf(text);
+  assert.ok(at('## 같은 사이트의 다른 페이지 정보 (hotel.example.com)') < at('## 외부 출처 정보'));
+  assert.match(docB.raw, /충전기 4대.*\(출처: \/parking\)/);
+  assert.match(docB.raw, /셔틀은 40분.*\(외부 출처: bus\.example\.org\)/);
+  // Only the site's own answers become its FAQ data.
+  assert.ok(profile.faqs.some((f) => f.q === '주차장은 어떤가요?'));
+  assert.ok(!profile.jsonLdString.includes('셔틀은 어떤가요?'));
+});
+
+test('the prepared hotel pages belong only to its own address and all have a source', () => {
+  assert.equal(preparedPages('https://hotel.example.com/'), null);
+  assert.equal(preparedPages('https://jpg.josunhotel.com/dining/HongYuan.do'), null);
+  const pages = preparedPages('https://jpg.josunhotel.com/main.do');
+  assert.ok(pages.length > 20);
+  for (const p of pages) {
+    assert.match(p.url, /^https?:\/\//);
+    assert.match(p.checkedAt, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(p.title && p.passages.length && p.passages.every((x) => x.text.trim()));
   }
 });

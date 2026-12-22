@@ -1,11 +1,12 @@
 // Lenswalk by WebforAI — Main Application Controller
 import { PRESETS } from './data/presets.js?v=lens6';
-import { normalizePublicUrl, collectComparison, captureWebsite } from './engine/fetcher.js?v=lens6';
+import { normalizePublicUrl, collectComparison, captureWebsite, serverBase } from './engine/fetcher.js?v=lens6';
 import { parseDocument, byteLength } from './engine/parser.js?v=lens6';
 import { optimizeForWebforAI } from './engine/optimizer.js?v=lens6';
-import { hostOf } from './engine/external.js?v=lens6';
+import { hostOf, originOf } from './engine/external.js?v=lens6';
+import { preparedPages } from './data/josun-palace.js?v=lens6';
 import { pagesFromFindings, readSources, sourceList } from './engine/gather.js?v=lens6';
-import { research } from './engine/research.js?v=lens6';
+import { research, researchOnServer, serverReady } from './engine/research.js?v=lens6';
 import { buildPage } from './engine/page.js?v=lens6';
 import { ORIGINS, suggestQuestions } from './engine/questions.js?v=lens6';
 import { analyzeTokens } from './engine/tokenizer.js?v=lens6';
@@ -258,11 +259,13 @@ function loadPreset(presetId) {
     url: preset.url,
     raw: preset.html,
     size: byteLength(preset.html),
-    realLiveBytes: preset.id === 'hongyuan' ? preset.realLiveStats.jinaHtmlBytes : byteLength(preset.html),
+    realLiveBytes:
+      preset.id === 'hongyuan' ? preset.realLiveStats.jinaHtmlBytes : preset.sourceBytes || byteLength(preset.html),
     realLiveDomNodes: preset.realLiveStats?.domNodes || null,
     format: 'HTML',
     via: preset.capturedAt,
     checkedAt: preset.checkedAt || '',
+    external: preset.external,
     live: false,
   };
 
@@ -415,7 +418,7 @@ function sourceLink({ url, title, checkedAt }) {
   a.href = url;
   a.target = '_blank';
   a.rel = 'noopener noreferrer';
-  a.textContent = (title || hostOf(url)) + ' · ' + hostOf(url) + (checkedAt ? ' · 확인일 ' + checkedAt : '');
+  a.textContent = (title ? title + ' · ' : '') + hostOf(url) + (title ? '' : new URL(url).pathname) + (checkedAt ? ' · 확인일 ' + checkedAt : '');
   return a;
 }
 
@@ -465,9 +468,10 @@ function openInspector(armIndex, highlightRowId = null, initialView = 'rows') {
         const div = document.createElement('div');
         div.className = 'inspect-line' + (hit ? ' hit' : '');
         const srcRef = (row.sourceIds || []).map((id) => `A ${id}행`).join(', ');
-        div.innerHTML = `<b>B ${row.id}행 ← ${row.external ? '외부 출처' : srcRef || '—'}</b><div></div>`;
+        div.innerHTML = `<b>B ${row.id}행 ← ${row.external ? originOf(row.external) : srcRef || '—'}</b><div></div>`;
         div.lastElementChild.textContent = row.text;
-        if (row.external) div.append(sourceLink(row.external));
+        if (row.external)
+          div.append(...[row.external, ...(row.external.also || []).map((url) => ({ url }))].map(sourceLink));
         body.appendChild(div);
         if (hit && !focusEl) focusEl = div;
 
@@ -514,6 +518,7 @@ function renderPresets() {
       travel: ['plane', '규슈 온천 여행'],
       dental: ['stethoscope', '서울탑플란트치과'],
       gunsan: ['landmark', '군산 근대역사박물관'],
+      palace: ['bed-double', '조선 팰리스 서울 강남'],
     }[p.id];
     b.innerHTML = icon(symbol, 15) + label;
     b.title = p.name;
@@ -1067,6 +1072,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 function applyDocument(docA, suppliedDocB, task, shot) {
+  if (!suppliedDocB && !docA.external) docA.external = preparedPages(docA.url);
   computeAll({ docA, suppliedDocB, task, customScenes: shot.scenes });
   state.questionOrigin =
     (state.docB.entries && suggestQuestions(state.docB, docA.proposed).find((x) => x.q === task)?.origin) || 'typed';
@@ -1364,10 +1370,12 @@ function entryBusy(active) {
 function showDraft({ first, notes }) {
   const { docB } = draft;
   const own = docB.entries.length;
-  const hosts = [...new Set(docB.external.map((e) => hostOf(e.source.url)))];
+  const site = docB.external.filter((e) => e.source.same).length;
+  const hosts = [...new Set(docB.external.filter((e) => !e.source.same).map((e) => hostOf(e.source.url)))];
   $('madeSummary').textContent =
     '기존 페이지 정보 ' + own + '개' +
-    (hosts.length ? '  ·  외부 정보 ' + docB.external.length + '개 (' + hosts.join(', ') + ')' : '');
+    (site ? '  ·  같은 사이트의 다른 페이지 ' + site + '개' : '') +
+    (hosts.length ? '  ·  외부 정보 ' + (docB.external.length - site) + '개 (' + hosts.join(', ') + ')' : '');
   $('madeNotes').replaceChildren(
     ...notes.map((note) => Object.assign(document.createElement('li'), { textContent: note })),
   );
@@ -1403,9 +1411,14 @@ $('madeBack').onclick = () => {
   showStage();
   $('entryUrl').focus();
 };
-$('entryResearch').onchange = () => {
-  $('entryKeyRow').hidden = !$('entryResearch').checked;
-  $('entryKey').required = $('entryResearch').checked;
+// The visitor's own key is asked for only when the server cannot search with its key.
+let serverSearch;
+$('entryResearch').onchange = async () => {
+  const ready = await (serverSearch ??= serverReady(serverBase()));
+  const on = $('entryResearch').checked;
+  $('entryServerNote').hidden = !on || !ready;
+  $('entryKeyRow').hidden = !on || ready;
+  $('entryKey').required = on && !ready;
 };
 // Outside information is an addition. If it cannot be read, the page is still made.
 async function addExternal(first, urls, signal, progress) {
@@ -1413,16 +1426,17 @@ async function addExternal(first, urls, signal, progress) {
   const { docB } = optimizeForWebforAI(first, parsed);
   const { pages, skipped } = await readSources(urls, docB.profile, signal, progress);
   const notes = skipped.map(({ url, reason }) => hostOf(url) + ' · ' + reason);
+  const ready = preparedPages(first.url);
+  if (ready) {
+    pages.unshift(...ready);
+    notes.unshift(ready[0].checkedAt + '에 미리 조사한 공식 하위 페이지와 외부 출처 ' + ready.length + '곳의 정보를 더했습니다.');
+  }
   if ($('entryResearch').checked) {
     try {
-      const found = await research({
-        key: $('entryKey').value,
-        name: docB.profile.name,
-        url: first.url,
-        known: docB.raw,
-        signal,
-        progress,
-      });
+      const request = { name: docB.profile.name, url: first.url, known: docB.raw, signal, progress };
+      const found = (await (serverSearch ??= serverReady(serverBase())))
+        ? await researchOnServer({ ...request, base: serverBase() })
+        : await research({ ...request, key: $('entryKey').value });
       pages.push(...pagesFromFindings(found.facts));
       first.proposed = found.questions;
       if (!found.facts.length) notes.push('AI 웹 검색에서 출처가 있는 새 정보를 찾지 못했습니다.');

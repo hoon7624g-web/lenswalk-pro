@@ -108,7 +108,7 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
  <h1>AI 고객 실험실</h1></div>
  <div class="lx-actions"><label class="lx-source">${icon('globe', 16)}<select id="lxSite" aria-label="실험 대상">
  ${live ? ' <option value="live">' + esc(title()) + '</option>' : ''}
- ${presets.map((p) => `<option value="${p.id}" ${p.id === src.preset ? 'selected' : ''}>${esc({ hongyuan: '더 그레이트 홍연', travel: '규슈 온천 패키지', dental: '서울탑플란트치과', gunsan: '군산 근대역사박물관' }[p.id] || p.name)}</option>`).join('')}
+ ${presets.map((p) => `<option value="${p.id}" ${p.id === src.preset ? 'selected' : ''}>${esc({ hongyuan: '더 그레이트 홍연', travel: '규슈 온천 패키지', dental: '서울탑플란트치과', gunsan: '군산 근대역사박물관', palace: '조선 팰리스 서울 강남' }[p.id] || p.name)}</option>`).join('')}
  </select></label>${action('url', '내 사이트 실험', 'lx-solid', 'plus')}</div></div>
  <div class="lx-top"><nav aria-label="실험실 메뉴">${[
    ['tests', '가상 고객', 'users'],
