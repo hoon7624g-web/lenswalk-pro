@@ -5,6 +5,9 @@
     "api/capture.js": {
       "maxDuration": 40,
       "includeFiles": "{node_modules/@sparticuz/chromium/bin/**,fonts/*.otf}"
+    },
+    "api/research.js": {
+      "maxDuration": 120
     }
   },
   "headers": [

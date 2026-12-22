@@ -8,7 +8,7 @@
 import { byteLength, parseDocument } from './parser.js?v=lens6';
 import { weekdaysIn } from './clock.js?v=lens6';
 import { buildPassages, footerFacts } from './passages.js?v=lens6';
-import { hostOf, mentions, pickFacts } from './external.js?v=lens6';
+import { cite, hostOf, mentions, pickFacts, sameSite } from './external.js?v=lens6';
 
 const LABEL_MAP = {
   location: '위치',
@@ -119,6 +119,11 @@ function otherNames(parsed, name) {
   return names.slice(0, 5);
 }
 
+const PHONE = /((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/;
+
+const bare = (s) => s.toLowerCase().replace(/\s+/g, '');
+const isNamedContact = (text, name) => PHONE.test(text) && bare(text).includes(bare(name));
+
 function extractEntityProfile(source, parsed, structuredLines, heading) {
   const fullCore = structuredLines.map((l) => l.text).join('\n');
   const titleRow =
@@ -145,10 +150,12 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
     findSlot(/^(?:위치|주소)\s*·/) ||
     slots.find((l) => l.type === 'place' && /(?:로|길)\s*\d+|\d+\s*층/.test(l.text)) ||
     findSlot(/\d+\s*층|강남구|수성구|군산시|테헤란로/);
+  // A page can list a sister business first. A line that names this one is the better source.
+  const namedLine = slots.find((l) => isNamedContact(l.text, cleanName));
   const directPhoneMatch =
     fullCore.match(
       /(?:직통\s*문의|문의전화|대표전화|상담문의|전화번호)\s*·?\s*((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/i,
-    ) || fullCore.match(/((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/);
+    ) || (namedLine?.text || fullCore).match(PHONE);
   const capacityLine = findSlot(/(?:수용 규모|좌석|정원|최소 출발)\s*·|\d+\s*석/i);
   const priceLine = findSlot(/(?:상품가격|요금|통합입장권|가격)\s*·|[\d,]+\s*원/i);
   const dressOrRuleLine = findSlot(/(?:복장 규정|제한|특별약관|정기휴관|휴진|주차안내)/i);
@@ -262,8 +269,10 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
   };
   if (aliases.length) primaryNode.alternateName = aliases;
   if (directPhone) primaryNode.telephone = directPhone;
-  if (locationLine)
-    primaryNode.location = { '@type': 'Place', name: locationLine.text.replace(/^위치\s*·\s*/, '') };
+  const place = locationLine?.text
+    .replace(/^(?:위치|주소)\s*·\s*/, '')
+    .replace(/\s+(?:대표이사|대표자|사업자|T\.|TEL\b|전화)[\s\S]*$/i, '');
+  if (place) primaryNode.location = { '@type': 'Place', name: place };
   if (openingHours.length) primaryNode.openingHoursSpecification = openingHours;
   if (exceptions.length) {
     primaryNode.additionalProperty = exceptions.slice(0, 4).map((ex, idx) => ({
@@ -301,7 +310,7 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
     schemaType,
     url: source.url,
     description: parsed.telemetry.description || '',
-    location: locationLine?.text.replace(/^(위치|주소)\s*·\s*/, '') || null,
+    location: place || null,
     directPhone,
     conflictingFooterPhone,
     capacity: capacityLine?.text.replace(/^수용 규모\s*·\s*/, '') || null,
@@ -314,16 +323,30 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
   };
 }
 
-// source.external holds outside pages, { url, title, checkedAt, text, passages }.
-function gatherExternal(pages, profile, ownText) {
+// source.external holds other pages, { url, title, checkedAt, text, passages }.
+function gatherExternal(source, profile, ownText) {
   const out = [];
-  for (const page of pages || []) {
+  for (const page of source.external || []) {
     if (!page.passages?.length || !mentions(page.text, profile)) continue;
     const said = ownText + '\n' + out.map((e) => e.text).join('\n');
     const { url, title, checkedAt } = page;
-    out.push(...pickFacts(page.passages, said, profile, { url, title, checkedAt }));
+    const same = sameSite(url, source.url);
+    out.push(...pickFacts(page.passages, said, profile, { url, title, checkedAt, ...(same && { same }) }));
   }
   return out;
+}
+
+// Questions answered on other pages of the same site belong to its FAQ data as well.
+function addQuestions(profile, items) {
+  if (!items.length) return;
+  const graph = profile.jsonLd['@graph'];
+  let faq = graph.find((n) => n['@type'] === 'FAQPage');
+  if (!faq) graph.push((faq = { '@type': 'FAQPage', '@id': profile.url + '#faq', mainEntity: [] }));
+  for (const { qa } of items) {
+    profile.faqs.push({ ...qa, sourceIds: [], origin: 'site' });
+    faq.mainEntity.push({ '@type': 'Question', name: qa.q, acceptedAnswer: { '@type': 'Answer', text: qa.a } });
+  }
+  profile.jsonLdString = JSON.stringify(profile.jsonLd, null, 2);
 }
 
 export function optimizeForWebforAI(source, parsedA, options = {}) {
@@ -372,6 +395,9 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
   const dupRemoved = Math.max(0, rows.length - kept.size - removedNavFooter);
 
   const profile = extractEntityProfile(source, parsedA, compact, titleRow?.text);
+  // The line with this business's own name and phone leads, ahead of any sister business.
+  const lead = compact.findIndex((r) => r.rank === 1 && isNamedContact(r.text, profile.name));
+  if (sorted && trim && lead > 0) compact.unshift(...compact.splice(lead, 1));
 
   // Semantic Markdown with one lineage entry per line. Group headings have none.
   const mdLines = ['# ' + profile.name];
@@ -387,32 +413,44 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
       '- 다른 이름 · ' + profile.aliases.join(' · '),
       rows.filter((r) => r.zone === 'ldjson' && /alternateName/.test(r.text)).map((r) => r.id),
     );
+  const named = (item) => (item.label && !item.text.startsWith(item.label) ? item.label + ' · ' : '') + item.text;
+  const external = trim
+    ? gatherExternal(source, profile, compact.map(named).join('\n') + '\n' + parsedA.fullText)
+    : [];
+  const sources = [];
+  const pushExternal = (item, name) => {
+    sources[mdLines.length] = item.source;
+    push('- ' + named(item) + (item.note ? ' (' + item.note + ')' : '') + ' (' + name + ': ' + cite(item.source) + ')', []);
+  };
+  const site = external.filter((e) => e.source.same);
+  const siteQuestions = site.filter((e) => e.qa);
+  addQuestions(profile, siteQuestions);
+
   const GROUPS = { 1: '## 핵심 정보', 2: '## 이용 조건과 질문', 3: '## 본문 안내' };
   let rank = 0;
+  // Facts from other pages of the same site go before the descriptions on this one.
+  let waiting = site.length > 0;
+  const pushSite = () => {
+    waiting = false;
+    if (siteQuestions.length && rank !== 2) push(GROUPS[2], null);
+    for (const item of siteQuestions) pushExternal(item, '출처');
+    if (site.length > siteQuestions.length) push('## 같은 사이트의 다른 페이지 정보 (' + hostOf(source.url) + ')', null);
+    for (const item of site) if (!item.qa) pushExternal(item, '출처');
+  };
   for (const item of compact) {
-    if (sorted && trim && item.rank !== rank) push(GROUPS[(rank = item.rank)], null);
-    const line = item.label && !item.text.startsWith(item.label) ? item.label + ' · ' + item.text : item.text;
-    push('- ' + line, item.ids);
+    if (sorted && trim && item.rank !== rank) {
+      if (item.rank === 3 && waiting) pushSite();
+      push(GROUPS[(rank = item.rank)], null);
+    }
+    push('- ' + named(item), item.ids);
   }
+  if (waiting) pushSite();
   if (trim) push('- 출처 · ' + source.url + (source.checkedAt ? ' (확인일 ' + source.checkedAt + ')' : ''), top);
 
   // Outside facts go last, under their own heading, each with the site it came from.
-  const external = trim ? gatherExternal(source.external, profile, mdLines.join('\n') + '\n' + parsedA.fullText) : [];
-  const sources = [];
-  if (external.length) {
-    push('## 외부 출처 정보', null);
-    for (const item of external) {
-      sources[mdLines.length] = item.source;
-      push(
-        '- ' +
-          (item.label && !item.text.startsWith(item.label) ? item.label + ' · ' : '') +
-          item.text +
-          (item.note ? ' (' + item.note + ')' : '') +
-          ' (외부 출처: ' + hostOf(item.source.url) + ')',
-        [],
-      );
-    }
-  }
+  const outside = external.filter((e) => !e.source.same);
+  if (outside.length) push('## 외부 출처 정보', null);
+  for (const item of outside) pushExternal(item, '외부 출처');
 
   const markdownRaw = mdLines.join('\n');
   const markdownBytes = byteLength(markdownRaw);

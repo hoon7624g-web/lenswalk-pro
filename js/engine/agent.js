@@ -111,18 +111,22 @@ export function retrievePassages(rows, question) {
     const s = r.text.toLowerCase();
     let score = r === title ? 36 : 0;
     let named = 0;
+    let shared = false;
     for (const t of terms) {
       if (!s.includes(t)) continue;
       if (pageName.includes(t)) named += Math.min(5, t.length);
-      else score += Math.min(5, t.length);
+      else {
+        score += Math.min(5, t.length);
+        shared = true;
+      }
     }
     for (const g of matchedGroups) if (g.some((w) => s.includes(w))) score += 5;
     for (const [, rule] of activeBoosters) if (rule.test(r.text)) score += 7;
 
-    if (/몇\s*층|위치/.test(q) && /\d+\s*층|주소|테헤란로|범어|해망로/.test(s)) score += 8;
+    if (/몇\s*층|위치|주소/.test(q) && /\d+\s*층|주소|범어|[가-힣]{2,}(?:로|길)\s*\d+/.test(s)) score += 8;
     if (/좌석|몇\s*석|정원/.test(q) && /\d+\s*석/.test(s)) score += 8;
     if (/전화|연락처|문의|번호/.test(q) && /\d{2,4}-\d{3,4}-\d{4}/.test(s)) score += 7;
-    if (/오픈|변경|몇\s*시/.test(q) && /예약\s*오픈|오후\s*3시/.test(s)) score += 12;
+    if (/오픈|변경/.test(q) && /예약\s*오픈|오후\s*3시/.test(s)) score += 12;
     if (/복장|드레스|상견례/.test(q) && /dress|복장|트레이닝|슬리퍼|business casual/.test(s)) score += 10;
     if (/출발\s*\d+일\s*전/.test(q) && /출발\s*\d+일/.test(s)) score += 15;
     if (/취소|위약금|환불/.test(q) && /위약금|취소|환불|특별약관/.test(s)) score += 10;
@@ -138,7 +142,8 @@ export function retrievePassages(rows, question) {
     if (/휴진|휴관/.test(q) && /휴진|휴관/.test(s)) score += 17;
     if (/좌석|수용/.test(q) && /석|capacity/.test(s)) score += 12;
     if (/통합입장권/.test(q) && /통합입장권/.test(s)) score += 12;
-    if (clock !== null) {
+    // Being open at the asked time says nothing about a row on another subject.
+    if (clock !== null && score > 0 && (shared || matchedGroups.length)) {
       const span = findTimeRange(s);
       if (span && clock >= span[0] && clock <= span[1]) score += 12;
     }
@@ -147,7 +152,7 @@ export function retrievePassages(rows, question) {
     }
     // Navigation/footer noise incurs slight natural dilution in real crawlers
     if (score) score += named;
-    if (r.external && score) score = Math.max(1, score - 4);
+    if (r.external && !r.external.same && score) score = Math.max(1, score - 4);
     if (r.nav) score = Math.max(0, score - 6);
     if (r.footer && !/전화|주소|이메일/.test(q)) score = Math.max(0, score - 3);
 

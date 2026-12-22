@@ -20,6 +20,11 @@ export const clips = {
     webm: './assets/tours/gunsan.webm',
     label: '관광지 · 실제 화면 기반 영상',
   },
+  palace: {
+    mp4: './assets/tours/palace.mp4',
+    webm: './assets/tours/palace.webm',
+    label: '호텔 · 실제 화면 기반 영상',
+  },
 };
 
 function frame(index, image, title, regions, height = 634) {
@@ -113,6 +118,24 @@ export const examples = {
     ]),
     frame(4, './assets/scenes/gunsan_4.jpg', '동절기 입장 마감', [
       ['동절기', '11~2월 09:00 - 17:00, 입장 마감 16:30', [188, 376, 732, 95]],
+    ]),
+  ],
+  palace: [
+    frame(1, './assets/scenes/palace_1.jpg', '조선 팰리스 첫 화면', [
+      ['메뉴 열기', '아이콘 메뉴', [34, 20, 60, 40]],
+      ['홍보 영상', '글자가 없는 영상', [0, 44, 1280, 548]],
+    ]),
+    frame(2, './assets/scenes/palace_2.jpg', '브랜드 소개', [
+      ['상단 메뉴', 'ABOUT · ROOMS · DINING · FACILITIES', [200, 54, 1076, 48]],
+      ['브랜드 문구', 'Exclusive Luxury Founded on the 100 Years of Heritage', [420, 285, 440, 84]],
+    ]),
+    frame(3, './assets/scenes/palace_3.jpg', '다이닝 소개', [
+      ['다이닝 제목', 'Gourmet Pioneer', [510, 160, 260, 44]],
+      ['다이닝 소개 문구', '운영시간과 요금 없음', [300, 218, 680, 122]],
+    ]),
+    frame(4, './assets/scenes/palace_4.jpg', '페이지 하단', [
+      ['주소', '서울시 강남구 테헤란로 231', [300, 498, 300, 22]],
+      ['대표 전화', '02-727-7200', [700, 498, 92, 22]],
     ]),
   ],
 };

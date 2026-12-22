@@ -3,7 +3,7 @@
 
 import { icon } from './icons.js?v=lens6';
 import { operationLabel } from '../engine/optimizer.js?v=lens6';
-import { hostOf } from '../engine/external.js?v=lens6';
+import { hostOf, originOf } from '../engine/external.js?v=lens6';
 import { buildPage } from '../engine/page.js?v=lens6';
 import { createVisualStage, renderDomXray } from './visual-stage.js?v=lens6';
 
@@ -55,7 +55,7 @@ function renderAnswerAndRisks(armResult, armIndex, onInspect) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'cite-link';
-        btn.textContent = `${ev.external ? '외부 출처 ' + hostOf(ev.external.url) : '근거'} ${ev.id}행 · ${ev.text.slice(0, 56)}${ev.text.length > 56 ? '…' : ''}`;
+        btn.textContent = `${ev.external ? originOf(ev.external) + ' ' + hostOf(ev.external.url) : '근거'} ${ev.id}행 · ${ev.text.slice(0, 56)}${ev.text.length > 56 ? '…' : ''}`;
         btn.onclick = () => onInspect?.(armIndex, ev.id);
         metaLine.appendChild(btn);
       }

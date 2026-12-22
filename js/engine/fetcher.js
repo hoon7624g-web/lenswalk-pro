@@ -238,7 +238,7 @@ export async function fetchLiveDocument(url, signal, onStatus) {
 }
 
 // GitHub Pages has no functions. Both production sites use the same rendering service.
-function serverBase() {
+export function serverBase() {
   if (location.hostname === 'hoon7624g-web.github.io') return 'https://lenswalk-pro.vercel.app';
   return location.protocol.startsWith('http') ? '' : null;
 }

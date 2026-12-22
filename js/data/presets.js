@@ -1,4 +1,6 @@
 import { DENTAL_HTML } from './dental-page.js?v=lens6';
+import { PALACE_HTML } from './palace-page.js?v=lens6';
+import { preparedPages } from './josun-palace.js?v=lens6';
 import { examples } from './walkthroughs.js?v=lens6';
 
 // Curated Real-World Executive Presets grounded in actual AIO2O & WebforAI benchmarks.
@@ -379,6 +381,31 @@ export const PRESETS = [
     ],
     html: GUNSAN_HTML,
     scenes: examples.gunsan,
+  },
+  {
+    id: 'palace',
+    badge: '호텔 · 외부 출처와 예상 문답',
+    industry: '호스피탈리티 · 호텔',
+    name: '조선 팰리스 서울 강남',
+    url: 'https://jpg.josunhotel.com/main.do',
+    capturedAt: '2026-12-22 공식 메인 페이지',
+    checkedAt: '2026-12-22',
+    sourceBytes: 87707,
+    realLiveStats: {
+      domNodes: 752,
+      actualLdJsonIssue:
+        '메인 페이지에는 주소와 대표 전화만 있고 객실, 요금, 운영시간은 하위 페이지에 나뉘어 있습니다. 웨스틴 조선 서울의 레스토랑 번호(02-317-0366)도 함께 있습니다.',
+    },
+    defaultTask: '밤 11시에 인천공항에 도착하면 공항버스를 탈 수 있나요?',
+    quickTasks: [
+      '밤 11시에 인천공항에 도착하면 공항버스를 탈 수 있나요?',
+      '성인 3명이 퀸 침대 2개인 객실에 묵을 수 있나요?',
+      '지하철역에서 걸어서 얼마나 걸리나요?',
+      '조선 팰리스 주소와 대표 전화번호를 알려 주세요.',
+    ],
+    html: PALACE_HTML,
+    external: preparedPages('https://jpg.josunhotel.com/main.do'),
+    scenes: examples.palace,
   },
 ];
 

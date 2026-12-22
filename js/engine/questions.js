@@ -31,6 +31,10 @@ export function suggestQuestions(docB, proposed = []) {
     if (text.length > 3 && text.length <= 120 && !out.some((x) => x.q === text)) out.push({ q: text, origin });
   };
   for (const q of proposed.slice(0, 5)) add(q, 'ai');
+  // Questions that other pages answered, from the site itself first.
+  const ready = (docB.external || []).filter((e) => e.qa);
+  for (const same of [true, false])
+    for (const e of ready.filter((x) => !!x.source.same === same).slice(0, same ? 3 : 2)) add(e.qa.q, 'page');
   for (const q of COMMON[docB.profile.schemaType] || COMMON.WebPage) add(q, 'common');
   const types = [...new Set((docB.entries || []).filter((e) => e.rank <= 2 && !e.qa).map((e) => e.type))];
   const parsed = types.length ? parseDocument(docB) : null;

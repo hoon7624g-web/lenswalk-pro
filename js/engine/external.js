@@ -1,5 +1,5 @@
-// Adds facts from outside pages to document B. They stay in a section of their own, below the
-// page's own facts, and every line keeps the address it came from.
+// Adds facts from other pages to document B. Pages of the same site and outside pages have
+// sections of their own, and every line keeps the address it came from.
 import { typeOf } from './passages.js?v=lens6';
 
 const squash = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -10,6 +10,11 @@ const PER_SOURCE = 25;
 const SENTENCE = /[가-힣](?:다|요)[.!]/;
 
 export const hostOf = (url) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '');
+export const sameSite = (a, b) => !!hostOf(a) && hostOf(a) === hostOf(b);
+// Short names for where a line came from: a path on the same site, a host elsewhere.
+export const cite = ({ url, also = [], same }) =>
+  [...new Set([url, ...also].map((u) => (same && sameSite(u, url) ? new URL(u).pathname : hostOf(u))))].join(', ');
+export const originOf = (source) => (source.same ? '같은 사이트' : '외부 출처');
 const digits = (s) => s.replace(/\D/g, '');
 const phonesIn = (text) => (text.match(PHONES) || []).map(digits);
 
@@ -40,14 +45,14 @@ export function pickFacts(passages, ownText, profile, source) {
     .sort((a, b) => (a.rank || 2) - (b.rank || 2))
     .slice(0, PER_SOURCE)
     .map((p) => {
-      const other = profile.directPhone && phonesIn(p.text).some((n) => !ownPhones.has(n));
+      const other = !source.same && profile.directPhone && phonesIn(p.text).some((n) => !ownPhones.has(n));
       return {
         text: p.text,
         label: p.label || '',
         type: p.type || typeOf(p.text)?.key || null,
         qa: p.qa || null,
         note: other ? '기존 페이지에 없는 번호' : '',
-        source,
+        source: p.also ? { ...source, also: p.also } : source,
       };
     });
 }

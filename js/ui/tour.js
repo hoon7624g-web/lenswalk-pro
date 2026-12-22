@@ -6,7 +6,7 @@ import { hostOf } from '../engine/external.js?v=lens6';
 import { ORIGINS } from '../engine/questions.js?v=lens6';
 
 const $ = (id) => document.getElementById(id);
-const labels = { hongyuan: '호텔 다이닝', travel: '여행', dental: '병원', gunsan: '관광지' };
+const labels = { hongyuan: '호텔 다이닝', travel: '여행', dental: '병원', gunsan: '관광지', palace: '호텔' };
 const format = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
 
 // This player uses the same parsed documents, evidence and playback clock as the full report.
@@ -279,9 +279,11 @@ export function createTour(state, presets, selectExample, inspect, retryCapture)
       if (outside) {
         const link = document.createElement('a');
         Object.assign(link, { href: outside.url, target: '_blank', rel: 'noopener noreferrer' });
-        link.textContent = hostOf(outside.url);
+        link.textContent = outside.same ? outside.title : hostOf(outside.url);
         $('tourAnswer').replaceChildren(
-          'AI 최적화 웹의 근거에 기존 웹에 없는 외부 출처 정보가 포함되어 있습니다. 출처 ',
+          outside.same
+            ? 'AI 최적화 웹은 같은 사이트의 다른 페이지 정보까지 모아 답했습니다. 출처 '
+            : 'AI 최적화 웹의 근거에 기존 웹에 없는 외부 출처 정보가 포함되어 있습니다. 출처 ',
           link,
         );
       }

@@ -3978,6 +3978,7 @@ a:focus-visible {
 }
 .tour-rows small {
   font: 500 11px var(--code);
+  flex: none;
   min-width: 18px;
   color: #90909c;
 }

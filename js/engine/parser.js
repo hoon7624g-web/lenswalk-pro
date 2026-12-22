@@ -179,7 +179,7 @@ export function parseDocument(doc) {
       const role = (node.getAttribute('role') || '').toLowerCase();
 
       let nextZone = zone;
-      if (tag === 'NAV' || role === 'navigation' || /\b(gnb|lnb|breadcrumb|nav|menu)\b/.test(cls)) nextZone = 'nav';
+      if (tag === 'NAV' || role === 'navigation' || /\b(gnb|lnb|breadcrumb|nav|menu)\b|\b(?:gnb|lnb|menu)-?depth/.test(cls)) nextZone = 'nav';
       else if (tag === 'HEADER') nextZone = 'header';
       else if (tag === 'FOOTER' || /\b(footer|family-site|copyright)\b/.test(cls)) nextZone = 'footer';
       else if (tag === 'MAIN' || tag === 'ARTICLE') nextZone = 'main';
