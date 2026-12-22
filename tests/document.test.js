@@ -141,6 +141,31 @@ test('web research keeps only sentences that carry a source', () => {
   assert.equal(pagesFromFindings(facts)[0].passages.length, 1);
 });
 
+test('web research leaves out notes the model wrote for itself', () => {
+  const read = (...lines) =>
+    readFindings(lines.map((line) => cited('- ' + line + '\n', 'https://guide.example.org/a'))).facts.map((f) => f.text);
+  assert.deepEqual(read('바다호텔 조식은 07:00에 시작합니다. (Q3)', '바다호텔 주차장은 지하 2층(QR 입장)입니다. (Q1 관련 정보)'), [
+    '바다호텔 조식은 07:00에 시작합니다.',
+    '바다호텔 주차장은 지하 2층(QR 입장)입니다.',
+  ]);
+  assert.deepEqual(
+    read(
+      '같은 가격표에는 조식이 30,000원으로 표시되어 있습니다.',
+      '기존 known의 주차 안내와 함께 봐야 합니다.',
+      '제3자 안내에는 체크인이 14:00로 나옵니다.',
+      '다른 사이트의 체크인 시간은 공식 안내와 차이가 있습니다.',
+      '예약 전에 공식 번호를 확인하세요.',
+    ),
+    [],
+  );
+  const plain = [
+    '바다호텔은 2026년 공식 5성 등급을 받았습니다.',
+    '바다호텔은 본관과 다른 건물에 수영장이 있습니다.',
+    '바다호텔 체크인 시간은 예약 확인서에서 확인할 수 있습니다.',
+  ];
+  assert.deepEqual(read(...plain), plain);
+});
+
 test('web research resumes a paused turn and reports failures', async (t) => {
   const calls = [];
   const replies = [
