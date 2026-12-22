@@ -1,5 +1,7 @@
 // Same-origin document reader for the Vercel deployment.
 import { validate, publicLookup, failure, allowSite } from '../lib/public-web.js';
+import { isFrameset, frameSources, mergeFrames } from '../lib/frames.js';
+import { decodeText } from '../js/engine/charset.js';
 import { get as httpGet } from 'node:http';
 import { get as httpsGet } from 'node:https';
 
@@ -39,7 +41,26 @@ async function readDocument(url, signal, redirects = 0) {
     if (bytes > 4_000_000) throw failure(413, 'Document exceeds 4 MB limit');
     chunks.push(chunk);
   }
-  const payload = { url: url.href, contentType, bytes, body: Buffer.concat(chunks).toString('utf8') };
+  const { text, charset } = decodeText(Buffer.concat(chunks), contentType);
+  return { url: url.href, contentType, bytes, charset, body: text };
+}
+
+// Read a frameset together with its framed pages. A frame that fails is left out.
+async function readPage(url, signal) {
+  const payload = await readDocument(url, signal);
+  if (isFrameset(payload.body)) {
+    const frames = [];
+    for (const src of frameSources(payload.body, payload.url)) {
+      try {
+        frames.push(await readDocument(new URL(src), signal));
+      } catch (err) {
+        if (signal.aborted) throw err;
+      }
+    }
+    payload.body = mergeFrames(payload.body, frames.map((frame) => frame.body));
+    payload.bytes += frames.reduce((sum, frame) => sum + frame.bytes, 0);
+    payload.frames = frames.map((frame) => frame.url);
+  }
   if (Buffer.byteLength(JSON.stringify(payload)) > 4_400_000) throw failure(413, 'Encoded response too large');
   return payload;
 }
@@ -53,7 +74,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid URL' });
   }
   try {
-    const payload = await readDocument(new URL(raw), AbortSignal.timeout(15000));
+    const payload = await readPage(new URL(raw), AbortSignal.timeout(15000));
     return res.status(200).json(payload);
   } catch (err) {
     return res.status(err.httpStatus || 502).json({ error: err.httpStatus ? err.message : 'Upstream fetch failed' });

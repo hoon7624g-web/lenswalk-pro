@@ -55,6 +55,7 @@ export function parseDocument(doc) {
         zone,
         nav,
         footer,
+        ...(i ? { cont: true } : null),
         ...extra,
       });
     }
@@ -229,7 +230,8 @@ export function parseDocument(doc) {
       const lines = raw.split('\n');
       lines.forEach((line, idx) => {
         const trimmed = line.trim();
-        if (!trimmed) return;
+        // A null lineage marks a heading that only groups the lines below it.
+        if (!trimmed || doc.lineage[idx] === null) return;
         const text = trimmed.replace(/^(?:#{1,4}\s+|[-*]\s+)/, '');
         rows.push({
           id: rows.length + 1,
@@ -239,6 +241,7 @@ export function parseDocument(doc) {
           nav: false,
           footer: false,
           sourceIds: doc.lineage[idx] || [],
+          ...(doc.sources?.[idx] ? { external: doc.sources[idx] } : null),
         });
       });
     } else {

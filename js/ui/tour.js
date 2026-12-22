@@ -2,6 +2,8 @@ import { icon } from './icons.js?v=lens6';
 import { DemoDirector } from './demo.js?v=lens6';
 
 import { createWalkthrough, walkthroughFor } from './walkthrough.js?v=lens6';
+import { hostOf } from '../engine/external.js?v=lens6';
+import { ORIGINS } from '../engine/questions.js?v=lens6';
 
 const $ = (id) => document.getElementById(id);
 const labels = { hongyuan: '호텔 다이닝', travel: '여행', dental: '병원', gunsan: '관광지' };
@@ -172,6 +174,7 @@ export function createTour(state, presets, selectExample, inspect, retryCapture)
           ? '실제 화면 캡처 ' + state.scenes.length + '장'
           : '텍스트 분석'
         : (clip?.label ?? '예시 · ' + presets.find((p) => p.id === state.presetId)?.name)) +
+      (live && ORIGINS[state.questionOrigin] ? '  ·  질문 ' + ORIGINS[state.questionOrigin] : '') +
       '  ·  탐색은 시뮬레이션이며 시간과 토큰은 추정치입니다.';
     $('tourAnswer').textContent = '';
     $('tourTime').style.transform = 'scaleX(0)';
@@ -271,6 +274,17 @@ export function createTour(state, presets, selectExample, inspect, retryCapture)
             : ds.step === -1
               ? '기존 웹 탐색을 마쳤습니다. 비교 문서를 읽고 있어요.'
               : '두 문서를 함께 읽고 있습니다.';
+      // The original page does not have this information, so say where B got it.
+      const outside = ds.step === 2 && b.evidence.find((row) => row.external)?.external;
+      if (outside) {
+        const link = document.createElement('a');
+        Object.assign(link, { href: outside.url, target: '_blank', rel: 'noopener noreferrer' });
+        link.textContent = hostOf(outside.url);
+        $('tourAnswer').replaceChildren(
+          'AI 최적화 웹의 근거에 기존 웹에 없는 외부 출처 정보가 포함되어 있습니다. 출처 ',
+          link,
+        );
+      }
       phase = ds.step;
     }
   }

@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer-core';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { allowSite, validate, failure } from '../lib/public-web.js';
-import { limitNetwork, visibleItems } from '../lib/render-web.js';
+import { limitNetwork, mainView, visibleItems } from '../lib/render-web.js';
 
 let executable,
   active = 0;
@@ -72,11 +72,12 @@ async function render(url, ownHost) {
     const title = await page.title();
     if (/access denied|just a moment|403 forbidden|captcha|접근이 제한|보안 확인/i.test(title))
       throw failure(422, 'PAGE_UNAVAILABLE');
+    const view = await mainView(page);
     const scenes = [];
     let size = 0;
     for (let i = 0; i < 5; i++) {
       controller.signal.throwIfAborted();
-      const pos = await page.evaluate(
+      const pos = await view.frame.evaluate(
         (y) => {
           const max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
           window.scrollTo({ top: Math.min(y, max), behavior: 'instant' });
@@ -86,7 +87,10 @@ async function render(url, ownHost) {
       );
       if (i && pos.offset - scenes.at(-1).offset < 48) break;
       await delay(i ? 310 : 260);
-      const items = await page.evaluate(visibleItems);
+      const items = (await view.frame.evaluate(visibleItems)).map((item) => ({
+        ...item,
+        box: [Math.round(item.box[0] + view.x), Math.round(item.box[1] + view.y), item.box[2], item.box[3]],
+      }));
       const jpeg = await page.screenshot({
         type: 'jpeg',
         quality: 82,

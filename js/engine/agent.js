@@ -1,6 +1,8 @@
 // Fair Dual-Arm AI Agent Retrieval, Deterministic Reasoning & Risk Diagnostics Engine.
 // Runs identical retrieval & evaluation rules on Arm A (Conventional Web) vs Arm B (WebforAI).
 
+import { to24h, weekdaysIn } from './clock.js?v=lens6';
+
 const VOCAB_GROUPS = [
   [
     '입장',
@@ -20,12 +22,12 @@ const VOCAB_GROUPS = [
   ['석식', '저녁', '디너', 'dinner', '야간진료'],
   ['전화', '문의', '연락처', '전화번호', '직통', 'inquiry', 'contact', 'tel', 'phone'],
   ['좌석', '정원', '수용', '몇석', '몇 석', 'capacity', '인원'],
-  ['위치', '몇 층', '몇층', '주소', '어디', '주차', 'location', 'floor', 'address'],
+  ['위치', '몇 층', '몇층', '주소', '어디', '주차', '찾아가', '찾아오', '오시는 길', '교통', 'location', 'floor', 'address'],
   ['비용', '가격', '요금', '얼마', '할인', '싱글차지', '경비', '입장권', 'price', 'fee', 'cost'],
   ['복장', '드레스', 'dress code', '슬리퍼', '옷차림', '제한'],
   ['예약', '예약하기', '예약 오픈', 'booking', 'reservation'],
   ['취소', '환불', '위약금', '수수료', '특별약관', 'refund', 'cancel'],
-  ['휴무', '휴관', '휴진', '공휴일', '일요일', '월요일'],
+  ['휴무', '휴관', '휴진', '쉬는 날', '공휴일', '일요일', '월요일'],
   ['상견례', '프라이빗', '모임', '귀빈', '원장', '언어'],
 ];
 
@@ -39,24 +41,6 @@ const EXCEPTION_BOOSTERS = [
   [/복장|상견례|제한|주의|규정/i, /복장|dress code|제한|금지|트레이닝|슬리퍼|샌들/i],
 ];
 
-// Weekdays named in a question or schedule row, such as "월·화·금", "월~금" or "목요일".
-const WEEK = '월화수목금토일';
-function weekdaysIn(text) {
-  const s = String(text || '');
-  const days = new Set();
-  const day = '([월화수목금토일])(?:요일)?';
-  const start = '(?<![가-힣\\d])';
-  const end = '(?=[은는에과]|[^가-힣]|$)';
-  for (const m of s.matchAll(new RegExp(start + day + '\\s*[~\\-–]\\s*' + day + end, 'g'))) {
-    const from = WEEK.indexOf(m[1]);
-    const span = (WEEK.indexOf(m[2]) - from + 7) % 7;
-    for (let i = 0; i <= span; i++) days.add(WEEK[(from + i) % 7]);
-  }
-  for (const m of s.matchAll(new RegExp(start + day + '(?:\\s*[·,/]\\s*' + day + ')+' + end, 'g')))
-    for (const d of m[0].replace(/요일/g, '')) if (WEEK.includes(d)) days.add(d);
-  for (const m of s.matchAll(/([월화수목금토일])요일/g)) days.add(m[1]);
-  return days;
-}
 const sharesDay = (a, b) => [...a].some((d) => b.has(d));
 
 export function parseClockQuery(q) {
@@ -72,11 +56,19 @@ export function parseClockQuery(q) {
   return hour * 60 + Number(m[3] || m[4] || (m[5] ? 30 : 0));
 }
 
+// A sentence can list several days with different hours. Keep the part about the asked day.
+function clauseFor(text, askedDays) {
+  if (!askedDays.size) return text;
+  const parts = text.split(/(?<=[.!?다])\.?\s+|,\s*(?![^(]*\))/);
+  if (parts.length < 2) return text;
+  return parts.find((p) => /\d{1,2}:\d{2}/.test(p) && sharesDay(askedDays, weekdaysIn(p))) || text;
+}
+
 const toMins = (h, m) => Number(h) * 60 + Number(m);
 const fmtMins = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 
 function findTimeRange(text) {
-  const m = text.match(/(\d{1,2}):([0-5]\d)\s*(?:-|~|–|—)\s*(\d{1,2}):([0-5]\d)/);
+  const m = to24h(text).match(/(\d{1,2}):([0-5]\d)\s*(?:-|~|–|—)\s*(\d{1,2}):([0-5]\d)/);
   return m ? [toMins(m[1], m[2]), toMins(m[3], m[4])] : null;
 }
 
@@ -92,7 +84,9 @@ export function retrievePassages(rows, question) {
   const terms = new Set(
     (q.match(/[가-힣a-z0-9]+/g) || [])
       .map((t) =>
-        t.replace(/(인가요|일까요|인가|나요|에는|에서|까지|으로|의|에|를|은|을|는|이|가|와|과)$/, ''),
+        t
+          .replace(/(인가요|일까요|인가|나요|에는|에서|까지|으로|의|에|를|은|을|는|이|가|와|과)$/, '')
+          .replace(/^([가-힣]{2,})(?:되었|하였|됐|했|님)$/, '$1'),
       )
       .filter(
         (t) =>
@@ -102,6 +96,9 @@ export function retrievePassages(rows, question) {
           ),
       ),
   );
+  // The page's own name is on many rows. On its own it is not evidence for an answer.
+  const squash = (s) => s.toLowerCase().replace(/[^가-힣a-z0-9]/g, '');
+  const pageName = squash((rows.find((r) => r.kind === '제목')?.text || '').split('|')[0]);
   const matchedGroups = VOCAB_GROUPS.filter((g) => g.some((w) => q.includes(w)));
   const isSummary = /요약|핵심|정리|전체|무슨 내용/.test(q);
   const activeBoosters = EXCEPTION_BOOSTERS.filter(([topic]) => topic.test(q));
@@ -113,7 +110,12 @@ export function retrievePassages(rows, question) {
   const scored = rows.map((r) => {
     const s = r.text.toLowerCase();
     let score = r === title ? 36 : 0;
-    for (const t of terms) if (s.includes(t)) score += Math.min(5, t.length);
+    let named = 0;
+    for (const t of terms) {
+      if (!s.includes(t)) continue;
+      if (pageName.includes(t)) named += Math.min(5, t.length);
+      else score += Math.min(5, t.length);
+    }
     for (const g of matchedGroups) if (g.some((w) => s.includes(w))) score += 5;
     for (const [, rule] of activeBoosters) if (rule.test(r.text)) score += 7;
 
@@ -144,6 +146,8 @@ export function retrievePassages(rows, question) {
       score += (r.id <= 12 ? 6 : 2) + (r.kind === '표' || r.kind === '항목' ? 5 : 0);
     }
     // Navigation/footer noise incurs slight natural dilution in real crawlers
+    if (score) score += named;
+    if (r.external && score) score = Math.max(1, score - 4);
     if (r.nav) score = Math.max(0, score - 6);
     if (r.footer && !/전화|주소|이메일/.test(q)) score = Math.max(0, score - 3);
 
@@ -203,12 +207,13 @@ function evaluateClockReasoning(question, evidence, mode = '') {
 
   const askedDays = weekdaysIn(question);
   for (const row of evidence) {
-    const m = row.text.match(re);
-    const span = findTimeRange(row.text);
+    const text = clauseFor(to24h(row.text), askedDays);
+    const m = text.match(re);
+    const span = findTimeRange(text);
     if (!m) continue;
-    if (/동절기|11월|12월|(?:^|\s)[12]월/.test(question) && /하절기/.test(row.text)) continue;
-    if (/하절기|(?:^|\s)(?:[3-9]|10)월/.test(question) && /동절기/.test(row.text)) continue;
-    const rowDays = weekdaysIn(row.text);
+    if (/동절기|11월|12월|(?:^|\s)[12]월/.test(question) && /하절기/.test(text)) continue;
+    if (/하절기|(?:^|\s)(?:[3-9]|10)월/.test(question) && /동절기/.test(text)) continue;
+    const rowDays = weekdaysIn(text);
     if (askedDays.size && rowDays.size && !sharesDay(askedDays, rowDays)) continue;
     const cutoff = toMins(m[1], m[2]);
     if (span && (at < span[0] || at > span[1])) continue;

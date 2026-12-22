@@ -5,11 +5,10 @@
 //   3. Ultra-clean Semantic Markdown with §ID source lineage back to A
 //   4. Lightweight auxiliary llms.txt index snippet
 
-import { byteLength, cleanText, parseDocument } from './parser.js?v=lens6';
-
-const VALUE_RE = /\p{N}|[\w.+-]+@[\w.-]+\.\w+|https?:\/\//u;
-const RULE_RE =
-  /휴무|휴진|휴관|마감|취소|위약금|기한|예약|제외|반드시|무료|유료|가능|불가|가격|요금|제한|금지|필수|예외|조건|할인|전화|문의|주소|위치|운영|진료|관람|시간|복장|주차|좌석|층|포함|불포함|야간|오픈|\b(?:last entry|last order|hours?|open|closed?|dress code|capacity|location|inquiry|price|fee|refund|cancel|booking)\b/i;
+import { byteLength, parseDocument } from './parser.js?v=lens6';
+import { weekdaysIn } from './clock.js?v=lens6';
+import { buildPassages, footerFacts } from './passages.js?v=lens6';
+import { hostOf, mentions, pickFacts } from './external.js?v=lens6';
 
 const LABEL_MAP = {
   location: '위치',
@@ -22,6 +21,16 @@ const LABEL_MAP = {
   hours: '운영시간',
   'dress code': '복장 규정',
   price: '가격',
+};
+
+const DAY_NAMES = {
+  월: 'Monday',
+  화: 'Tuesday',
+  수: 'Wednesday',
+  목: 'Thursday',
+  금: 'Friday',
+  토: 'Saturday',
+  일: 'Sunday',
 };
 
 function stripPoliteFluff(s) {
@@ -65,7 +74,9 @@ function normalizeRowText(row) {
   return stripPoliteFluff(s);
 }
 
-function detectEntityType(allText, url) {
+function detectEntityType(allText, url, title = '') {
+  if (!/레스토랑|다이닝|홍연/.test(title) && /호텔|리조트|hotel|resort/i.test(title))
+    return { schemaType: 'Hotel', categoryKo: '호텔 · 리조트' };
   if (/치과|병원|의원|진료|원장|환자|clinic|dental|hospital/i.test(allText)) {
     return { schemaType: 'MedicalClinic', categoryKo: '병의원 · 의료기관' };
   }
@@ -83,20 +94,57 @@ function detectEntityType(allText, url) {
   return { schemaType: 'WebPage', categoryKo: new URL(url).hostname };
 }
 
-function extractEntityProfile(source, parsed, structuredLines) {
+// Name a schedule row by what it describes. A break noted in brackets, such as
+// "(점심시간 13:00-14:00)", does not make the whole row a lunch service.
+export function operationLabel(text) {
+  const s = String(text || '');
+  const heading = s.split(/\s[|·]\s/)[0];
+  const body = s.replace(/\([^)]*\)/g, ' ');
+  const lunch = /점심(?!\s*시간)|중식/.test(body);
+  const dinner = /저녁/.test(body);
+  if (lunch !== dinner) return lunch ? '점심 운영' : '저녁 운영';
+  return /야간/.test(heading) ? '야간 운영' : '운영 정보';
+}
+
+// Other names the page gives itself in its structured data.
+function otherNames(parsed, name) {
+  const squash = (s) => String(s).toLowerCase().replace(/\s+/g, '');
+  const names = [];
+  for (const node of parsed.telemetry.jsonLdNodes || []) {
+    if (!node?.name || !squash(name).includes(squash(node.name))) continue;
+    for (const alias of [node.alternateName].flat())
+      if (typeof alias === 'string' && squash(alias) !== squash(name) && !names.includes(alias))
+        names.push(alias.trim());
+  }
+  return names.slice(0, 5);
+}
+
+function extractEntityProfile(source, parsed, structuredLines, heading) {
   const fullCore = structuredLines.map((l) => l.text).join('\n');
   const titleRow =
-    parsed.telemetry.title || structuredLines.find((l) => l.isTitle)?.text || new URL(source.url).hostname;
-  const cleanName = titleRow.split('|')[0].trim();
+    parsed.telemetry.title || heading || new URL(source.url).hostname;
+  const cleanName =
+    titleRow
+      .split('|')[0]
+      .replace(/\s+[-–]\s+(?:공식\s*)?(?:홈페이지|웹\s*사이트)\s*$/, '')
+      .replace(/^[\s:;.,~*|■◆★☆▶-]+|[\s:;,~*|■◆★☆◀-]+$/g, '')
+      .replace(/에\s*오신\s*(?:것을|걸)\s*환영합니다[.!]?$/, '')
+      .trim() || titleRow;
+  const aliases = otherNames(parsed, cleanName);
   const { schemaType, categoryKo } = detectEntityType(
     source.format === 'HTML' ? fullCore + ' ' + titleRow : titleRow,
     source.url,
+    titleRow,
   );
 
   // Extract structured slots with exact lineage IDs
-  const findSlot = (re) => structuredLines.find((l) => re.test(l.text));
+  const slots = structuredLines.filter((l) => l.kind !== '질문' && l.text.length <= 240);
+  const findSlot = (re) => slots.find((l) => re.test(l.text));
 
-  const locationLine = findSlot(/(?:위치|주소)\s*·|(?:\d+\s*층|강남구|수성구|군산시|테헤란로)/i);
+  const locationLine =
+    findSlot(/^(?:위치|주소)\s*·/) ||
+    slots.find((l) => l.type === 'place' && /(?:로|길)\s*\d+|\d+\s*층/.test(l.text)) ||
+    findSlot(/\d+\s*층|강남구|수성구|군산시|테헤란로/);
   const directPhoneMatch =
     fullCore.match(
       /(?:직통\s*문의|문의전화|대표전화|상담문의|전화번호)\s*·?\s*((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/i,
@@ -106,17 +154,19 @@ function extractEntityProfile(source, parsed, structuredLines) {
   const dressOrRuleLine = findSlot(/(?:복장 규정|제한|특별약관|정기휴관|휴진|주차안내)/i);
 
   // Operations / Hours / Pricing rows
-  const operations = structuredLines
+  const operations = slots
     .filter(
       (l) =>
-        (l.kind === '표' && source.format === 'HTML') ||
-        /\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}|위약금|입장권/.test(l.text),
+        l.rank !== 3 &&
+        ((l.kind === '표' && source.format === 'HTML') ||
+          l.type === 'closed' ||
+          /\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}|위약금|입장권/.test(l.text)),
     )
     .slice(0, 6);
   const opSet = new Set(operations.map((o) => o.text));
 
   // Exception & Warning Guardrails (deduplicated from operations so UI stays crisp!)
-  const exceptions = structuredLines
+  const exceptions = slots
     .filter(
       (l) =>
         !opSet.has(l.text) &&
@@ -139,6 +189,10 @@ function extractEntityProfile(source, parsed, structuredLines) {
     footerPhones.find((p) => directPhone && p.replace(/\D/g, '') !== directPhone.replace(/\D/g, '')) || null;
 
   // Generate Answer-Ready FAQ pairs directly grounded in extracted facts
+  const own = structuredLines
+    .filter((l) => l.qa)
+    .slice(0, 12)
+    .map((l) => ({ ...l.qa, sourceIds: l.ids, origin: 'page' }));
   const faqs = [];
   const dinnerLine = operations.find((o) => /저녁|야간|동절기/i.test(o.text));
   if (dinnerLine) {
@@ -176,13 +230,20 @@ function extractEntityProfile(source, parsed, structuredLines) {
     });
   }
 
-  // Build OpeningHoursSpecification from detected time patterns
+  // Questions the page answers itself come first. Generated ones fill in when it has few.
+  for (const f of faqs) f.origin = 'generated';
+  if (own.length >= 3) faqs.length = 0;
+  faqs.unshift(...own);
+
+  // Build OpeningHoursSpecification from detected time patterns. A break is not an opening.
   const openingHours = [];
   for (const op of operations) {
     const tm = op.text.match(/(\d{1,2}:\d{2})\s*[-~]\s*(\d{1,2}:\d{2})/);
-    if (tm) {
+    if (tm && !/^(?:점심|저녁)?\s*(?:식사|휴게|휴식|브레이크|점심)\s*(?:타임|시간)/.test(op.text)) {
+      const days = /매일|연중무휴/.test(op.text) ? [...'월화수목금토일'] : [...weekdaysIn(op.text)];
       openingHours.push({
         '@type': 'OpeningHoursSpecification',
+        ...(days.length ? { dayOfWeek: days.map((d) => DAY_NAMES[d]) } : null),
         description: op.text,
         opens: tm[1],
         closes: tm[2],
@@ -199,6 +260,7 @@ function extractEntityProfile(source, parsed, structuredLines) {
     description: parsed.telemetry.description || structuredLines.find((l) => l.rank === 2)?.text || cleanName,
     inLanguage: 'ko-KR',
   };
+  if (aliases.length) primaryNode.alternateName = aliases;
   if (directPhone) primaryNode.telephone = directPhone;
   if (locationLine)
     primaryNode.location = { '@type': 'Place', name: locationLine.text.replace(/^위치\s*·\s*/, '') };
@@ -234,6 +296,7 @@ function extractEntityProfile(source, parsed, structuredLines) {
 
   return {
     name: cleanName,
+    aliases,
     categoryKo,
     schemaType,
     url: source.url,
@@ -251,83 +314,104 @@ function extractEntityProfile(source, parsed, structuredLines) {
   };
 }
 
+// source.external holds outside pages, { url, title, checkedAt, text, passages }.
+function gatherExternal(pages, profile, ownText) {
+  const out = [];
+  for (const page of pages || []) {
+    if (!page.passages?.length || !mentions(page.text, profile)) continue;
+    const said = ownText + '\n' + out.map((e) => e.text).join('\n');
+    const { url, title, checkedAt } = page;
+    out.push(...pickFacts(page.passages, said, profile, { url, title, checkedAt }));
+  }
+  return out;
+}
+
 export function optimizeForWebforAI(source, parsedA, options = {}) {
   const t0 = performance.now();
   const rows = parsedA.rows;
 
-  // Stage 1: Strip global nav, headers, footers, duplicate UI chrome
-  const coreOnly = rows.filter((r) => !r.nav && !r.footer && r.zone !== 'ldjson');
-  const usable = options.trim === false ? rows : coreOnly.length >= 3 ? coreOnly : rows.filter((r) => !r.nav);
-  const removedNavFooter = rows.length - usable.length;
-
+  // Stage 1: Strip navigation, page furniture and legal footers. Hours, address, parking and
+  // phone lines that appear only in the footer are facts, so they stay.
+  const trim = options.trim !== false;
+  const core = rows.filter((r) => !r.nav && !r.footer && r.zone !== 'ldjson');
+  const base = core.length >= 3 ? core : rows.filter((r) => !r.nav && r.zone !== 'ldjson');
+  const headings = rows.filter((r) => r.footer && r.kind === '제목');
+  const facts = base === core ? footerFacts(rows, core) : [];
+  const usable = trim ? [...base, ...facts, ...(facts.length ? headings : [])].sort((a, b) => a.id - b.id) : rows;
   const titleRow = usable.find((r) => r.kind === '제목') || rows[0];
+
+  // Stage 2: Build passages that carry their own name, value and conditions.
   const seen = new Set();
-  const out = [];
-  let dupRemoved = 0;
-
-  for (const row of usable) {
-    // Skip meaningless UI button labels
-    if (
-      options.trim !== false &&
-      /^(자세히 보기|다이닝예약|목록|인쇄하기|다운로드|닫기|매장 이미지|객실 개요|메뉴 자세히 보기|본문 바로가기)$/i.test(
-        row.text,
-      )
-    ) {
-      dupRemoved++;
-      continue;
-    }
-    const text = options.labels === false ? row.text : normalizeRowText(row);
-    const key = text.toLowerCase().replace(/\s+/g, '');
-    if (!key || (options.trim !== false && seen.has(key))) {
-      dupRemoved++;
-      continue;
-    }
+  const compact = [];
+  const passages = trim
+    ? buildPassages(usable, options.labels === false ? (r) => r.text : normalizeRowText, titleRow)
+    : usable
+        .filter((r) => r !== titleRow)
+        .map((r) => ({
+          text: options.labels === false ? r.text : normalizeRowText(r),
+          label: '',
+          ids: [r.id],
+          kind: r.kind,
+          rank: r.kind === '표' || r.kind === '항목' ? 1 : 3,
+          type: null,
+        }));
+  for (const item of passages) {
+    if (options.labels === false) item.label = '';
+    const key = item.text.toLowerCase().replace(/\s+/g, '');
+    if (!key || (trim && seen.has(key))) continue;
     seen.add(key);
-
-    const isTitle = row === titleRow;
-    const isTableOrItem = row.kind === '표' || row.kind === '항목';
-    const hasFact = VALUE_RE.test(text) || RULE_RE.test(text);
-    const rank = isTitle ? 0 : isTableOrItem ? 1 : hasFact ? 2 : 3;
-
-    // Keep core factual & operational rows; drop low-signal repetitive ad/banner fluff if we have rich facts
-    out.push({
-      text,
-      kind: row.kind,
-      ids: [row.id],
-      rank,
-      isTitle,
-    });
+    compact.push(item);
   }
 
-  // Sort by machine-priority: Identity Title (0) -> Structured Table/Item Facts (1) -> Rules/Exceptions (2) -> Concise Descriptions (3)
-  const factCount = out.filter((r) => r.rank === 1 || r.rank === 2).length;
-  if (factCount > 0 && options.prioritize !== false) {
-    out.sort((a, b) => a.rank - b.rank || a.ids[0] - b.ids[0]);
-  }
+  // Stage 3: Facts first, then rules and answers, then descriptions.
+  const factCount = compact.filter((r) => r.rank <= 2).length;
+  const sorted = factCount > 0 && options.prioritize !== false;
+  if (sorted) compact.sort((a, b) => a.rank - b.rank || a.ids[0] - b.ids[0]);
+  const kept = new Set(compact.flatMap((r) => r.ids).concat(titleRow ? titleRow.id : []));
+  const removedNavFooter = rows.filter((r) => !kept.has(r.id) && (r.nav || r.footer || r.zone === 'ldjson')).length;
+  const dupRemoved = Math.max(0, rows.length - kept.size - removedNavFooter);
 
-  // Limit verbose rank-3 marketing copy when rich facts exist
-  const compact =
-    options.trim !== false && factCount >= 4 ? out.filter((r, i) => r.rank <= 2 || i < 12) : out;
+  const profile = extractEntityProfile(source, parsedA, compact, titleRow?.text);
 
-  const profile = extractEntityProfile(source, parsedA, compact);
-
-  // Build Semantic Markdown lines + 1:1 Lineage Array
-  const mdLines = [];
-  const lineage = [];
-
-  mdLines.push(`# ${profile.name}`);
-  lineage.push(titleRow ? [titleRow.id] : [1]);
-
-  if (profile.categoryKo) {
-    mdLines.push(`- 분류 · ${profile.categoryKo} (${profile.schemaType})`);
-    lineage.push(titleRow ? [titleRow.id] : [1]);
-  }
-
+  // Semantic Markdown with one lineage entry per line. Group headings have none.
+  const mdLines = ['# ' + profile.name];
+  const top = titleRow ? [titleRow.id] : [1];
+  const lineage = [top];
+  const push = (line, ids) => {
+    mdLines.push(line);
+    lineage.push(ids);
+  };
+  push('- 분류 · ' + profile.categoryKo + ' (' + profile.schemaType + ')', top);
+  if (profile.aliases.length && trim)
+    push(
+      '- 다른 이름 · ' + profile.aliases.join(' · '),
+      rows.filter((r) => r.zone === 'ldjson' && /alternateName/.test(r.text)).map((r) => r.id),
+    );
+  const GROUPS = { 1: '## 핵심 정보', 2: '## 이용 조건과 질문', 3: '## 본문 안내' };
+  let rank = 0;
   for (const item of compact) {
-    if (item.isTitle) continue;
-    const prefix = item.kind === '제목' ? '## ' : '- ';
-    mdLines.push(prefix + item.text);
-    lineage.push(item.ids);
+    if (sorted && trim && item.rank !== rank) push(GROUPS[(rank = item.rank)], null);
+    const line = item.label && !item.text.startsWith(item.label) ? item.label + ' · ' + item.text : item.text;
+    push('- ' + line, item.ids);
+  }
+  if (trim) push('- 출처 · ' + source.url + (source.checkedAt ? ' (확인일 ' + source.checkedAt + ')' : ''), top);
+
+  // Outside facts go last, under their own heading, each with the site it came from.
+  const external = trim ? gatherExternal(source.external, profile, mdLines.join('\n') + '\n' + parsedA.fullText) : [];
+  const sources = [];
+  if (external.length) {
+    push('## 외부 출처 정보', null);
+    for (const item of external) {
+      sources[mdLines.length] = item.source;
+      push(
+        '- ' +
+          (item.label && !item.text.startsWith(item.label) ? item.label + ' · ' : '') +
+          item.text +
+          (item.note ? ' (' + item.note + ')' : '') +
+          ' (외부 출처: ' + hostOf(item.source.url) + ')',
+        [],
+      );
+    }
   }
 
   const markdownRaw = mdLines.join('\n');
@@ -356,6 +440,10 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
     raw: markdownRaw,
     size: markdownBytes,
     lineage,
+    sources,
+    entries: compact,
+    external,
+    checkedAt: source.checkedAt || '',
     sourceRows: rows,
     removedRows: removedNavFooter + dupRemoved,
     removedNavFooter,
