@@ -340,7 +340,8 @@ test('colloquial, synonym, and purpose queries retrieve top-1 and compute age/pr
   const ask = (task) => runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task, profile });
 
   assert.match(ask('강아지 데리고 묵을 수 있나요?').evidence[0].text, /반려동물/);
-  assert.match(ask('아기침대 공짜로 빌릴 수 있나요?').evidence[0].text, /무료/);
+  // The hotel says nothing about a crib. A row that only says "free" is about something else.
+  for (const q of ['아기침대 공짜로 빌릴 수 있나요?', '아기 침대 빌릴 수 있어요?']) assert.equal(ask(q).evidence.length, 0, q);
   assert.match(ask('150명 세미나나 워크숍 할 수 있는 홀이 있나요?').evidence[0].text, /그레이트 홀/);
   assert.match(ask('지하철 타고 걸어가면 얼마나 걸려요?').evidence[0].text, /역삼역/);
   assert.match(ask('늦게 퇴실하면 추가 요금이 얼마예요?').evidence[0].text, /체크아웃/);

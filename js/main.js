@@ -604,7 +604,9 @@ function showFinding(ds) {
   box.querySelector('p').textContent = same
     ? b.answer
     : !left && !right
-      ? '두 문서에서 관련 구절을 찾지 못했습니다.'
+      ? a.near?.length || b.near?.length
+        ? '답을 확정할 근거가 없어 가까운 구절만 표시했습니다.'
+        : '두 문서에서 관련 구절을 찾지 못했습니다.'
       : '두 문서에서 찾은 구절과 답변을 대조해 보세요.';
   const go = box.querySelector('button');
   go.hidden = !left && !right;

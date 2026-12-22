@@ -2,6 +2,7 @@ import chromium from '@sparticuz/chromium';
 import puppeteer from 'puppeteer-core';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
+import { isBlockedPage } from '../js/engine/blocked.js';
 import { validate, failure } from '../lib/public-web.js';
 import { createQuota } from '../lib/quota.js';
 import { createCaptureApi } from '../lib/capture-api.js';
@@ -72,9 +73,8 @@ async function render(url, ownHost) {
     await page.waitForNetworkIdle({ idleTime: 440, concurrency: 2, timeout: 3200 }).catch(() => {});
     const finalUrl = new URL(page.url());
     validate(finalUrl);
-    const title = await page.title();
-    if (/access denied|just a moment|403 forbidden|captcha|접근이 제한|보안 확인/i.test(title))
-      throw failure(422, 'PAGE_UNAVAILABLE');
+    // The notice of a bot wall is not the page.
+    if (isBlockedPage(await page.content().catch(() => ''))) throw failure(422, 'PAGE_BLOCKED');
     const view = await mainView(page);
     const scenes = [];
     let size = 0;
@@ -111,6 +111,8 @@ async function render(url, ownHost) {
       if (pos.offset >= pos.max - 30) break;
     }
     if (!scenes.length) throw failure(422, 'EMPTY_CAPTURE');
+    // Some walls appear only after the scripts have run.
+    if (isBlockedPage(await page.content().catch(() => ''))) throw failure(422, 'PAGE_BLOCKED');
     const snapshot = await view.frame.evaluate(renderedSnapshot).catch(() => null);
     const renderedHtml = snapshot?.textLen >= 40 ? snapshot.html : '';
     return { url: finalUrl.href, width, height, scenes, ...(renderedHtml ? { renderedHtml } : null) };

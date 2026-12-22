@@ -123,7 +123,7 @@ export function renderTokenAndCostSection({ tokens, uiState, onCostChange, onDow
       <span class="bento-num">0${idx + 1}</span>
       <div>
         <h4>${esc(m.name)}</h4>
-        <span class="enc">${esc(m.encoding)} · $${m.inputPricePer1M}/1M</span>
+        <span class="enc">${esc(m.encoding)} · $${m.inputPricePer1M}/1M${m.longPrompt ? ` (${m.longPrompt.over / 10_000}만 토큰 초과 $${m.longPrompt.inputPricePer1M})` : ''}</span>
       </div>
       <div class="tok-line">
         <span>원본 전체</span>

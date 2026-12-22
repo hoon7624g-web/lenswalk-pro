@@ -41,7 +41,9 @@ function renderAnswerAndRisks(armResult, armIndex, onInspect) {
   sec.appendChild(prose);
 
   // Clean inline metadata line (no bulky boxed pills!)
-  if (armResult.calc || armResult.evidence?.length) {
+  // Without a firm answer the closest rows can still be opened in the source.
+  const cited = armResult.evidence?.length ? armResult.evidence : armResult.near || [];
+  if (armResult.calc || cited.length) {
     const metaLine = document.createElement('div');
     metaLine.className = 'answer-meta-line';
     if (armResult.calc) {
@@ -50,12 +52,12 @@ function renderAnswerAndRisks(armResult, armIndex, onInspect) {
       calc.textContent = armResult.calc;
       metaLine.appendChild(calc);
     }
-    if (armResult.evidence?.length) {
-      for (const ev of armResult.evidence) {
+    if (cited.length) {
+      for (const ev of cited) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'cite-link';
-        btn.textContent = `${ev.external ? originOf(ev.external) + ' ' + hostOf(ev.external.url) : '근거'} ${ev.id}행 · ${ev.text.slice(0, 56)}${ev.text.length > 56 ? '…' : ''}`;
+        btn.textContent = `${ev.external ? originOf(ev.external) + ' ' + hostOf(ev.external.url) : armResult.evidence?.length ? '근거' : '가까운 구절'} ${ev.id}행 · ${ev.text.slice(0, 56)}${ev.text.length > 56 ? '…' : ''}`;
         btn.onclick = () => onInspect?.(armIndex, ev.id);
         metaLine.appendChild(btn);
       }
