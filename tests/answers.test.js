@@ -95,6 +95,47 @@ test('without a firm answer the unknown word is named and the closest rows are o
   assert.equal(none.answer, '문서에서 이 질문에 답할 근거를 찾지 못했습니다.');
 });
 
+test('the purpose of a visit is a detail, the thing that is asked for is not', () => {
+  const hall = site(['# 솔빛 한식당', '- 예약 전화 · 02-300-4000', '- 복장 · 슬리퍼와 운동복 차림은 입장 제한', '- 룸 · 8인실 3개', '- 영업시간 · 매일 11:30-21:00']);
+  const r = hall('상견례 모임 시 예약 전화번호와 복장 규정을 알려 주세요.');
+  assert.match(r.answer, /02-300-4000/);
+  assert.match(r.answer, /슬리퍼/);
+  assert.match(r.answer, /‘상견례’, ‘모임’에 대한 별도 안내는 문서에 없습니다/);
+  // Asked for itself, it is still missing. So is any other unknown condition.
+  assert.equal(hall('상견례 코스가 있나요?').evidence.length, 0);
+  assert.equal(hall('반려견 동반 시 룸을 쓸 수 있나요?').evidence.length, 0);
+});
+
+test('a question about several things keeps the phone number and drops an invitation to ask', () => {
+  const clinic = site([
+    '# 하늘치과', '- 안내 · 하늘치과 AI 도우미입니다. 대표원장 약력, 주차, 전화 상담 무엇이든 물어보세요.', '- 전화 · 02-500-6000',
+    '- 의료진 · 홍길동 대표원장, 통합치의학과 전문의', '- 주차 · 건물 지하 2시간 무료', '- 주차 안내 · 만차 시 옆 건물 주차장 이용',
+  ]);
+  const r = clinic('대표원장님 성함과 전화번호, 주차 가능 여부를 알려 주세요.');
+  for (const part of [/홍길동/, /02-500-6000/, /지하 2시간 무료/]) assert.match(r.answer, part);
+  assert.doesNotMatch(r.evidence[0].text, /물어보세요/);
+  // The particle is not shown as part of an unknown word.
+  assert.match(clinic('스케일링과 주차 되나요?').answer, /‘스케일링’/);
+});
+
+test('a question about the hour is answered by a row that has one', () => {
+  const deli = site(['# 솔빛 호텔', '- 델리 주차 · 이용객 1시간 무료', '- 델리 위치 · 1층 로비 옆', '- 델리 운영시간 · 일-목 08:00-21:00, 금-토 08:00-22:00', '- 체크인 · 15:00부터', '- 체크아웃 · 12:00까지', '- 객실 · 스탠다드 룸 40㎡']);
+  assert.match(deli('불금에 델리 몇 시까지 해요?').evidence[0].text, /22:00/);
+  assert.match(deli('방은 몇 시부터 들어갈 수 있나요?').evidence[0].text, /체크인/);
+  assert.match(deli('방은 몇 시까지 비워야 하나요?').evidence[0].text, /체크아웃/);
+  const tour = site(['# 온천 여행 상품', '- 특가 · 지금 예약하면 7% 할인, 선착순 마감', '- 상품가격 · 성인 1,000,000원']);
+  assert.equal(tour('온천 여행 상품 이용 시간과 마감 시각은 언제인가요?').evidence.length, 0);
+});
+
+test('everyday wording of seats, calls and meal times is understood', () => {
+  const diner = site(['# 달빛 식당', '- 좌석 · 총 90석', '- 직통 전화 · 02-700-8000', '- 위치 · 지하철 2호선 출구에서 도보 3분', '- 점심 · 매일 11:30-14:30 (입장 마감 13:30, 주문 마감 14:00)', '- 저녁 · 매일 17:30-21:30 (입장 마감 20:30, 주문 마감 21:00)']);
+  assert.match(diner('몇 명까지 앉을 수 있어요?').evidence[0].text, /90석/);
+  assert.match(diner('자리 문의하려면 어디로 걸어야 하죠?').evidence[0].text, /02-700-8000/);
+  assert.match(diner('역에서 걸어서 얼마나 걸려요?').evidence[0].text, /도보 3분/);
+  assert.match(diner('점심에 2시 10분쯤 가면 주문 받아 주나요?').answer, /마감은 14:00.*10분 늦어/);
+  assert.match(diner('저녁에 8시쯤 가도 되나요?').answer, /마감은 20:30.*30분 남습니다/);
+});
+
 test('the notice of a bot wall is not taken for the page', () => {
   const wall = (title) =>
     `<html><head><noscript><title>${title}</title></noscript></head><body><h1>Pardon Our Interruption</h1><p>As you were browsing something about your browser made us think you were a bot.</p></body></html>`;

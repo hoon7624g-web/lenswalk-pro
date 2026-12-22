@@ -75,6 +75,9 @@ const SAME = [
   ['싱글차지', '싱글', '독실', '혼자'],
 ];
 
+// "문의하려면 어디로 걸어야 하죠?" is a call, not a walk.
+const CALL = /(?:전화|문의|연락|예약)[^?]*(?:어디|몇\s*번)[^?]*(?:걸어|걸면|거나|거는)/;
+
 // Everyday phrases for something the page calls by another name. A phrase marked true only helps
 // the search: the document may well not have it, and that alone is no reason to refuse.
 const PHRASES = [
@@ -93,6 +96,10 @@ const PHRASES = [
   [/침대\s*(?:를|을)?\s*(?:하나|한\s*개|1개)?\s*(?:더|추가)/, '엑스트라 베드', true, '침대'],
   [/일찍\s*(?:도착|체크인|들어|입실)/, '얼리', true],
   [/통화|번호/, '전화', true],
+  [CALL, '전화', true, '자리'],
+  [/앉(?:을|아|으)/, '좌석', true],
+  [/방(?:은|을|에|이)?\s[^?]*몇\s*시[^?]*(?:들어|입실)|몇\s*시[^?]*방에\s*들어/, '체크인', true, '객실'],
+  [/방(?:은|을|에서|이)?\s[^?]*몇\s*시[^?]*(?:나가|나와|빼|비워|비우)/, '체크아웃', true, '객실'],
   [/자리[^?]*잡/, '예약', true, '자리'],
   [/(?:빌리|빌려|빌릴)/, '대여', true],
   [/돌려\s*(?:주|줄|줘)/, '반납', true],
@@ -114,7 +121,7 @@ const FRAME = new Set(
   혹은 그리고 아니면 또는 그럼 그러면 정말 진짜 아예 전부 다른 이런 그런 저런 이거 그거 저거 여기 거기 저기 이곳 그곳 우리 저희 제가 본인 사람
   부모님 엄마 아빠 아들 남편 아내 친구 가족 손님 일행 고객 방문객 오늘 내일 모레 이번 다음 하루 당일 때문 필요 상관 문제 사항 종류 절차 순서 날짜
   기간 금액 거리 요일 장소 곳 자세 간단 쉽게 반드시 대략 원래 각각 최대 최소 최소한 동안 이후 이전 전에 후에 사이 중간 마지막 처음 규모 총
-  번호 이름 명칭 추가 하나 둘 셋 여러 조금 잠깐 계속 매번 혼자서 직통 공식 대표 관련해서 개인 별도로 비싼 저렴한 싼 큰 작은 좋은 많은 가까운 빠른 매운 괜찮
+  번호 이름 성함 존함 성명 명칭 추가 하나 둘 셋 여러 조금 잠깐 계속 매번 혼자서 직통 공식 대표 관련해서 개인 별도로 비싼 저렴한 싼 큰 작은 좋은 많은 가까운 빠른 매운 괜찮
   건가 건지 뭐 뭔가 뭔가요 결론 이동 지인 핵심내용 신분 이용 사용 제공 포함 불포함 운영 진행 방문 도착 출발 신청 결제 구매 준비 시작 종료 입장 착용 상담
   얼마야 얼마짜리 며칠짜리 중에 도중 다시 또 내가 네가 나는 번째 첫번째 매달 매주 그날 전날 다음날 셋이 둘이 넷이 셋이서 둘이서 말고 말고도 궁금 원하 항목 합쳐 통째 초순 중순 하순 이브
   한 두 세 네 다섯 여섯 일곱 여덟 아홉 열 스무 스물 서른 마흔 쉰 닷새 엿새 이레 열흘 하루 이틀 사흘 나흘
@@ -146,12 +153,18 @@ const CASUAL_END = /[겨려져켜쳐춰워와줘봐해돼어아여]$/;
 // "안고", "넘게", "넣어주기도", "다니는"
 const ADVERBIAL =
   /^(?:안|끌|들|업|놓|끼|메|싣|맡기|챙기|모시|태우)고$|^(?:넘|싸|크|작|짧|길|늦|빠르|이르|쉽|편하|비싸|저렴하)게$|(?:주|시|하|가|오|보|먹|쓰|타|받|넣|맡기)기(?:도|는|까지)$|[니기]는$/;
+// Why someone visits. "상견례 모임 시 전화번호" asks for the number, which holds for any visit.
+const OCCASION = /^(?:상견례|모임|회식|돌잔치|칠순|환갑|생일|기념일|데이트|접대|송년회|신년회|동창회|뒤풀이)$/;
+// "받아 주나요", "봐 주세요": a verb in front of its helper. "영어 봐 주나요" is not.
+const HELPED = /[아여해워와려겨져춰쳐켜봐줘써꿔둬]$/;
+const HELPED_NOUN = /(?:국어|영어|언어|본어|아어|유아|소아|육아|치아|장어|연어|문어|상어|대여|참여|급여|이해|오해|피해)$/;
+const HELPER = /^(?:주|줘|줄|보|봐|볼|드리|드려|놓|둬|버리)/;
 const NUMERAL = /^(?:열|스물|서른|마흔|쉰)?(?:한|두|세|네|하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉)$|^(?:열|스무|스물|서른|마흔|쉰)$/;
 const AFTER_VERB = /^(?:수|데(?!리|려)|때|땐|곳|거|건|걸|것|게|만한|줄|텐데|예정|정도)/;
 const BACKGROUND = /(?:[는은인한던]데|어서|아서|려서|여서|워서|져서|파서|라서|니까)$/;
 const PARTICLE_AFTER_ONE = /^[가-힣](?:은|는|을|를)$/;
 const ONE_CHAR = /^(?:이(?=[가는도])|반|날|달|방|물|밤|낮|층|석|명|살|도|시|분|일|월|년|원|개|곳|때|수|것|안|밖|앞|뒤|위|홀|길|책|표|차|애|데|때|딸|약|술|옷|짐|돈|팁|불|문|밥|국|몸|키|손|발|눈|빵|산|강|숲|역|집|말|권|장|대|번|주|셋|둘|넷|회|박|인|세|잔|벌|쪽)(?:이|가|의|에|와|과|로|도|만)$/;
-const KEEP_END = /(?:나이|어린이|와이파이|높이|길이|깊이|놀이|종이|정상가|특가|추가|불가|휴가|사우나|세미나|바나나|코로나|무료|유료|진료|취소|주소|장소|숙소|업소|취소료|도보|주차비|아기|강아지|온도|속도|지도|제주도|각도|순서|도서|부서|피서|증서|신분증|아이|경로|통로|도로|진로|산책로|미로)$/;
+const KEEP_END = /(?:나이|어린이|와이파이|높이|길이|깊이|놀이|종이|정상가|특가|추가|불가|휴가|사우나|세미나|바나나|코로나|무료|유료|진료|취소|주소|장소|숙소|업소|취소료|도보|주차비|아기|강아지|온도|속도|지도|제주도|각도|순서|도서|부서|피서|증서|신분증|아이|경로|통로|도로|진로|산책로|미로|소아과|피부과|정신과|안과|내과|외과|치과|학과|효과|결과|성과)$/;
 const UNIT = /^(?:제?\d+(?:[.,]\d+)?(?:시간|시|분|일|월|년|세|살|개월|명|인|석|개|층|원|만원|엔|%|박|권|대|번|m|미터|km|kg|호|기|회|주|평|인용|인실|실)?(?:반|전|후|정도|이상|이하|미만|씩|차)?(?:인데|인|엔|이면|이나|이서|이랑|이|은|는|을|를|에|의|도|만|까지|부터|으로|로|짜리|쯤)?|(?:[월화수목금토일]요일|평일|주말|공휴일)(?:은|는|이|에|엔|에는|에도|도|만|의|마다|까지|부터|이나|에만)?)$/;
 
 const ENDINGS = '에서는 에서도 에선 까지는 까진 부터는 부턴 에서 에는 엔 한테 에도 에게 까지 부터 으로 이랑 랑 이라도 라도 이나 하고 보다 처럼 만큼 마다 씩 들은 들을 들의 들도 들이 좀요 요'.split(' ');
@@ -190,6 +203,7 @@ export function readQuestion(question) {
     if (UNIT.test(word) || COUNTER.test(word) || NUMERAL.test(word)) return;
     if (!NOT_VERB.test(word) && (ADVERBIAL.test(word) || (i === raw.length - 1 && i > 0 && CASUAL_END.test(word) && !HADA.test(word)))) return;
     const next = raw[i + 1] || '';
+    if (HELPED.test(word) && HELPER.test(next) && !NOT_VERB.test(word) && !HELPED_NOUN.test(word)) return;
     // "타지에서 온 어른", "덩치 큰 차", "찜질 말고" and "몇 레인" describe something else.
     if (/에서$/.test(word) && /^(?:온|오신|오는|왔)/.test(next)) return;
     if (/^(?:말고|큰|작은|많은|적은|좋은|높은|낮은|넘는|넘은)$/.test(next) && i < raw.length - 2) return;
@@ -209,10 +223,11 @@ export function readQuestion(question) {
     text = text.replace(/히$/, '');
     if (PEOPLE.test(text) && /^(?:\d|(?:한|두|세|네|다섯|하나|둘|셋|넷)$)/.test(next)) return;
     if (/(?:가능|여부)$/.test(text)) text = text.replace(/(?:가능|여부)$/, '');
-    if (text.length > 1 && !found.some((x) => x.text === text)) found.push({ text, act, background: i <= cut, where, word: stripEnding(word) === text ? word.replace(/(?<=..)(?:은|는|이|가|을|를|도|만)$/, '') : text });
+    const occasion = OCCASION.test(text) && (/(?:때|에|로)$/.test(word) || /^(?:시|때|날|자리|겸)/.test(next) || OCCASION.test(stripEnding(next)));
+    if (text.length > 1 && !found.some((x) => x.text === text)) found.push({ text, act, background: i <= cut, where: where || occasion, occasion, word: word !== text && stripEnding(word) === text ? word.replace(/(?<=..)(?:은|는|이|가|을|를|도|만|와|과)$/, '') : text });
   });
   for (const [re, name, hint = false, instead] of PHRASES) {
-    if (!re.test(question)) continue;
+    if (!re.test(question) || (name === '도보' && CALL.test(question))) continue;
     const at = found.findIndex((x) => x.text === instead);
     if (at >= 0) found.splice(at, 1);
     if (!found.some((x) => x.text === name)) found.push({ text: name, act: false, background: false, hint });
