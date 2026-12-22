@@ -69,7 +69,7 @@ async function readPage(url, signal, ownHost) {
   return payload;
 }
 
-const defaultQuota = createQuota({ perVisitor: 60, perDay: 1000, together: 8 });
+const defaultQuota = createQuota({ perVisitor: 120, perDay: 2000, together: 12 });
 
 export function createFetchApi({ quota = defaultQuota } = {}) {
   return async function handler(req, res) {

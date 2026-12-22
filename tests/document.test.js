@@ -12,6 +12,8 @@ import { discoverSubpages, pagesFromFindings, sourceList } from '../js/engine/ga
 import { readFindings, research } from '../js/engine/research.js?v=lens6';
 import { describeQuestionPipeline, suggestQuestions } from '../js/engine/questions.js?v=lens6';
 import { auditReadability, extractMachineFacts } from '../js/engine/auditor.js?v=lens6';
+import { parseRobotsTxt, probeSiteCrawlers } from '../js/engine/crawler.js?v=lens6';
+import { MODELS as TOKEN_MODELS } from '../js/engine/tokenizer.js?v=lens6';
 import { preparedPages } from '../js/data/josun-palace.js?v=lens6';
 
 const page = (raw, extra = {}) => ({ url: 'https://hotel.example.com/', raw, format: 'Markdown', size: raw.length, ...extra });
@@ -422,4 +424,60 @@ test('discoverSubpages prioritizes operational same-site links and skips auth/ex
   assert.equal(links.length, 3);
   assert.ok(links.every((l) => l.url.startsWith('https://resort.example.com/')));
   assert.ok(!links.some((l) => /login|pdf|other\.example/.test(l.url)));
+});
+
+test('parseRobotsTxt and probeSiteCrawlers audit AI bots and reject HTML soft-404 files', async () => {
+  const robots = [
+    '# AI crawler rules',
+    'User-agent: GPTBot',
+    'Disallow: /',
+    '',
+    'User-agent: ClaudeBot',
+    'Disallow: /dining/',
+    'Allow: /dining/public',
+    '',
+    'User-agent: *',
+    'Allow: /',
+    'Sitemap: https://hotel.example.com/sitemap.xml',
+  ].join('\n');
+
+  const atDining = parseRobotsTxt(robots, '/dining/HongYuan.do');
+  assert.equal(atDining.hasRobots, true);
+  assert.deepEqual(atDining.blockedBots, ['GPTBot', 'ClaudeBot']);
+  assert.ok(atDining.allowedBots.includes('OAI-SearchBot') && atDining.allowedBots.includes('Yeti'));
+  assert.deepEqual(atDining.sitemaps, ['https://hotel.example.com/sitemap.xml']);
+
+  const atPublic = parseRobotsTxt(robots, '/dining/public/menu');
+  assert.deepEqual(atPublic.blockedBots, ['GPTBot']);
+
+  const probed = await probeSiteCrawlers('https://hotel.example.com/dining/HongYuan.do', new AbortController().signal, async (u) => {
+    if (u.endsWith('/robots.txt')) return robots;
+    if (u.endsWith('/llms.txt')) return '<!doctype html><html><body>404 Not Found</body></html>';
+    return null;
+  });
+  assert.equal(probed.hasRobots, true);
+  assert.equal(probed.hasSitemap, true);
+  assert.equal(probed.hasLlms, false);
+  assert.deepEqual(probed.blockedBots, ['GPTBot', 'ClaudeBot']);
+
+  const doc = page(HOTEL, { crawler: probed });
+  const parsedA = parseDocument(doc);
+  const { docB, parsedB } = optimizeForWebforAI(doc, parsedA);
+  const audit = auditReadability({
+    docA: doc,
+    parsedA,
+    factsA: extractMachineFacts(parsedA),
+    docB,
+    parsedB,
+    factsB: extractMachineFacts(parsedB),
+  });
+  const crawlerAxis = audit.axes.find((a) => a.id === 'crawler_aux');
+  assert.match(crawlerAxis.aVal, /AI 봇 차단.*GPTBot/);
+  assert.ok(crawlerAxis.aScore < crawlerAxis.bScore);
+  assert.equal(audit.crawler.blockedBots.length, 2);
+});
+
+test('tokenizer model lineup uses Claude Haiku 5.5 and modern models', () => {
+  assert.ok(TOKEN_MODELS.some((m) => m.name.includes('Haiku 5.5')));
+  assert.ok(!TOKEN_MODELS.some((m) => /Sonnet|GPT-4 Turbo/i.test(m.name)));
 });

@@ -4,7 +4,7 @@
 import { icon } from './icons.js?v=lens6';
 import { operationLabel } from '../engine/optimizer.js?v=lens6';
 import { hostOf, originOf } from '../engine/external.js?v=lens6';
-import { buildPage } from '../engine/page.js?v=lens6';
+import { buildDataset, buildPage } from '../engine/page.js?v=lens6';
 import { createVisualStage, renderDomXray } from './visual-stage.js?v=lens6';
 
 const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
@@ -223,6 +223,21 @@ function renderWebforAITabs({
         faq.appendChild(item);
       }
       sheet.appendChild(faq);
+    }
+
+    if (docB.conflicts?.length && !docB.supplied) {
+      const box = document.createElement('div');
+      box.className = 'faq-clean conflict-clean';
+      box.innerHTML = `<div class="faq-clean-label">외부 출처 상충 감지 (${docB.conflicts.length}건 · 공식 우선)</div>`;
+      for (const c of docB.conflicts.slice(0, 6)) {
+        const item = document.createElement('div');
+        item.className = 'faq-row';
+        item.innerHTML = `<div class="fq conflict-q"></div><div class="fa"></div>`;
+        item.querySelector('.fq').textContent = `${c.conflict.note} · ${hostOf(c.source?.url || '') || '외부 출처'}`;
+        item.querySelector('.fa').textContent = c.text;
+        box.appendChild(item);
+      }
+      sheet.appendChild(box);
     }
 
     pane.appendChild(sheet);
@@ -638,17 +653,22 @@ export function renderDualPanels(ctx) {
   footB.querySelector('[data-act="source"]').onclick = () => onInspect?.(1, null, 'source');
   footB.querySelector('[data-act="pack"]').onclick = () =>
     onDownload?.(
-      docB.supplied ? 'document-b.json' : 'webforai-package.json',
+      docB.supplied ? 'document-b.json' : 'webforai-dataset-' + (hostOf(docB.url) || 'page') + '.json',
       JSON.stringify(
-        {
-          url: docB.url,
-          entity: profile.name,
-          schemaType: profile.schemaType,
-          jsonLd: docB.jsonLd,
-          format: docB.format,
-          [docB.format === 'Markdown' ? 'markdown' : 'raw']: docB.raw,
-          llmsTxt: docB.llmsTxt,
-        },
+        docB.supplied
+          ? {
+              url: docB.url,
+              entity: profile.name,
+              schemaType: profile.schemaType,
+              jsonLd: docB.jsonLd,
+              format: docB.format,
+              raw: docB.raw,
+            }
+          : {
+              ...buildDataset(docB),
+              markdown: docB.raw,
+              llmsTxt: docB.llmsTxt,
+            },
         null,
         2,
       ),

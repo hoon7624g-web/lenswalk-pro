@@ -3,6 +3,7 @@
 // Jina Reader (HTML/Markdown), and AllOrigins fallback.
 
 import { decodeText } from './charset.js?v=lens6';
+import { probeSiteCrawlers } from './crawler.js?v=lens6';
 
 const SENSITIVE_PARAM =
   /(?:^|[-_.])(?:token|password|passwd|auth|session|secret|signature|api[-_]?key)(?:$|[-_.])|(?:token|password|secret|signature|api[-_]?key|session[-_]?id)$/i;
@@ -343,6 +344,26 @@ export function needsRenderedFallback(doc) {
   return len < 420 && /(?:id=["'](?:root|app|__next|__nuxt)["']|자바스크립트|enable javascript)/i.test(raw);
 }
 
+async function fetchAuxiliaryText(url, signal) {
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(4500)]);
+  const parsed = new URL(url);
+  if (parsed.origin === location.origin || parsed.hostname.endsWith('.github.io')) {
+    const res = await fetch(url, { signal: timeout, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
+    return res.ok ? await res.text() : null;
+  }
+  if (serverBase() !== null) {
+    const res = await fetch(serverBase() + '/api/fetch?url=' + encodeURIComponent(url), {
+      signal: timeout,
+      cache: 'no-store',
+    });
+    if (res.ok && (res.headers.get('content-type') || '').includes('json')) {
+      const data = await res.json();
+      return typeof data?.body === 'string' ? data.body : null;
+    }
+  }
+  return null;
+}
+
 export async function collectComparison(url, other, signal, progress, existing = null) {
   const stop = new AbortController();
   const shared = AbortSignal.any([signal, stop.signal]);
@@ -351,6 +372,9 @@ export async function collectComparison(url, other, signal, progress, existing =
     ready = true;
     return value;
   });
+  const crawlerProbe = existing?.crawler
+    ? Promise.resolve(existing.crawler)
+    : probeSiteCrawlers(url, shared, fetchAuxiliaryText).catch(() => null);
   const docs = (async () => {
     let first = existing;
     let firstError = null;
@@ -371,7 +395,7 @@ export async function collectComparison(url, other, signal, progress, existing =
     return { first, second, firstError };
   })();
   try {
-    const [{ first: fetchedFirst, second, firstError }, shot] = await Promise.all([docs, capture]);
+    const [{ first: fetchedFirst, second, firstError }, shot, crawler] = await Promise.all([docs, capture, crawlerProbe]);
     shared.throwIfAborted();
     let first = fetchedFirst;
     if (shot.renderedHtml) {
@@ -390,6 +414,7 @@ export async function collectComparison(url, other, signal, progress, existing =
       }
     }
     if (!first) throw firstError || new Error('실시간 페이지를 수집하지 못했습니다.');
+    if (crawler) first.crawler = crawler;
     return { first, second, shot };
   } finally {
     stop.abort();

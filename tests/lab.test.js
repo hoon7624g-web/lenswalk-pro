@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCases, defaults, experiment, suggest } from '../js/engine/lab.js';
-import { snapshot, resume } from '../js/engine/notebook.js';
+import { snapshot, resume, diffFacts } from '../js/engine/notebook.js';
 import { parseDocument } from '../js/engine/parser.js';
 import { operationLabel } from '../js/engine/optimizer.js';
 import { models, runPair, sampleTask, numbered, gradeModelAnswer } from '../js/engine/models.js';
@@ -248,4 +248,11 @@ test('lab computes 6-metric summary and grades model answers while keeping Haiku
   assert.equal(gradeModelAnswer('영업시간은 매일 운영합니다.', ['20:30', '21:00']).status, 'fail');
   assert.equal(gradeModelAnswer('제공된 문서에서 확인할 수 없습니다.', [], true).status, 'pass');
   assert.equal(gradeModelAnswer('수영장 물 온도는 29도입니다.', [], true).status, 'fail');
+});
+test('diffFacts detects added and removed facts across re-verification runs', () => {
+  const prev = '# 리조트\n- 분류 · 호텔 (Hotel)\n- 체크인 · 15:00\n- 조식 · 성인 40,000원\n- 출처 · https://example.com/';
+  const next = '# 리조트\n- 분류 · 호텔 (Hotel)\n- 체크인 · 15:00\n- 조식 · 성인 45,000원\n- 주차 · 투숙객 무료\n- 출처 · https://example.com/';
+  const diff = diffFacts(prev, next);
+  assert.deepEqual(diff.added, ['조식 · 성인 45,000원', '주차 · 투숙객 무료']);
+  assert.deepEqual(diff.removed, ['조식 · 성인 40,000원']);
 });
