@@ -143,7 +143,7 @@ const GENERIC = new Set(
 
 const NOT_VERB = /(?:안내도|표면|장면|전면|후면|평면|지면|서면|도면|단면|쫄면|제한|기한|권한|분할|역할|피해|상해|올해|새해|방해|손해|무제한|필요|개요|수요|주요|중요|냉면|수면|화면|정면|측면|제주도|지도|온도|속도|각도|습도|마을|가을|노을|이불|서울|겨울|거울)$|^라면$/;
 const HADA =
-  /^([가-힣a-z0-9]{2,}?)(?:(?:하|되)(?:나요|면|고|는|는데|는데요|는지|려면|려고|기|시나요|지|거나|며|죠|니|러|던|신|실|여|어|어도|어야|어요|어있나요|세요|셨나요|다면|니까|게)|(?:해|돼)(?:요|도|서|야|야지|야만|주세요|줘요|주나요|주시나요|둘|놓)?|(?:했|됐|하였|되었)(?:나요|는데|어요|을|다면|던)?|(?:할|될)(?:까요|까|게요|지|텐데)?|(?:한|된)(?:가요|데|지|다면|다고)?|합니까|됩니까|합니다|됩니다|받(?:나요|을|고|으면|아요|는|아야|을까요|으려면)?|시(?:키나요|킬))$/;
+  /^([가-힣a-z0-9]{2,}?)(?:(?:하|되)(?:나요|면|면서|고|는|는데|는데요|는지|려면|려고|기|시나요|지|거나|며|죠|니|러|던|신|실|여|어|어도|어야|어요|어있나요|세요|셨나요|다면|니까|게)|(?:해|돼)(?:요|도|서|야|야지|야만|주세요|줘요|주나요|주시나요|둘|놓)?|(?:했|됐|하였|되었)(?:나요|는데|어요|을|다면|던)?|(?:할|될)(?:까요|까|게요|지|텐데)?|(?:한|된)(?:가요|데|지|다면|다고)?|합니까|됩니까|합니다|됩니다|받(?:나요|을|고|으면|아요|는|아야|을까요|으려면)?|시(?:키나요|킬))$/;
 const COPULA = /^([가-힣a-z0-9]{2,}?)(?:이에요|예요|에요|인가요|인가|일까요|일까|이죠|이지요|입니까|입니다|인데요?|이면|이라면|이라서|인지|이고)$/;
 const LIGHT = /^(?:해|돼|되|하|있|없|가|오|와|보|봐|주|줘|쓰|써|내|타|자|먹|마시|받|들|챙기|챙겨|가져|데려|만들|묵)(?:야|야만|도|서|면|려면|고|러|지|죠|지요|는지|을지|던|니)$/;
 const VERB =
@@ -167,6 +167,64 @@ const ONE_CHAR = /^(?:이(?=[가는도])|반|날|달|방|물|밤|낮|층|석|명
 const KEEP_END = /(?:나이|어린이|와이파이|높이|길이|깊이|놀이|종이|정상가|특가|추가|불가|휴가|사우나|세미나|바나나|코로나|무료|유료|진료|취소|주소|장소|숙소|업소|취소료|도보|주차비|아기|강아지|온도|속도|지도|제주도|각도|순서|도서|부서|피서|증서|신분증|아이|경로|통로|도로|진로|산책로|미로|소아과|피부과|정신과|안과|내과|외과|치과|학과|효과|결과|성과)$/;
 const UNIT = /^(?:제?\d+(?:[.,]\d+)?(?:시간|시|분|일|월|년|세|살|개월|명|인|석|개|층|원|만원|엔|%|박|권|대|번|m|미터|km|kg|호|기|회|주|평|인용|인실|실)?(?:반|전|후|정도|이상|이하|미만|씩|차)?(?:인데|인|엔|이면|이나|이서|이랑|이|은|는|을|를|에|의|도|만|까지|부터|으로|로|짜리|쯤)?|(?:[월화수목금토일]요일|평일|주말|공휴일)(?:은|는|이|에|엔|에는|에도|도|만|의|마다|까지|부터|이나|에만)?)$/;
 
+// Verbs are told from things by their shape, not by a list of verbs. A word whose shape fits both
+// stays a thing: refusing is safer than an answer about something the document never mentions.
+const jong = (ch) => (ch ? (ch.charCodeAt(0) - 0xac00) % 28 : 0);
+// ㄲ ㄵ ㄶ ㄷ ㄺ ㄻ ㄼ ㅀ ㅄ ㅅ ㅆ ㅈ ㅊ ㅌ ㅍ ㅎ close verb stems such as 섞-, 찾-, 놓-, hardly ever a noun before 아/어/고.
+const STEM_JONG = new Set([2, 5, 6, 7, 9, 10, 11, 15, 18, 19, 20, 22, 23, 25, 26, 27]);
+const CASE = '(?:은|는|이|가|을|를|의|에|와|과|도|로|만|나|랑|까지|부터|보다|하고)?$';
+const VERBLIKE_NOUN = new RegExp(
+  '(?:[창장금국재잔비사경광권충원공망참통출상선연문변탱빙콩몽최로카부수퇴피예]고|[가무대꽃홍성참집휴번]게|에게|[배고격우염독장심]려|[참대급부기수증투잔관잉]여|(?:타|샤|파|플라|아)워|' +
+    '[언영용단국본장문연광활일불상인남아스투케헤웨도]어|(?:유|소|치|육|생|영|여|리|시)아|(?:실|시|국|원|구|관|사|기)내|강아지|돼지|바구니|가운데|군데)' + CASE,
+);
+// 계약서, 확인서, 안내서: a paper. After 아/어 the same syllable is an ending: 맞춰서, 떨어져서.
+const PAPER_AFTER_OPEN = /(?:안내|소개|명세|게재|결재|공개|허가|평가|참가|인가|교과|사과|보고|신고|원고)서$/;
+const NOT_PAPER = /(?:[여거저]기|어디|이|자|로|에|다|라|며|면|[가-힣]고|서울|부산|인천|대구|대전|광주|제주|공항|현지|일본)서$/;
+const isPaper = (w) =>
+  /^[가-힣]{2,}서$/.test(w) && (PAPER_AFTER_OPEN.test(w) || (!NOT_PAPER.test(w) && (jong(w.at(-2)) > 0 || /[의도류보고구두부수시비지리기]서$/.test(w))));
+const isVerblikeNoun = (w) => VERBLIKE_NOUN.test(w) || isPaper(w.replace(/(?:은|는|이|가|을|를|의|에|와|과|도|로|만|나|랑|까지|부터|하고)$/, '')) || isPaper(w);
+
+// 맞춰, 숨겨, 나눠, 바꿔: a stem joined with 어. 섞여, 찾아, 되어, 누워, 눌러, 골라 as well.
+const JOINED = /[겨켜펴쳐져려여워춰줘둬눠꿔궈봐놔써떠꺼혀며]$|[마모가오하드주보으]셔$|[되띄쉬뛰]어$|(?:보|꺼|끝|겨)내$|(?:들|눌|불|둘|흘|걸|질|굴)러$|(?:골|몰|올|빨|발|잘|말|달)라$/;
+const joined = (w) => w.length > 1 && !VERBLIKE_NOUN.test(w) && (JOINED.test(w) || (/[아어]$/.test(w) && (STEM_JONG.has(jong(w.at(-2))) || (jong(w.at(-2)) === 8 && w.length < 5) || /[남담삼참감]아$|[먹죽]어$/.test(w))));
+const AFTER_JOINED = /(?:서|서도|서는|야|야만|야지|도|다|다가)$/;
+// 미루고, 열고, 떠나기: the syllable in front has to be one that ends a stem.
+const STEM_END = /[리기키히치시지우루르내보오가하되주두나추꾸누쓰크뜨끄트프서사자타여이펴켜세]$/;
+const isStem = (s) => s.length > 0 && jong(s.at(-1)) !== 21 && (jong(s.at(-1)) > 0 ? s.length === 1 || STEM_JONG.has(jong(s.at(-1))) : STEM_END.test(s));
+const GOES = /^(?:가(?:면|는|려|려고|려면|도|서|고|요|야|기|죠|시|거나|자|니|게)?|갈|간|갔.*|오(?:면|는|려|려고|고|시|기|세요|거나)?|올|온|와.*|왔.*|들르.*|들러.*|들를|다니.*|나가.*|나갈|내려.*)$/;
+const DEPENDENT = /^(?:건|거|거예요|것|것도|게|걸|데|데가|분|분이|곳|곳이|날|편)$/;
+const AFTER_NOMINAL = /^(?:(?:직?전|때문|위해|위한)(?:에|에는|엔|에도|까지|에만)?$|좋|편하|편한|힘들|힘든|어렵|어려|쉽|쉬운|싫|불편|시작하)/;
+function isInflected(word, raw, i) {
+  const next = raw[i + 1] || '';
+  const last = word.at(-1);
+  if (!/^[가-힣]+$/.test(word)) return false;
+  if (joined(word)) return true;
+  const base = word.replace(AFTER_JOINED, '');
+  if (base !== word && (joined(base) || (/[서야만지]$/.test(word) && /(?:만|끝|떠|일어|태어|지)나$|(?:^|[아어여와려져])(?:가|내)$|[타해돼]$/.test(base)))) return true;
+  if (/(?:[는은을할될]지|던지)(?:랑|이랑|도|는|가|를|까지)$/.test(word)) return true;
+  if (/(?:으|[가-힣])면서(?:도)?$/.test(word)) return true;
+  if (last === '게') return !/^(?:해|하|되|된|돼)/.test(next) || !/하게$/.test(word);
+  if (last === '고') return isStem(word.slice(0, -1));
+  if (last === '러') return GOES.test(next);
+  if (last === '는') return DEPENDENT.test(next) && isStem(word.slice(0, -1));
+  // 회원이신데 names a person, 무서운데 does not.
+  if (last === '데') return jong(word.at(-2)) === 4 && !/..신데$/.test(word);
+  if (last === '던') return /[이였었았했갔왔하되가오나리기보타자]던$/.test(word);
+  if (jong(last) === 4 && next === '지') return true;
+  // 식기, 감기 and 전기 have a Chinese root, 찾기 has not.
+  if (last === '기') return (STEM_END.test(word.at(-2)) || STEM_JONG.has(jong(word.at(-2))) || /^[먹입놀걸]기$/.test(word)) && [raw[i + 1], raw[i + 2]].some((w, k, a) => w && AFTER_NOMINAL.test(w) && !(k && /기$/.test(a[0] || '')));
+  return false;
+}
+// Adverbs have no ending of their own to go by. They are few, and they never name a thing.
+const ADVERB = new RegExp(
+  '^(?:' +
+    `그냥 너무 아주 매우 꽤 무척 몹시 굉장히 엄청 완전 훨씬 더욱 덜 막 딱 또 아직 벌써 방금 금방 얼른 빨리빨리 천천히 자주 가끔 가끔씩 항상 늘 맨날 주로 거의 겨우 특히 굳이 일부러 억지로 함부로 대충 살짝 한꺼번에 한번에 만약 만약에 만일 어쩌다 아무튼
+    암튼 근데 그런데 그래서 그러니까 하지만 왜 왜냐면 참 되게 도대체 도저히 전혀 별로 딱히 아무래도 차라리 오히려 무조건 절대 절대로 당장 잠시 나중에 서로 스스로 아마 역시 마침 이제 이따 이따가 만큼 만한 뿐 대로 건데 걸로 거라 거면 거라서 뭐가 뭘로 뭐라고 어쩌면 웬만하면`
+      .split(/\s+/)
+      .join('|') +
+    ')$',
+);
+
 const ENDINGS = '에서는 에서도 에선 까지는 까진 부터는 부턴 에서 에는 엔 한테 에도 에게 까지 부터 으로 이랑 랑 이라도 라도 이나 하고 보다 처럼 만큼 마다 씩 들은 들을 들의 들도 들이 좀요 요'.split(' ');
 const COUNTER =
   /^(?:명|분|개|번|장|잔|대|권|살|세|시|일|박|층|석|인|마리|곳|가지|시간|개월|주|달|병|판|줄|벌)(?:이랑|이서|이나|이면|이고|하고|씩|만|도|은|는|이|가|을|를|에|의|로|으로|까지|부터|정도|인데|짜리|쯤)?$/;
@@ -175,7 +233,7 @@ export function stripEnding(word) {
   const end = ENDINGS.find((e) => word.endsWith(e) && word.length - e.length >= (/^[에까부으]/.test(e) ? 1 : 2));
   let t = end ? word.slice(0, -end.length) : word;
   if (t.length >= 3 && !KEEP_END.test(t)) t = t.replace(/(?:은|는|을|를|의|에|와|과|도|만|들|님)$/, '');
-  if (t.length >= 3 && !KEEP_END.test(t)) t = t.replace(/(?:이|가|로|나|서)$/, '');
+  if (t.length >= 3 && !KEEP_END.test(t) && !isPaper(t)) t = t.replace(/(?:이|가|로|나|서)$/, '');
   return t;
 }
 const endsInL = (w) => (w.charCodeAt(w.length - 1) - 0xac00) % 28 === 8;
@@ -197,24 +255,30 @@ export function readQuestion(question) {
     if (pair && next.length > 1 && !UNIT.test(raw[i + 1]) && !VERB.test(raw[i + 1]) && !HADA.test(raw[i + 1]))
       raw.splice(i, 2, raw[i] + next);
   }
-  const cut = raw.findLastIndex((w, i) => i < raw.length - 1 && BACKGROUND.test(w) && w.length > 2);
+  const cut = raw.findLastIndex((w, i) => i < raw.length - 1 && ((BACKGROUND.test(w) && w.length > 2) || w === '건데'));
   const found = [];
   raw.forEach((word, i) => {
-    if (UNIT.test(word) || COUNTER.test(word) || NUMERAL.test(word)) return;
-    if (!NOT_VERB.test(word) && (ADVERBIAL.test(word) || (i === raw.length - 1 && i > 0 && CASUAL_END.test(word) && !HADA.test(word)))) return;
+    if (UNIT.test(word) || COUNTER.test(word) || NUMERAL.test(word) || ADVERB.test(word)) return;
+    const noun = (NOT_VERB.test(word) && !/[는은을할될]지도$/.test(word)) || (isVerblikeNoun(word) && !(word === '가게' && /^(?:되|된|돼|될)/.test(raw[i + 1] || '')));
+    if (!noun && (ADVERBIAL.test(word) || (i === raw.length - 1 && i > 0 && CASUAL_END.test(word) && !HADA.test(word)))) return;
     const next = raw[i + 1] || '';
-    if (HELPED.test(word) && HELPER.test(next) && !NOT_VERB.test(word) && !HELPED_NOUN.test(word)) return;
+    if (HELPED.test(word) && HELPER.test(next) && !noun && !HELPED_NOUN.test(word)) return;
     // "타지에서 온 어른", "덩치 큰 차", "찜질 말고" and "몇 레인" describe something else.
     if (/에서$/.test(word) && /^(?:온|오신|오는|왔)/.test(next)) return;
     if (/^(?:말고|큰|작은|많은|적은|좋은|높은|낮은|넘는|넘은)$/.test(next) && i < raw.length - 2) return;
     if (raw[i - 1] === '몇') return;
     let text = word;
     let act = false;
-    const hada = !NOT_VERB.test(word) && word.match(HADA);
+    const hada = !noun && word.match(HADA);
     const is = !hada && word.match(COPULA);
     if (hada) [text, act] = [hada[1], true];
     else if (is) text = is[1];
-    else if (!NOT_VERB.test(word) && (LIGHT.test(word) || VERB.test(word) || (endsInL(word) && AFTER_VERB.test(next)))) return;
+    else if (!noun && (LIGHT.test(word) || VERB.test(word) || (endsInL(word) && AFTER_VERB.test(next)))) return;
+    if (!noun && !is && (!hada || /하게$/.test(word)) && isInflected(word, raw, i)) {
+      // Its meaning is not used, so the answer can say so.
+      if (i > cut && !FRAME.has(word)) found.push({ text: word, verb: true });
+      return;
+    }
     text = stripEnding(text);
     const where = text !== word && /(?:에|에서|에선|한테|에게)$/.test(word);
     if (text.length < 2 || UNIT.test(text) || FRAME.has(text) || bothFrame(text)) return;
