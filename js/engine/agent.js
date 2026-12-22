@@ -39,6 +39,26 @@ const EXCEPTION_BOOSTERS = [
   [/복장|상견례|제한|주의|규정/i, /복장|dress code|제한|금지|트레이닝|슬리퍼|샌들/i],
 ];
 
+// Weekdays named in a question or schedule row, such as "월·화·금", "월~금" or "목요일".
+const WEEK = '월화수목금토일';
+function weekdaysIn(text) {
+  const s = String(text || '');
+  const days = new Set();
+  const day = '([월화수목금토일])(?:요일)?';
+  const start = '(?<![가-힣\\d])';
+  const end = '(?=[은는에과]|[^가-힣]|$)';
+  for (const m of s.matchAll(new RegExp(start + day + '\\s*[~\\-–]\\s*' + day + end, 'g'))) {
+    const from = WEEK.indexOf(m[1]);
+    const span = (WEEK.indexOf(m[2]) - from + 7) % 7;
+    for (let i = 0; i <= span; i++) days.add(WEEK[(from + i) % 7]);
+  }
+  for (const m of s.matchAll(new RegExp(start + day + '(?:\\s*[·,/]\\s*' + day + ')+' + end, 'g')))
+    for (const d of m[0].replace(/요일/g, '')) if (WEEK.includes(d)) days.add(d);
+  for (const m of s.matchAll(/([월화수목금토일])요일/g)) days.add(m[1]);
+  return days;
+}
+const sharesDay = (a, b) => [...a].some((d) => b.has(d));
+
 export function parseClockQuery(q) {
   const m = String(q || '').match(
     /(오전|오후|저녁|밤|아침|낮)?\s*(\d{1,2})\s*(?::([0-5]\d)|시\s*(?:([0-5]?\d)분|([반]))?)/,
@@ -87,7 +107,8 @@ export function retrievePassages(rows, question) {
   const activeBoosters = EXCEPTION_BOOSTERS.filter(([topic]) => topic.test(q));
   const isWinterQuery = /11월|12월|1월|2월|동절기|겨울/.test(q);
   const isSummerQuery = /3월|4월|5월|6월|7월|8월|9월|10월|하절기|여름/.test(q);
-  const isThuTueQuery = /화요일|목요일|야간/.test(q);
+  const isNightQuery = /야간/.test(q);
+  const askedDays = weekdaysIn(q);
 
   const scored = rows.map((r) => {
     const s = r.text.toLowerCase();
@@ -105,14 +126,14 @@ export function retrievePassages(rows, question) {
     if (/취소|위약금|환불/.test(q) && /위약금|취소|환불|특별약관/.test(s)) score += 10;
     if (isWinterQuery && /동절기|16:30/.test(s)) score += 14;
     if (isSummerQuery && /하절기|17:30/.test(s)) score += 14;
-    if (isThuTueQuery && /화·목|야간|20:00|20:30/.test(s)) score += 14;
+    if (askedDays.size && sharesDay(askedDays, weekdaysIn(s))) score += 18;
+    else if (isNightQuery && /야간/.test(s)) score += 14;
 
     if (/전화|문의/.test(q) && /전화|문의/.test(s)) score += 8;
     if (/언어/.test(q) && /지원언어|국어|한국어/.test(s)) score += 24;
     if (/여권/.test(q) && /여권/.test(s)) score += 24;
     if (/주차/.test(q) && /주차/.test(s)) score += 14;
     if (/휴진|휴관/.test(q) && /휴진|휴관/.test(s)) score += 17;
-    if (/토요일/.test(q) && /토요일/.test(s)) score += 18;
     if (/좌석|수용/.test(q) && /석|capacity/.test(s)) score += 12;
     if (/통합입장권/.test(q) && /통합입장권/.test(s)) score += 12;
     if (clock !== null) {
@@ -180,15 +201,15 @@ function evaluateClockReasoning(question, evidence, mode = '') {
     ? /(?:last order|주문\s*마감|마지막\s*주문)\s*[:·]?\s*(\d{1,2}):([0-5]\d)/i
     : /(?:last entry|last admission|입장\s*마감|접수\s*마감|야간\s*접수\s*마감)\s*[:·]?\s*(\d{1,2}):([0-5]\d)/i;
 
+  const askedDays = weekdaysIn(question);
   for (const row of evidence) {
     const m = row.text.match(re);
     const span = findTimeRange(row.text);
     if (!m) continue;
     if (/동절기|11월|12월|(?:^|\s)[12]월/.test(question) && /하절기/.test(row.text)) continue;
     if (/하절기|(?:^|\s)(?:[3-9]|10)월/.test(question) && /동절기/.test(row.text)) continue;
-    if (/토요일/.test(question) && /월·수·금|화·목/.test(row.text)) continue;
-    if (/화요일|목요일/.test(question) && /월·수·금|토요일/.test(row.text)) continue;
-    if (/월요일|수요일|금요일/.test(question) && /화·목|토요일/.test(row.text)) continue;
+    const rowDays = weekdaysIn(row.text);
+    if (askedDays.size && rowDays.size && !sharesDay(askedDays, rowDays)) continue;
     const cutoff = toMins(m[1], m[2]);
     if (span && (at < span[0] || at > span[1])) continue;
     const label = isOrder ? '주문' : /접수/.test(m[0]) ? '접수' : '입장';

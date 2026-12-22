@@ -16,7 +16,7 @@
 | --- | --- |
 | [호텔 다이닝](https://lenswalk-pro.vercel.app/#demo/hongyuan) | [조선 팰리스 홍연](https://jpg.josunhotel.com/dining/HongYuan.do) 화면 캡처 |
 | [여행](https://lenswalk-pro.vercel.app/#demo/travel) | 규슈 여행 상품 예시를 바탕으로 제작한 화면. [Kouji Tsuru의 긴린코 호수 사진](https://unsplash.com/photos/kinrin-lake-in-yufuin-with-mist-bGWWseJlXe4) 사용 |
-| [병원](https://lenswalk-pro.vercel.app/#demo/dental) | 진료 시간표 예시를 바탕으로 제작한 화면. [Kari Bjorn Photography의 진료실 사진](https://unsplash.com/photos/a-dental-room-with-a-desk-and-chairs-Fdku_oMrDvk) 사용 |
+| [병원](https://lenswalk-pro.vercel.app/#demo/dental) | [서울탑플란트치과 공식 안내](https://topplantdaegu.co.kr/ko/)(2026년 12월 22일 확인)를 바탕으로 제작한 화면. [Kari Bjorn Photography의 진료실 사진](https://unsplash.com/photos/a-dental-room-with-a-desk-and-chairs-Fdku_oMrDvk) 사용 |
 | [관광지](https://lenswalk-pro.vercel.app/#demo/gunsan) | [군산각](https://gunsan.webforai.kr/)과 [근대역사박물관 안내](https://gunsan.webforai.kr/places/근대역사박물관/) 화면 캡처 |
 
 모든 예시의 포인터 이동과 강조 효과는 시연용으로 제작했습니다. 분석 문서는 저장된 예시이므로 방문 및 예약 정보는 해당 기관에서 다시 확인하세요.

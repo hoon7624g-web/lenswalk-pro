@@ -52,6 +52,28 @@ test('distinguish entry, order and the exact cutoff', () => {
     assert.match(r.results[3][key].answer, /15분 늦어/);
   }
 });
+test('weekday questions use only the schedule row for that day', () => {
+  const ask = (rows, question) => {
+    const page = { ...doc, raw: ['예시 의원', ...rows].join('\n') };
+    const input = { doc: page, parsed: parseDocument(page) };
+    return experiment(input, defaults, [{ question, expected: ['마감'] }]).results[0].a.answer;
+  };
+  const clinic = [
+    '월·화·금 10:00 - 19:00 (접수 마감 18:00)',
+    '목요일 (야간진료) 10:00 - 21:00 (야간 접수 마감 20:00)',
+    '토요일 10:00 - 14:00 (접수 마감 13:00)',
+    '수요일·일요일·공휴일 휴진',
+  ];
+  assert.match(ask(clinic, '화요일 오후 6시 30분에 도착하면 접수할 수 있나요?'), /마감은 18:00.*30분 늦어/);
+  assert.match(ask(clinic, '목요일 저녁 8시 15분에 도착하면 접수할 수 있나요?'), /마감은 20:00.*15분 늦어/);
+  assert.match(ask(clinic, '토요일 오후 1시 30분에 도착하면 접수할 수 있나요?'), /마감은 13:00.*30분 늦어/);
+  const closed = ask(clinic, '수요일 오후 3시에 도착하면 접수할 수 있나요?');
+  assert.match(closed, /휴진/);
+  assert.doesNotMatch(closed, /마감까지|늦어/);
+
+  const range = ['월~금 09:00 - 18:00 (접수 마감 17:30)', '토요일 09:00 - 13:00 (접수 마감 12:30)'];
+  assert.match(ask(range, '수요일 오후 5시 40분에 도착하면 접수할 수 있나요?'), /마감은 17:30.*10분 늦어/);
+});
 test('limit, manual document and evidence suggestions never modify A', () => {
   const src = { ...source, other: { ...doc, raw: '홍연\n주문 마감 21:00' } };
   const cfg = { ...defaults, supplied: true, limit: 5 };
