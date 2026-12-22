@@ -21,11 +21,11 @@ const HOTEL = `# 바다호텔
 바다호텔은 해변 앞에 있습니다.`;
 
 test('EUC-KR bytes are read even when the label is missing or wrong', () => {
-  const bytes = Uint8Array.from([0xb1, 0xdd, 0xc8, 0xa3]); // 금호
-  assert.equal(decodeText(bytes).text, '금호');
-  assert.deepEqual(decodeText(bytes, 'text/html; charset=utf-8'), { text: '금호', charset: 'euc-kr' });
-  assert.deepEqual(decodeText(new TextEncoder().encode('금호'), 'text/html; charset=euc-kr'), {
-    text: '금호',
+  const bytes = Uint8Array.from([0xc7, 0xd1, 0xb1, 0xdb]); // 한글
+  assert.equal(decodeText(bytes).text, '한글');
+  assert.deepEqual(decodeText(bytes, 'text/html; charset=utf-8'), { text: '한글', charset: 'euc-kr' });
+  assert.deepEqual(decodeText(new TextEncoder().encode('한글'), 'text/html; charset=euc-kr'), {
+    text: '한글',
     charset: 'utf-8',
   });
   assert.equal(decodeText(new Uint8Array()).text, '');
