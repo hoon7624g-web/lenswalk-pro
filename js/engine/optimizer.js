@@ -149,7 +149,9 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
   const locationLine =
     findSlot(/^(?:위치|주소)\s*·/) ||
     slots.find((l) => l.type === 'place' && /(?:로|길)\s*\d+|\d+\s*층/.test(l.text)) ||
-    findSlot(/\d+\s*층|강남구|수성구|군산시|테헤란로/);
+    findSlot(
+      /(?:지하\s*)?\d+\s*층|(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별자치시|특별자치도|광역시|특별시|도)?\s+[가-힣]+(?:시|군|구)|[가-힣]{2,10}(?:로|길)\s*\d+/,
+    );
   // A page can list a sister business first. A line that names this one is the better source.
   const namedLine = slots.find((l) => isNamedContact(l.text, cleanName));
   const directPhoneMatch =
@@ -158,7 +160,9 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
     ) || (namedLine?.text || fullCore).match(PHONE);
   const capacityLine = findSlot(/(?:수용 규모|좌석|정원|최소 출발)\s*·|\d+\s*석/i);
   const priceLine = findSlot(/(?:상품가격|요금|통합입장권|가격)\s*·|[\d,]+\s*원/i);
-  const dressOrRuleLine = findSlot(/(?:복장 규정|제한|특별약관|정기휴관|휴진|주차안내)/i);
+  const dressOrRuleLine = findSlot(
+    /(?:복장 규정|제한|금지|불가|필수|특별약관|정기휴관|휴진|주차안내|반려(?:동물|견)|만\s*\d+\s*세|체크인)/i,
+  );
 
   // Operations / Hours / Pricing rows
   const operations = slots
@@ -167,7 +171,7 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
         l.rank !== 3 &&
         ((l.kind === '표' && source.format === 'HTML') ||
           l.type === 'closed' ||
-          /\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}|위약금|입장권/.test(l.text)),
+          /\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}|위약금|입장권|체크인\s*\d{1,2}:\d{2}/.test(l.text)),
     )
     .slice(0, 6);
   const opSet = new Set(operations.map((o) => o.text));
@@ -177,7 +181,7 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
     .filter(
       (l) =>
         !opSet.has(l.text) &&
-        /입장 마감|주문 마감|접수 마감|제한|금지|휴관|휴진|휴무|위약금|변경되었습니다|별도|유효기간|불포함|야간|복장|특별약관/i.test(
+        /입장 마감|주문 마감|접수 마감|제한|금지|불가|필수|휴관|휴진|휴무|위약금|변경되었습니다|별도|유효기간|불포함|야간|복장|특별약관|반려(?:동물|견)|(?:만\s*)?\d+\s*(?:세|개월)\s*(?:미만|이하|이상)/i.test(
           l.text,
         ),
     )
@@ -327,10 +331,10 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
 function gatherExternal(source, profile, ownText) {
   const out = [];
   for (const page of source.external || []) {
-    if (!page.passages?.length || !mentions(page.text, profile)) continue;
+    const same = sameSite(page.url, source.url);
+    if (!page.passages?.length || (!same && !mentions(page.text, profile))) continue;
     const said = ownText + '\n' + out.map((e) => e.text).join('\n');
     const { url, title, checkedAt } = page;
-    const same = sameSite(url, source.url);
     out.push(...pickFacts(page.passages, said, profile, { url, title, checkedAt, ...(same && { same }) }));
   }
   return out;
@@ -504,6 +508,7 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
     sources,
     entries: compact,
     external,
+    conflicts: external.filter((e) => e.conflict),
     checkedAt: source.checkedAt || '',
     sourceRows: rows,
     removedRows: removedNavFooter + dupRemoved,

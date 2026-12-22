@@ -4,7 +4,7 @@ import { makeCases, defaults, experiment, suggest } from '../js/engine/lab.js';
 import { snapshot, resume } from '../js/engine/notebook.js';
 import { parseDocument } from '../js/engine/parser.js';
 import { operationLabel } from '../js/engine/optimizer.js';
-import { models, runPair, sampleTask, numbered } from '../js/engine/models.js';
+import { models, runPair, sampleTask, numbered, gradeModelAnswer } from '../js/engine/models.js';
 import { measured } from '../js/data/measurements.js';
 
 const lines = [
@@ -232,4 +232,20 @@ test('notebook snapshot retains external sources and checkedAt for re-verificati
   assert.deepEqual(saved.top1, [0, 1]);
   const resumed = resume(saved);
   assert.deepEqual(resumed.doc.external, external);
+});
+test('lab computes 6-metric summary and grades model answers while keeping Haiku 5.5', () => {
+  assert.ok(models.some((m) => m.id === 'claude-haiku-5-5'));
+  assert.ok(!models.some((m) => m.id === 'claude-sonnet-5-5'));
+
+  const out = experiment(source, { ...defaults, limit: 0 }, cases.slice(0, 5));
+  assert.equal(typeof out.metrics.medianMs[0], 'number');
+  assert.equal(typeof out.metrics.medianMs[1], 'number');
+  assert.ok(out.metrics.bytes[0] > 0 && out.metrics.bytes[1] > 0);
+  assert.equal(typeof out.metrics.byteReductionPct, 'number');
+
+  assert.equal(gradeModelAnswer('저녁 입장 마감은 오후 8시 30분이고 주문 마감은 21:00입니다.', ['20:30', '21:00']).status, 'pass');
+  assert.equal(gradeModelAnswer('입장 마감은 20:30입니다.', ['20:30', '21:00']).status, 'part');
+  assert.equal(gradeModelAnswer('영업시간은 매일 운영합니다.', ['20:30', '21:00']).status, 'fail');
+  assert.equal(gradeModelAnswer('제공된 문서에서 확인할 수 없습니다.', [], true).status, 'pass');
+  assert.equal(gradeModelAnswer('수영장 물 온도는 29도입니다.', [], true).status, 'fail');
 });

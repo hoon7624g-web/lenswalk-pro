@@ -1,7 +1,7 @@
 import { parseDocument as parseB } from '../engine/parser.js?v=lens6';
 import { icon } from './icons.js?v=lens6';
 import { defaults, sourceOf, makeCases, experiment, suggest } from '../engine/lab.js?v=lens6';
-import { models, runPair, numbered, instruction, sampleTask } from '../engine/models.js?v=lens6';
+import { models, runPair, numbered, instruction, sampleTask, gradeModelAnswer } from '../engine/models.js?v=lens6';
 import { snapshot, saveRun, listRuns, removeRun, resume, renew } from '../engine/notebook.js?v=lens6';
 import { measured } from '../data/measurements.js?v=lens6';
 
@@ -49,6 +49,8 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
     drawToken = 0,
     lastDoc,
     modelQuestion = '',
+    modelExpected = '',
+    modelUnanswerable = false,
     busy = false,
     section = 'answers';
   const title = () => presets.find((p) => p.id === src.preset)?.name || new URL(src.doc.url).hostname;
@@ -67,6 +69,8 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
     selected = 0;
     filter = 'all';
     modelQuestion = src.preset === 'hongyuan' ? sampleTask : src.question;
+    modelExpected = src.preset === 'hongyuan' ? '20:30|21:00' : '';
+    modelUnanswerable = false;
     baseline = null;
     clearData();
   }
@@ -170,6 +174,8 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
       delta = b - a;
     const top1 = output.top1 || [0, 0];
     const refusal = output.refusal || [0, 0];
+    const m = output.metrics || null;
+    const fmtKB = (b) => (b >= 1024 ? (b / 1024).toFixed(1) + ' KB' : b + ' B');
     const range = config.limit ? '첫 ' + config.limit + '구절' : '문서 전체';
     const diff =
       delta === 0
@@ -202,7 +208,19 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
    )
    .join('')}</div>
  <div class="lx-take"><div>${icon('scan-search', 20)}<strong>${diff}</strong><small>1위 적중 ${top1[0]} → ${top1[1]}건${u ? ' · 미확인 보류 ' + refusal[0] + ' → ' + refusal[1] + '/' + u + '건' : ''}</small>${reportFull ? '<small>전체 검색 시 ' + reportFull[0] + ' → ' + reportFull[1] + '건</small>' : ''}${baseline ? '<small>직전 설정 대비 ' + change(b - baseline[1]) + '</small>' : ''}</div>
- ${action('settings', '가상 문서 수정', 'lx-violet', 'file-text')}</div></section>
+ ${action('settings', '가상 문서 수정', 'lx-violet', 'file-text')}</div>
+ ${
+   m
+     ? `<div class="lx-six" aria-label="핵심 6지표 요약">
+  <div class="lx-six-item"><span>검색 시간 중앙값</span><strong>${m.medianMs[0]}ms → ${m.medianMs[1]}ms</strong></div>
+  <div class="lx-six-item"><span>문서 크기</span><strong>${fmtKB(m.bytes[0])} → ${fmtKB(m.bytes[1])} (${m.byteReductionPct >= 0 ? '-' + m.byteReductionPct : '+' + Math.abs(m.byteReductionPct)}%)</strong></div>
+  <div class="lx-six-item"><span>첫 검색 1위 적중률</span><strong>${pct(top1[0], n)} → ${pct(top1[1], n)}</strong></div>
+  <div class="lx-six-item"><span>상위 근거 확인률</span><strong>${pct(a, n)} → ${pct(b, n)}</strong></div>
+  <div class="lx-six-item"><span>미확인 질문 보류</span><strong>${u ? refusal[0] + '/' + u + ' → ' + refusal[1] + '/' + u : '—'}</strong></div>
+  <div class="lx-six-item"><span>검색 대상 구절</span><strong>${m.rows[0]} → ${m.rows[1]}구절</strong></div>
+ </div>`
+     : ''
+ }</section>
  <div class="lx-sub"><span>${range} · 칸을 누르면 질문별 답변과 근거가 열립니다. 기준어 확인 건수는 정답률과 다릅니다.</span>
  ${action('custom', custom ? '질문 편집' : '내 질문 추가', 'lx-plain', 'plus')}</div>
  ${src.preset === 'hongyuan' && !modelData ? `<button class="lx-story" data-tab="models"><span>${icon('activity', 19)} Qwen3는 마감 시각을 읽고도 입장 가능하다고 답했습니다.</span><strong>실측 기록 보기 ${icon('arrow-right')}</strong></button>` : ''}<div id="lxInspect"></div>
@@ -461,6 +479,8 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
  ${test ? action('measure-form', '새 실측', 'lx-solid', 'plus') : ''}</div>
  <section id="lxSetup" class="lx-detail" ${test && section !== 'setup' ? 'hidden' : ''}><form id="lxModelForm" autocomplete="off">
  <label>고객 질문<textarea maxlength="400" required name="task" rows="2">${esc(modelQuestion)}</textarea></label>
+ <label>자동 판정 기준어 (선택 · | 로 구분)<input name="expected" maxlength="200" placeholder="예시 · 20:30 | 21:00" value="${esc(modelExpected)}"></label>
+ <label class="lx-check"><input type="checkbox" name="unanswerable" ${modelUnanswerable ? 'checked' : ''}>문서에 없는 질문(보류 여부 자동 판정)</label>
  <div class="lx-config"><label>각 문서의 검색 범위<select name="limit">${[5, 20, 0].map((n) => `<option value="${n}" ${config.limit === n ? 'selected' : ''}>${n ? '첫 ' + n + '구절' : '문서 전체'}</option>`).join('')}</select></label>
  <label>모델별 반복<select name="repeat"><option value="1">1회</option><option value="2">2회</option><option value="3">3회</option></select></label></div>
  ${fields
@@ -495,7 +515,12 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
            const r = pair[key];
            if (r.error)
              return `<article><h4>${i ? '비교 문서' : '기존 웹'}</h4><p class="lx-error">${esc(r.error)}</p></article>`;
-           return `<article class="lx-side-${key}"><h4>${['기존 웹', '구조화 문서', '안내 문구 추가 후'][i]} · ${r.count}구절 ${r.clipped ? '(길이 제한)' : ''}</h4>
+           const auto = gradeModelAnswer(
+             r.answer,
+             test.expected || (source ? ['20:30', '21:00'] : []),
+             !!test.unanswerable,
+           );
+           return `<article class="lx-side-${key}"><h4>${['기존 웹', '구조화 문서', '안내 문구 추가 후'][i]} · ${r.count}구절 ${r.clipped ? '(길이 제한)' : ''}${auto ? `<span class="lx-auto-grade ${auto.status}">${esc(auto.label)}</span>` : ''}</h4>
  <p>${esc(r.answer)}</p>
  <div class="lx-stat">${(r.ms / 1000).toFixed(2)}초　입력 ${r.promptTokens ?? '—'} 토큰　전체 ${r.totalTokens ?? '—'} 토큰</div>
  <details><summary>인용한 구절 ${r.citations.length}개</summary>${r.citations.length ? r.citations.map((c) => '<p>§' + c.id + '　' + esc(c.text || '전송 범위에 없는 인용') + '</p>').join('') : '구절 번호 없음'}<p>${esc(r.version)}</p></details>
@@ -541,6 +566,12 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
       if (controller) return;
       const fd = new FormData(form),
         question = fd.get('task').trim(),
+        expectedRaw = String(fd.get('expected') || '').trim(),
+        expected = expectedRaw
+          .split('|')
+          .map((v) => v.trim())
+          .filter(Boolean),
+        unanswerable = fd.has('unanswerable'),
         count = Number(fd.get('repeat')),
         limit = Number(fd.get('limit'));
       const choices = models.filter((m) => fd.getAll('model').includes(m.id));
@@ -573,9 +604,19 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
         }
         ctrl.signal.throwIfAborted();
         modelQuestion = question;
+        modelExpected = expectedRaw;
+        modelUnanswerable = unanswerable;
         section = 'answers';
         record = null;
-        modelData = { pairs, question, instruction, limit, protocol: '제공사 API · 브라우저 왕복 시간 포함' };
+        modelData = {
+          pairs,
+          question,
+          expected,
+          unanswerable,
+          instruction,
+          limit,
+          protocol: '제공사 API · 브라우저 왕복 시간 포함',
+        };
         render();
         q('.lx-summary').scrollIntoView({ block: 'center' });
       } catch (err) {
@@ -755,6 +796,8 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
         break;
       case 'measure':
         modelQuestion = cases[selected].question;
+        modelExpected = (cases[selected].expected || []).join(' | ');
+        modelUnanswerable = !!cases[selected].unanswerable;
         tab = 'models';
         section = 'setup';
         render();

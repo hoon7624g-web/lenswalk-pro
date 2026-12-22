@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { limitNetwork, pictureMissing, waitForPictures } from '../lib/render-web.js';
 import { createCaptureApi } from '../lib/capture-api.js';
 import { createQuota } from '../lib/quota.js';
+import { needsRenderedFallback } from '../js/engine/fetcher.js';
 
 const frame = (...answers) => ({
   asked: 0,
@@ -118,4 +119,18 @@ test('the capture API requires an allowed browser Origin and enforces per-visito
   assert.equal((await call()).code, 200);
   assert.deepEqual([(await call()).code, (await call()).body], [429, { error: 'VISITOR_LIMIT' }]);
   assert.equal((await call({ headers: { 'x-real-ip': '203.0.113.21' } })).code, 200);
+});
+
+test('needsRenderedFallback detects empty CSR/SPA shells without triggering on rich HTML', () => {
+  const spaShell = {
+    format: 'HTML',
+    raw: '<!doctype html><html><head><title>App</title></head><body><div id="root"></div><script src="/app.js"></script></body></html>',
+  };
+  const richHtml = {
+    format: 'HTML',
+    raw: '<!doctype html><html><body><main><h1>금호제주리조트</h1><p>' + '제주특별자치도 서귀포시 남원읍 태위로 522-12 체크인 15:00 체크아웃 11:00 '.repeat(10) + '</p></main></body></html>',
+  };
+  assert.equal(needsRenderedFallback(spaShell), true);
+  assert.equal(needsRenderedFallback(richHtml), false);
+  assert.equal(needsRenderedFallback({ format: 'Markdown', raw: '# Short' }), false);
 });

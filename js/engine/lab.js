@@ -1,8 +1,16 @@
 import { optimizeForWebforAI } from './optimizer.js?v=lens6';
-import { parseDocument } from './parser.js?v=lens6';
+import { byteLength, parseDocument } from './parser.js?v=lens6';
 import { runAgentSide } from './agent.js?v=lens6';
 import { sampleTask } from './models.js?v=lens6';
 import { to24h } from './clock.js?v=lens6';
+
+function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const val = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(val * 100) / 100;
+}
 
 export const revision = '2026.12.22-2';
 export const defaults = { limit: 20, trim: true, labels: true, prioritize: true, extra: '', supplied: false };
@@ -206,6 +214,7 @@ export function transform(src, settings) {
 export function experiment(source, settings, cases) {
   const sides = transform(source, settings);
   const results = cases.map((item) => ({ ...item }));
+  const timings = { a: [], b: [] };
   for (const key of ['a', 'b']) {
     const rows = sides[key],
       doc = key === 'a' ? source.doc : sides.doc;
@@ -222,6 +231,7 @@ export function experiment(source, settings, cases) {
         profile: sides.profile,
         task: item.question,
       });
+      timings[key].push(r.searchMs);
       const evidence = r.evidence.map((r) => ({ id: r.id, text: r.text }));
       if (item.unanswerable) {
         const refused = evidence.length === 0;
@@ -250,6 +260,9 @@ export function experiment(source, settings, cases) {
   const count = (key) => answerable.filter((t) => t[key].status === 'hit').length;
   const countTop1 = (key) => answerable.filter((t) => t[key].top1).length;
   const countRefusal = (key) => unanswerable.filter((t) => t[key].status === 'refuse').length;
+  const bytesA = source.doc.realLiveBytes || source.doc.size || byteLength(source.doc.raw);
+  const bytesB = sides.doc.size || byteLength(sides.doc.raw);
+  const byteReductionPct = bytesA > 0 ? Math.round(((bytesA - bytesB) / bytesA) * 1000) / 10 : 0;
   return {
     sides,
     results,
@@ -258,6 +271,12 @@ export function experiment(source, settings, cases) {
     refusal: [countRefusal('a'), countRefusal('b')],
     answerableCount: answerable.length,
     unanswerableCount: unanswerable.length,
+    metrics: {
+      medianMs: [median(timings.a), median(timings.b)],
+      bytes: [bytesA, bytesB],
+      byteReductionPct,
+      rows: [sides.a.length, sides.b.length],
+    },
   };
 }
 export function suggest(source, results) {

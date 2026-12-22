@@ -138,9 +138,14 @@ export function parseDocument(doc) {
     ];
 
     const bodyRoot = htmlDoc.body || root;
+    // Keep meaningful <noscript> fallback text, dropping only "enable JavaScript" warnings.
+    for (const ns of bodyRoot.querySelectorAll('noscript')) {
+      const txt = cleanText(ns.textContent);
+      if (!txt || /javascript|자바스크립트|script를\s*활성|지원하지\s*않/i.test(txt)) ns.remove();
+    }
     // Strip non-rendered elements for visible DOM text walk
     bodyRoot
-      .querySelectorAll('script, style, svg, template, iframe, noscript, title, object, canvas, [hidden], [aria-hidden="true"]')
+      .querySelectorAll('script, style, svg, template, iframe, title, object, canvas, [hidden], [aria-hidden="true"]')
       .forEach((el) => el.remove());
 
     for (const br of bodyRoot.querySelectorAll('br')) br.replaceWith(' / ');

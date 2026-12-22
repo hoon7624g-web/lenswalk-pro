@@ -361,6 +361,12 @@
             />
           </div>
         </div>
+        <div id="entrySubpagesBox">
+          <label class="entry-check"
+            ><input type="checkbox" id="entrySubpages" checked /> 같은 사이트 안내 하위 페이지 함께 읽기
+            <span>최대 3곳 · 자동 탐색</span></label
+          >
+        </div>
         <div id="entryResearchBox">
           <label class="entry-check"
             ><input type="checkbox" id="entryResearch" /> AI로 웹에서 찾고 질문도 제안받기
@@ -410,8 +416,12 @@
           <iframe id="madePage" title="AI 최적화 홈페이지 미리보기" sandbox="allow-popups"></iframe>
           <div class="made-actions">
             <button type="button" id="madeSave">HTML 저장</button>
+            <button type="button" id="madeJson">JSON 데이터</button>
+            <button type="button" id="madeLlms">llms.txt</button>
+            <button type="button" id="madeLd">JSON-LD</button>
             <button type="button" id="madeBack">다른 주소 입력</button>
           </div>
+          <ol id="madePipeline" class="made-pipeline" hidden></ol>
           <p id="madeHint">이런 질문으로 비교해 보세요.</p>
           <div id="madeQuestions"></div>
         </div>

@@ -3,10 +3,75 @@
 import { fetchLiveDocument, normalizePublicUrl } from './fetcher.js?v=lens6';
 import { parseDocument } from './parser.js?v=lens6';
 import { optimizeForWebforAI } from './optimizer.js?v=lens6';
-import { hostOf, mentions } from './external.js?v=lens6';
+import { hostOf, mentions, sameSite } from './external.js?v=lens6';
 
 export const MAX_SOURCES = 3;
+export const MAX_SUBPAGES = 3;
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+
+const SKIP_SUBPAGE_EXT = /\.(?:pdf|zip|docx?|xlsx?|pptx?|hwp|jpg|jpeg|png|gif|webp|svg|ico|mp4|webm|mp3|css|js|xml|json)$/i;
+const SKIP_SUBPAGE_PATH = /(?:login|logout|signin|signup|register|join|member|mypage|cart|checkout|privacy|terms|policy|search|download|admin|board\/write|rss|feed|sitemap)/i;
+const SKIP_SUBPAGE_TEXT = /^(?:로그인|회원가입|마이페이지|개인정보|이용약관|이메일무단|사이트맵|장바구니|검색|닫기|이전|다음|top|english|japanese|chinese|日本語|中文)$/i;
+const TIER1_SUBPAGE = /이용\s*안내|운영\s*시간|영업\s*시간|진료\s*시간|관람\s*시간|오시는\s*길|위치|교통|주차|요금|가격|비용|입장료|faq|자주\s*묻는|예약|취소|환불|문의|hours|location|direction|parking|price|rate|guide|access|contact|info/i;
+const TIER2_SUBPAGE = /객실|다이닝|레스토랑|식당|부대\s*시설|시설|진료\s*안내|진료\s*과목|메뉴|패키지|소개|rooms?|dining|restaurant|facilit|amenit|menu|service|about/i;
+
+// Discover high-value operational subpages on the same site (e.g., /hours, /location, /faq, /rooms).
+export function discoverSubpages(html, baseUrl, limit = MAX_SUBPAGES) {
+  if (!html || !URL.canParse(baseUrl)) return [];
+  const base = new URL(baseUrl);
+  const baseKey = base.origin + base.pathname.replace(/\/+$/, '') + base.search;
+  const cleaned = String(html)
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ');
+  const candidates = new Map();
+  for (const m of cleaned.matchAll(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const rawHref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (!rawHref || /^(?:#|javascript:|mailto:|tel:|data:)/i.test(rawHref)) continue;
+    let resolved;
+    try {
+      resolved = new URL(rawHref, baseUrl);
+    } catch {
+      continue;
+    }
+    resolved.hash = '';
+    if (!sameSite(resolved.href, baseUrl)) continue;
+    let normUrl;
+    try {
+      normUrl = normalizePublicUrl(resolved.href);
+    } catch {
+      continue;
+    }
+    const key = resolved.origin + resolved.pathname.replace(/\/+$/, '') + resolved.search;
+    if (key === baseKey || SKIP_SUBPAGE_EXT.test(resolved.pathname) || SKIP_SUBPAGE_PATH.test(resolved.pathname + resolved.search)) {
+      continue;
+    }
+    const label = m[4].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (label && SKIP_SUBPAGE_TEXT.test(label)) continue;
+    let pathAndQuery = resolved.pathname + ' ' + resolved.search;
+    try {
+      pathAndQuery = decodeURIComponent(pathAndQuery);
+    } catch {
+      /* Legacy non-UTF-8 percent encoding stays as raw ASCII path */
+    }
+    let score = 0;
+    if (TIER1_SUBPAGE.test(label)) score += 12;
+    else if (TIER2_SUBPAGE.test(label)) score += 8;
+    if (TIER1_SUBPAGE.test(pathAndQuery)) score += 10;
+    else if (TIER2_SUBPAGE.test(pathAndQuery)) score += 6;
+    if (!score) continue;
+    const depth = resolved.pathname.split('/').filter(Boolean).length;
+    if (depth <= 2) score += 3;
+    if (resolved.search && /(?:page|idx|seq|bno|article|no)=\d+/i.test(resolved.search)) score -= 6;
+    if (score < 8) continue;
+    const prev = candidates.get(key);
+    if (!prev || score > prev.score) {
+      candidates.set(key, { url: normUrl, title: label || resolved.pathname, score });
+    }
+  }
+  return [...candidates.values()]
+    .sort((a, b) => b.score - a.score || a.url.length - b.url.length)
+    .slice(0, limit);
+}
 
 export function sourceList(text, own = '') {
   const lines = [...new Set(text.split(/[\s,]+/).filter(Boolean))].map(normalizePublicUrl);
@@ -15,17 +80,18 @@ export function sourceList(text, own = '') {
   return urls;
 }
 
-export async function readSources(urls, profile, signal, progress) {
+export async function readSources(urls, profile, signal, progress, label = '외부 페이지') {
   const pages = [],
     skipped = [];
   for (const [i, url] of urls.entries()) {
     signal.throwIfAborted();
-    progress?.('외부 페이지를 읽고 있습니다 (' + (i + 1) + '/' + urls.length + ')…');
+    progress?.(label + '를 읽고 있습니다 (' + (i + 1) + '/' + urls.length + ')…');
     try {
       const doc = await fetchLiveDocument(url, signal);
       const parsed = parseDocument(doc);
       const text = parsed.rows.map((r) => r.text).join('\n');
-      if (!mentions(text, profile)) {
+      const isOwnSite = Boolean(profile.url && sameSite(url, profile.url));
+      if (!isOwnSite && !mentions(text, profile)) {
         skipped.push({ url, reason: '‘' + profile.name + '’에 대한 내용을 찾지 못했습니다.' });
         continue;
       }

@@ -16,26 +16,69 @@ const VOCAB_GROUPS = [
     '접수',
     '접수 마감',
   ],
-  ['주문', '라스트오더', 'last order', '주문 마감'],
-  ['영업', '시간', '시각', '시작', '종료', '오픈', '운영', '이용시간', '진료시간', '야간진료', '진료하', '진료하나', '진료일', '관람', '야간', 'hours', 'open', 'closed'],
-  ['점심', '중식', 'lunch'],
-  ['석식', '저녁', '디너', 'dinner', '야간진료'],
+  ['주문', '라스트오더', 'last order', '주문 마감', '시키', '시킬', '시켜'],
+  [
+    '영업',
+    '시간',
+    '시각',
+    '시작',
+    '종료',
+    '오픈',
+    '운영',
+    '이용시간',
+    '진료시간',
+    '야간진료',
+    '진료하',
+    '진료하나',
+    '진료일',
+    '관람',
+    '야간',
+    'hours',
+    'open',
+    'closed',
+  ],
+  ['조식', '아침', '아침밥', '브렉퍼스트', 'breakfast'],
+  ['점심', '중식', '점심밥', '런치', 'lunch'],
+  ['석식', '저녁', '저녁밥', '디너', 'dinner', '야간진료'],
   ['전화', '전화번호', '문의', '연락처', '직통', 'inquiry', 'contact', 'tel', 'phone'],
-  ['좌석', '정원', '수용', '몇석', '몇 석', 'capacity', '인원', '연회', '극장식', '클래스'],
-  ['위치', '몇 층', '몇층', '주소', '어디', '주차', '찾아가', '찾아오', '오시는 길', '교통', 'location', 'floor', 'address'],
-  ['비용', '가격', '요금', '정상가', '얼마', '할인', '싱글차지', '경비', '입장권', '수가', 'price', 'fee', 'cost'],
-  ['복장', '드레스', 'dress code', '슬리퍼', '옷차림', '제한'],
+  [
+    '좌석',
+    '정원',
+    '수용',
+    '몇석',
+    '몇 석',
+    'capacity',
+    '인원',
+    '연회',
+    '연회장',
+    '미팅룸',
+    '회의실',
+    '극장식',
+    '클래스',
+    '세미나',
+    '워크숍',
+    '컨퍼런스',
+    '웨딩',
+    '행사',
+  ],
+  ['주차', '주차비', '주차요금', '주차장', '주차타워', '자차', '차량', 'parking'],
+  ['위치', '몇 층', '몇층', '주소', '어디', '찾아가', '찾아오', '오시는 길', '교통', 'location', 'floor', 'address'],
+  ['비용', '가격', '요금', '정상가', '얼마', '할인', '싱글차지', '경비', '입장권', '입장료', '수가', '추가요금', '추가금', 'price', 'fee', 'cost'],
+  ['무료', '공짜', '무상', '유료', 'free'],
+  ['복장', '드레스', 'dress code', '슬리퍼', '옷차림', '트레이닝', '추리닝', '운동복', '샌들', '제한'],
   ['예약', '예약하기', '예약 오픈', 'booking', 'reservation'],
   ['취소', '환불', '위약금', '수수료', '특별약관', 'refund', 'cancel'],
   ['휴무', '휴관', '휴진', '쉬는 날', '쉬는', '공휴일', '일요일', '월요일'],
   ['상견례', '프라이빗', '모임', '귀빈', '원장', '언어'],
   ['어른', '성인'],
-  ['아이', '어린이', '유아', '아동', '초등', '아기', '연령', '나이', '몇 살', '세 미만', '세 이상', '세 이하', '개월'],
-  ['도보', '걸어서', '지하철'],
+  ['아이', '어린이', '유아', '아동', '초등', '아기', '애기', '영유아', '연령', '나이', '몇 살', '세 미만', '세 이상', '세 이하', '개월'],
+  ['반려동물', '반려견', '강아지', '애견', '애완견', '애완동물', '펫'],
+  ['도보', '걸어서', '걸어가', '지하철', '지하철역', '출구'],
   ['식사', '조식', '중식', '석식', '아침', '점심', '저녁', '뷔페'],
   ['언어', '외국어', '국어', '영어', '중국어', '일본어', '러시아어', '지원언어'],
   ['객실', '룸', '스위트'],
-  ['체크인', '체크아웃', '레이트', '얼리', '연장'],
+  ['체크인', '체크아웃', '입실', '퇴실', '레이트', '얼리', '연장'],
+  ['싱글차지', '싱글', '혼자', '독실'],
   ['면적', '넓이', '㎡', '제곱미터'],
 ];
 
@@ -59,13 +102,15 @@ const FILLER_TERMS = new Set([
   '정보', '내용', '경우', '보통', '정도', '바로', '직접', '지금', '현재', '새로', '기존',
   '따로', '별도', '혹시', '근처', '주변', '이상', '이하', '미만', '초과', '도착', '방문',
   '이용', '사용', '들어가', '들어갈', '가도', '가면', '묵을', '묵어', '묵으', '내리면',
-  '데려갈', '데려가', '입고', '신고', '쓰면', '걸리', '걸려', '확인', '질문', '답변',
+  '데려갈', '데려가', '데리고', '입고', '신고', '쓰면', '걸리', '걸려', '걸려요', '확인', '질문', '답변',
   '요약', '정리', '전체', '핵심', '관련', '대한', '대해', '주요', '조건', '규정', '정책',
   '이용할', '사용할', '예약할', '취소하면', '도착하면', '연장하면', '포함되', '나오',
   '하나요', '되나요', '할까요', '인가요', '일까요', '해야', '하면', '하고', '해서', '부터',
   '까지', '모든', '모두', '남아', '남아야', '알고', '싶어', '싶어요', '적용', '제공',
   '이용해', '사용해', '가져', '갈수', '있어요', '없나요', '없어요', '몇시', '몇분',
   '필수', '의무', '대상', '시간대', '합계', '가장', '제일', '먼저', '모객', '일반',
+  '끌고', '가지고', '타고', '먹으러', '먹을', '먹어', '먹고', '빌릴', '빌려', '내야',
+  '닫아', '닫아요', '열어', '열어요', '돼요', '되요', '늦게', '일찍', '퇴근', '차량',
 ]);
 
 const GENERIC_SUBJECTS = new Set([
@@ -87,7 +132,7 @@ const INTENT_TERMS = new Set([
   '일반', '통합', '분할', '변경', '추가', '포함', '불포함', '단독', '전액', '계약금',
 ]);
 
-const PROTECTED_STEM = /(?:나이|어린이|와이파이|높이|길이|깊이|정상가|특가|추가|불가|사우나|코로나|테헤란로|해망로|시청로|무료|유료|진료|취소|주소|장소|숙소|취소료|도보)$/;
+const PROTECTED_STEM = /(?:나이|어린이|와이파이|높이|길이|깊이|정상가|특가|추가|불가|사우나|코로나|테헤란로|해망로|시청로|무료|유료|진료|취소|주소|장소|숙소|취소료|도보|주차비|아기|애기|강아지|추리닝)$/;
 
 const ANSWER_TYPES = [
   [/몇\s*층|높이/, /\d+\s*층|지하\s*\d*|floor/i],
@@ -123,7 +168,7 @@ function stripKoreanEnding(token) {
   if (ONE_CHAR_PARTICLE.test(t)) return t[0];
   for (let pass = 0; pass < 2; pass++) {
     const next = t
-      .replace(/(?:인가요|한가요|일까요|될까요|하나요|되나요|있나요|없나요|할까요|하려면|려면|인가|나요|에는|에도|에서|까지|부터|으로|에게|하고|보다|처럼|들은|들을|들의|이면|라면|하면|해야)$/, '')
+      .replace(/(?:인가요|한가요|일까요|될까요|하나요|되나요|있나요|없나요|할까요|볼까요|갈까요|이에요|예요|에요|하려면|려면|인가|나요|에는|에도|에서|까지|부터|으로|에게|하고|보다|처럼|들은|들을|들의|이면|라면|하면|해야)$/, '')
       .replace(/^([가-힣]{2,})(?:되었|하였|됐|했|님)$/, '$1');
     if (next === t) break;
     t = next;
@@ -232,7 +277,9 @@ export function retrievePassages(rows, question) {
   const activeBoosters = EXCEPTION_BOOSTERS.filter(([topic]) => topic.test(q));
   const isWinterQuery = /11월|12월|(?:^|\s)[12]월|동절기|겨울/.test(q);
   const isSummerQuery = /(?:^|\s)(?:[3-9]|10)월|하절기|여름/.test(q);
-  const isNightQuery = /야간/.test(q);
+  const isNightQuery = /야간|퇴근\s*후|늦게\s*(?:진료|운영|방문)/.test(q);
+  const isDoorCloseQuery = /문\s*(?:닫|열)|언제\s*(?:열|닫)/.test(q);
+  const isLateCheckoutQuery = /(?:늦게|연장)\s*(?:퇴실|체크아웃)|(?:퇴실|체크아웃)\s*연장/.test(q);
   const askedDays = weekdaysIn(q);
   const requiredTypes = ANSWER_TYPES.filter(([ask]) => ask.test(q)).map(([, need]) => need);
 
@@ -324,24 +371,33 @@ export function retrievePassages(rows, question) {
     if (!asksBanquet && /좌석|몇\s*석/.test(q) && /\d+\s*석|좌석|capacity/i.test(s)) boosterScore += 12;
     if (/전화|연락처|문의|번호/.test(q) && /\d{2,4}-\d{3,4}-\d{4}/.test(s)) boosterScore += 8;
     if (/오픈|변경/.test(q) && /예약\s*오픈|오후\s*3시/.test(s)) boosterScore += 12;
-    if (/복장|드레스|상견례/.test(q) && /dress|복장|트레이닝|슬리퍼|business casual/.test(s)) boosterScore += 10;
+    if (/복장|드레스|상견례|추리닝|트레이닝|슬리퍼/.test(q) && /dress|복장|트레이닝|슬리퍼|business casual/.test(s)) boosterScore += 10;
     if (/출발\s*\d+일\s*전/.test(q) && /출발\s*\d+일/.test(s)) boosterScore += 15;
     if (/취소|위약금|환불/.test(q) && /위약금|취소|환불|특별약관/.test(s)) boosterScore += 10;
     if (isWinterQuery && /동절기|16:30|11월\s*~\s*2월/.test(s)) boosterScore += 14;
     if (isSummerQuery && /하절기|17:30|3월\s*~\s*10월/.test(s)) boosterScore += 14;
+    if (isDoorCloseQuery && /\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}|마감|종료|오픈/.test(s)) boosterScore += 10;
+    if (isLateCheckoutQuery && /체크아웃|연장|레이트/.test(s)) boosterScore += 16;
+    if (/혼자|싱글/.test(q) && /싱글차지|독실/.test(s)) boosterScore += 16;
     if (askedDays.size && sharesDay(askedDays, weekdaysIn(s))) boosterScore += 18;
-    else if (isNightQuery && /야간/.test(s)) boosterScore += 14;
+    else if (isNightQuery && /야간/.test(s)) boosterScore += /\d{1,2}:\d{2}|[월화수목금토일]요일/.test(s) ? 20 : 6;
 
     if (/전화|문의/.test(q) && /전화|문의/.test(s)) boosterScore += 6;
     if (/언어|외국어/.test(q) && /지원언어|국어|한국어/.test(s)) boosterScore += 18;
     if (/언어|외국어/.test(q) && /(?:영어|중국어|러시아어|일본어)/.test(s)) boosterScore += 14;
     if (/여권/.test(q) && /여권/.test(s)) boosterScore += 20;
-    if (/주차/.test(q) && /주차/.test(s)) boosterScore += 12;
+    if (/주차|차\s*끌|자차|발렛/.test(q) && /주차|발렛/.test(s)) boosterScore += 14;
+    if (/공짜|무료/.test(q) && /무료/.test(s)) boosterScore += 8;
     if (/휴진|휴관/.test(q) && /휴진|휴관/.test(s)) boosterScore += 16;
     if (/통합입장권/.test(q) && /통합입장권/.test(s)) boosterScore += 12;
-    if (/정상가|가격|요금|얼마/.test(q) && /\d[\d,]*\s*(?:만\s*)?(?:원|엔|\+)/.test(s)) boosterScore += 10;
-    if (/연령|나이|몇\s*살/.test(q) && /\d+\s*(?:세|살|개월)|미만|이상/.test(s)) boosterScore += 10;
+    if (/정상가|가격|요금|얼마|돈/.test(q) && /\d[\d,]*\s*(?:만\s*)?(?:원|엔|\+)|무료|유료/.test(s)) boosterScore += 10;
+    if (/연령|나이|몇\s*살|\d+\s*살/.test(q) && /\d+\s*(?:세|살|개월)|미만|이상/.test(s)) boosterScore += 10;
     if (/면적|크기|넓이/.test(q) && /\d+(?:\.\d+)?\s*(?:㎡|평)/.test(s)) boosterScore += 12;
+    if (/지하철|도보|걸어가|걸어서/.test(q) && /역|도보|출구/.test(s)) boosterScore += 12;
+    if (/세미나|워크숍|컨퍼런스|웨딩|행사/.test(q) && /연회|극장식|클래스|홀|챔버|미팅룸/.test(s)) boosterScore += 12;
+    if (/아침밥|조식/.test(q) && /조식|아침/.test(s)) boosterScore += 10;
+    if (/저녁밥|석식|디너/.test(q) && /저녁|석식/.test(s)) boosterScore += 10;
+    if (/시킬|주문|라스트오더/.test(q) && /주문\s*마감|last\s*order/i.test(s)) boosterScore += 12;
 
     // Being open at the asked time says nothing about a row on another subject.
     if (clock !== null && (shared || matchedGroups.length)) {
@@ -366,7 +422,12 @@ export function retrievePassages(rows, question) {
     }
 
     // Only add generic boosters when the row has substantive relevance (or is a summary/title query).
-    const hasSubstantive = shared || groupHits > 0 || (askedDays.size > 0 && sharesDay(askedDays, weekdaysIn(s)));
+    const hasSubstantive =
+      shared ||
+      groupHits > 0 ||
+      (askedDays.size > 0 && sharesDay(askedDays, weekdaysIn(s))) ||
+      (isDoorCloseQuery && /\d{1,2}:\d{2}/.test(s)) ||
+      (isNightQuery && /야간/.test(s));
     if (hasSubstantive) score += boosterScore;
 
     if (isSummary && !r.nav && !r.footer && !isCategoryLine) {
@@ -570,6 +631,132 @@ function evaluateCancellationReasoning(question, evidence) {
   return null;
 }
 
+function evaluateAgeReasoning(question, evidence) {
+  const mAge = question.match(/(\d+)\s*(살|세|개월)/);
+  if (
+    !mAge ||
+    !/가능|들어갈|이용|입장|가도|갈\s*수|데리고|필수|의무|필요|되나요|돼요|있나요/.test(question) ||
+    /몇\s*(?:살|세)/.test(question)
+  )
+    return null;
+  const askedVal = Number(mAge[1]);
+  const askedUnit = mAge[2];
+  const askedMonths = askedUnit === '개월' ? askedVal : askedVal * 12;
+  const askedLabel = `${askedVal}${askedUnit}`;
+
+  for (const row of evidence) {
+    const text = row.text;
+    // Check explicit month thresholds first (e.g., "36개월 미만 방수 기저귀 착용 필수")
+    const mMonth = text.match(/(\d+)\s*개월\s*(미만|이하|이상)([^.,;]{0,42})/);
+    if (mMonth && (askedUnit === '개월' || askedMonths <= 60)) {
+      const limit = Number(mMonth[1]);
+      const op = mMonth[2];
+      const clause = mMonth[3].trim();
+      const inRange = op === '미만' ? askedMonths < limit : op === '이하' ? askedMonths <= limit : askedMonths >= limit;
+      const isDuty = /필수|의무|착용/.test(clause);
+      const isRestrict = /제한|불가|금지/.test(clause);
+      const isFree = /무료/.test(clause);
+      if (isDuty || isRestrict || isFree) {
+        const cmp = op === '미만' ? (inRange ? '<' : '≥') : op === '이하' ? (inRange ? '≤' : '>') : inRange ? '≥' : '<';
+        const verdict = isDuty
+          ? inRange
+            ? `${askedLabel}는 ${limit}개월 ${op} 기준에 해당해 의무 대상입니다.`
+            : `${askedLabel}는 ${limit}개월 ${op} 기준을 벗어나 의무 대상이 아닙니다.`
+          : isRestrict
+            ? inRange
+              ? `${askedLabel}는 ${limit}개월 ${op} 제한 구간에 해당해 이용이 제한됩니다.`
+              : `${askedLabel}는 ${limit}개월 ${op} 제한 대상이 아닙니다.`
+            : inRange
+              ? `${askedLabel}는 ${limit}개월 ${op} 무료 기준에 해당합니다.`
+              : `${askedLabel}는 ${limit}개월 ${op} 무료 기준에 해당하지 않습니다.`;
+        return {
+          method: '연령 조건 검증',
+          calc: `${askedLabel} ${cmp} ${limit}개월 ${op}`,
+          answer: verdict,
+          evidence: [row],
+        };
+      }
+    }
+    // Check year thresholds (e.g., "8세 미만 입장 제한", "만 16세 미만 출입 제한", "만 13세 미만 보호자 동반 필수")
+    const mYear = text.match(/(만\s*)?(\d+)\s*세\s*(미만|이하|이상)([^.,;]{0,48})/);
+    if (mYear) {
+      const limitYears = Number(mYear[2]);
+      const limitMonths = limitYears * 12;
+      const op = mYear[3];
+      const clause = mYear[4].trim();
+      const inRange =
+        op === '미만' ? askedMonths < limitMonths : op === '이하' ? askedMonths <= limitMonths : askedMonths >= limitMonths;
+      const isGuardian = /보호자|성인\s*동반/.test(clause);
+      const isRestrict = /제한|불가|금지|출입\s*제한/.test(clause);
+      const isAllowed = /이용\s*가능|입장\s*가능|가능/.test(clause) && !/불가/.test(clause);
+      if (isGuardian || isRestrict || isAllowed) {
+        const prefix = mYear[1] ? '만 ' : '';
+        const cmp = op === '미만' ? (inRange ? '<' : '≥') : op === '이하' ? (inRange ? '≤' : '>') : inRange ? '≥' : '<';
+        const verdict = isGuardian
+          ? inRange
+            ? `${prefix}${limitYears}세 ${op} 기준에 해당해 보호자 동반이 필요합니다.`
+            : `${prefix}${limitYears}세 ${op} 보호자 동반 기준을 넘습니다.`
+          : isRestrict
+            ? inRange
+              ? `${prefix}${limitYears}세 ${op} 이용 제한 규정에 해당해 ${askedLabel}은 이용할 수 없습니다.`
+              : `${prefix}${limitYears}세 ${op} 제한 기준 이상이므로 ${askedLabel}은 연령 제한 대상이 아닙니다.`
+            : inRange
+              ? `${prefix}${limitYears}세 ${op} 이용 가능 기준에 해당합니다.`
+              : `${prefix}${limitYears}세 ${op} 이용 가능 기준에 미달합니다.`;
+        return {
+          method: '연령 조건 검증',
+          calc: `${askedLabel} ${cmp} ${prefix}${limitYears}세 ${op}`,
+          answer: verdict,
+          evidence: [row],
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function evaluateGroupPriceReasoning(question, evidence) {
+  if (!/총|합계|얼마|요금|가격|비용/.test(question)) return null;
+  const adultM = question.match(/(?:성인|어른|대인)\s*(\d+)\s*(?:명|인)/);
+  const childM = question.match(/(?:어린이|아이|소아|아동)\s*(\d+)\s*(?:명|인)/);
+  const adults = adultM ? Number(adultM[1]) : 0;
+  const children = childM ? Number(childM[1]) : 0;
+  if (adults + children < 2 || (!adults && !children)) return null;
+
+  const wantsBreakfast = /조식|아침/.test(question);
+  const wantsLunch = /점심|중식|런치/.test(question);
+  const wantsDinner = /저녁|석식|디너/.test(question);
+  const wantsSpecial = /크리스마스|12월\s*25일|24일|31일|특별/.test(question);
+
+  const parseWon = (s) => Number(String(s).replace(/,/g, ''));
+  const fmtWon = (n) => n.toLocaleString('ko-KR') + '원';
+
+  for (const row of evidence) {
+    const text = row.text;
+    if (wantsBreakfast && !/조식|아침/.test(text)) continue;
+    if (wantsLunch && !/점심|중식|런치/.test(text)) continue;
+    if (wantsDinner && !/저녁|석식|디너/.test(text)) continue;
+    if (!wantsSpecial && /크리스마스|12월\s*2[45]일|31일/.test(text)) continue;
+    const aPriceM = text.match(/(?:성인|대인)\s*[:·]?\s*([\d,]{4,})\s*원/);
+    const cPriceM = text.match(/(?:어린이|소아|아동)\s*[:·]?\s*([\d,]{4,})\s*원/);
+    if (adults > 0 && !aPriceM) continue;
+    if (children > 0 && !cPriceM) continue;
+    const aUnit = aPriceM ? parseWon(aPriceM[1]) : 0;
+    const cUnit = cPriceM ? parseWon(cPriceM[1]) : 0;
+    const total = adults * aUnit + children * cUnit;
+    const parts = [];
+    if (adults) parts.push(`성인 ${fmtWon(aUnit)}×${adults}`);
+    if (children) parts.push(`어린이 ${fmtWon(cUnit)}×${children}`);
+    return {
+      method: '인원별 요금 계산',
+      calc: `${parts.join(' + ')} = ${fmtWon(total)}`,
+      answer: `안내 단가 기준 합계는 ${fmtWon(total)}입니다 (${parts.join(' + ')}).`,
+      evidence: [row],
+    };
+  }
+  return null;
+}
+
 function synthesizeGroundedAnswer(question, top5, armIndex, parsed, profile) {
   if (top5[0]?.requestedTitle && !/언제|시간|가격|위치|전화|주소|비용|요약|입장|주문|환불/.test(question)) {
     return {
@@ -591,6 +778,14 @@ function synthesizeGroundedAnswer(question, top5, armIndex, parsed, profile) {
   // 2. Check travel cancellation fee matching
   const cancelHit = evaluateCancellationReasoning(question, top5);
   if (cancelHit) return cancelHit;
+
+  // 3. Check age eligibility/duty rules
+  const ageHit = evaluateAgeReasoning(question, top5);
+  if (ageHit) return ageHit;
+
+  // 4. Check multi-person pricing calculation
+  const priceHit = evaluateGroupPriceReasoning(question, top5);
+  if (priceHit) return priceHit;
 
   // 3. Direct grounded fact synthesis from top selected evidence (top 2-3 high-scoring passages)
   const chosen = top5

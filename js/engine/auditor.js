@@ -5,7 +5,7 @@ export const FACT_CATEGORIES = [
   {
     key: 'exception',
     label: '마감·예외 규정',
-    re: /(?:LAST ENTRY|LAST ORDER|입장\s*마감|주문\s*마감|접수\s*마감)\s*[:·]?\s*\d{1,2}:\d{2}|(?:매주\s*[월화수목금토일]요일\s*휴[관진무]|위약금\s*\d+%|\d+%\s*위약금|트레이닝\s*팬츠[^,.]*제한|예약\s*오픈[^.]*오후\s*\d+시)/gi,
+    re: /(?:LAST ENTRY|LAST ORDER|입장\s*마감|주문\s*마감|접수\s*마감)\s*[:·]?\s*\d{1,2}:\d{2}|(?:매주\s*[월화수목금토일]요일\s*휴[관진무]|위약금\s*\d+%|\d+%\s*위약금|트레이닝\s*팬츠[^,.]*제한|예약\s*오픈[^.]*오후\s*\d+시|반려(?:동물|견)[^.,;]{0,24}(?:불가|금지|제한)|(?:만\s*)?\d+\s*(?:세|개월)\s*(?:미만|이하|이상)[^.,;]{0,28}(?:제한|불가|금지|필수|동반))/gi,
   },
   { key: 'time', label: '운영 시각', re: /\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g },
   { key: 'phone', label: '전화번호', re: /(?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}/g },
@@ -13,7 +13,7 @@ export const FACT_CATEGORIES = [
   {
     key: 'location',
     label: '위치·층수',
-    re: /(?:조선\s*팰리스\s*\d+층|\d+\s*층|테헤란로\s*\d+|해망로\s*\d+|범어동|수성구|강남구)/g,
+    re: /(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별자치시|특별자치도|광역시|특별시|도)?\s+[가-힣]+(?:시|군|구)(?:\s+[가-힣0-9]+(?:구|읍|면|동|로|길)\s*\d*(?:-\d+)?)?|조선\s*팰리스\s*\d+층|(?:지하\s*)?\d+\s*층|[가-힣]{2,10}(?:로|길)\s*\d+(?:번길\s*\d+)?(?:-\d+)?|범어동|수성구|강남구)/g,
   },
   { key: 'capacity', label: '수용·정원', re: /(?:총\s*)?\d[\d,]*\s*(?:석|명|실|개관)/g },
   { key: 'price', label: '가격·요금', re: /(?:[$₩€]\s*[\d,.]+|\d[\d,.]*\s*(?:만원|원|엔))/g },
@@ -21,7 +21,7 @@ export const FACT_CATEGORIES = [
   {
     key: 'policy',
     label: '복장·조건',
-    re: /(?:BUSINESS\s*CASUAL|노쇼핑·노옵션|특별약관|무료\s*주차|4개국어|50%\s*할인|야간진료)/gi,
+    re: /(?:BUSINESS\s*CASUAL|노쇼핑·노옵션|특별약관|주차(?:장|타워)?\s*(?:무료|유료|가능|불가)|(?:무료|유료|발렛)\s*주차|체크인\s*\d{1,2}:\d{2}|체크아웃\s*\d{1,2}:\d{2}|반려(?:동물|견)\s*동반\s*(?:가능|불가|금지)|4개국어|\d+%\s*할인|야간진료)/gi,
   },
   { key: 'code', label: '식별·코드', re: /\b[A-Z]{2,4}-\d{4}-[A-Z0-9]{3,}\b/g },
 ];
@@ -91,7 +91,7 @@ function inspectJsonLdCompleteness(telemetry) {
     ),
   );
   const primaryEntity = nodes.find((n) =>
-    /Restaurant|MedicalClinic|Dentist|TouristTrip|TouristAttraction|LocalBusiness|Product/i.test(
+    /Restaurant|Hotel|Resort|LodgingBusiness|MedicalClinic|Dentist|TouristTrip|TouristAttraction|LocalBusiness|Product/i.test(
       String(n['@type']),
     ),
   );

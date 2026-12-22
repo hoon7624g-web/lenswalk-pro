@@ -6,11 +6,12 @@ import { frameSources, isFrameset, mergeFrames } from '../lib/frames.js';
 import { parseDocument } from '../js/engine/parser.js?v=lens6';
 import { optimizeForWebforAI } from '../js/engine/optimizer.js?v=lens6';
 import { runAgentSide } from '../js/engine/agent.js?v=lens6';
-import { buildPage } from '../js/engine/page.js?v=lens6';
+import { buildDataset, buildPage } from '../js/engine/page.js?v=lens6';
 import { mentions } from '../js/engine/external.js?v=lens6';
-import { pagesFromFindings, sourceList } from '../js/engine/gather.js?v=lens6';
+import { discoverSubpages, pagesFromFindings, sourceList } from '../js/engine/gather.js?v=lens6';
 import { readFindings, research } from '../js/engine/research.js?v=lens6';
-import { suggestQuestions } from '../js/engine/questions.js?v=lens6';
+import { describeQuestionPipeline, suggestQuestions } from '../js/engine/questions.js?v=lens6';
+import { auditReadability, extractMachineFacts } from '../js/engine/auditor.js?v=lens6';
 import { preparedPages } from '../js/data/josun-palace.js?v=lens6';
 
 const page = (raw, extra = {}) => ({ url: 'https://hotel.example.com/', raw, format: 'Markdown', size: raw.length, ...extra });
@@ -325,4 +326,100 @@ test('unseen holdout questions rank Josun Palace facts first and refuse missing 
     const r = ask(missing);
     assert.equal(r.evidence.length, 0, missing);
   }
+});
+
+test('colloquial, synonym, and purpose queries retrieve top-1 and compute age/price rules', () => {
+  const base = page('# 조선 팰리스\n- 주소 · 서울시 강남구 테헤란로 231\n- 전화 · 02-727-7200', {
+    url: 'https://jpg.josunhotel.com/main.do',
+    checkedAt: '2026-12-22',
+    external: preparedPages('https://jpg.josunhotel.com/main.do'),
+  });
+  const { docB, parsedB, profile } = optimizeForWebforAI(base, parseDocument(base));
+  const ask = (task) => runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task, profile });
+
+  assert.match(ask('강아지 데리고 묵을 수 있나요?').evidence[0].text, /반려동물/);
+  assert.match(ask('아기침대 공짜로 빌릴 수 있나요?').evidence[0].text, /무료/);
+  assert.match(ask('150명 세미나나 워크숍 할 수 있는 홀이 있나요?').evidence[0].text, /그레이트 홀/);
+  assert.match(ask('지하철 타고 걸어가면 얼마나 걸려요?').evidence[0].text, /역삼역/);
+  assert.match(ask('늦게 퇴실하면 추가 요금이 얼마예요?').evidence[0].text, /체크아웃/);
+
+  const age7 = ask('7살 애기 데리고 이타닉 가든 가도 돼요?');
+  assert.equal(age7.method, '연령 조건 검증');
+  assert.match(age7.answer, /이용할 수 없습니다/);
+
+  const diaper36 = ask('36개월 아이도 방수 기저귀가 필수인가요?');
+  assert.equal(diaper36.method, '연령 조건 검증');
+  assert.match(diaper36.answer, /의무 대상이 아닙니다/);
+
+  const breakfastTotal = ask('콘스탄스 조식 성인 2명 어린이 1명 총 얼마인가요?');
+  assert.equal(breakfastTotal.method, '인원별 요금 계산');
+  assert.match(breakfastTotal.answer, /200,000원/);
+});
+
+test('multi-field conflicts, dataset.json, enhanced HTML, and question pipeline work end-to-end', () => {
+  const doc = page(
+    '# 금호제주리조트\n- 주소 · 제주특별자치도 서귀포시 남원읍 태위로 522-12\n- 체크인 · 15:00 / 체크아웃 · 11:00\n- 주차 · 투숙객 주차장 무료\n- 이용규정 · 반려동물 동반 입실 불가, 만 13세 미만 보호자 동반 필수\n- 대표전화 · 064-766-8000',
+    {
+      url: 'https://www.kumhoresort.co.kr/jeju',
+      checkedAt: '2026-12-22',
+      external: [
+        {
+          url: 'https://ota.example.org/kumho',
+          title: 'OTA 안내',
+          checkedAt: '2026-12-22',
+          text: '금호제주리조트 체크인 14:00, 반려동물 동반 가능, 주차 유료',
+          passages: [
+            { text: '체크인 · 14:00 이후 입실', rank: 1 },
+            { text: '반려동물 동반 가능 객실 운영', rank: 2 },
+            { text: '주차장 유료 1박 10,000원', rank: 2 },
+          ],
+        },
+      ],
+    },
+  );
+  const parsedA = parseDocument(doc);
+  const { docB, parsedB } = optimizeForWebforAI(doc, parsedA);
+  assert.ok(docB.conflicts.length >= 2);
+  assert.ok(docB.conflicts.some((c) => c.conflict.kind === 'hours'));
+  assert.ok(docB.conflicts.some((c) => c.conflict.kind === 'policy'));
+
+  const html = buildPage(docB);
+  assert.match(html, /<link rel="canonical" href="https:\/\/www\.kumhoresort\.co\.kr\/jeju">/);
+  assert.match(html, /<time datetime="2026-12-22">2026-12-22<\/time>/);
+  assert.match(html, /class="conflict"/);
+
+  const ds = buildDataset(docB);
+  assert.equal(ds.schema, 'webforai-dataset/v1');
+  assert.equal(ds.entity.name, '금호제주리조트');
+  assert.ok(ds.counts.conflicts >= 2);
+  assert.ok(ds.externalFacts.some((f) => f.status === 'conflict' && f.policy === 'official_priority'));
+
+  const suggested = suggestQuestions(docB);
+  const pipeline = describeQuestionPipeline(docB, suggested);
+  assert.equal(pipeline.length, 3);
+  assert.match(pipeline[1].detail, /상충/);
+
+  const factsB = extractMachineFacts(parsedB);
+  assert.ok(factsB.facts.some((f) => f.category === 'location'));
+  assert.ok(factsB.facts.some((f) => f.category === 'exception'));
+  assert.ok(factsB.facts.some((f) => f.category === 'policy'));
+  const audit = auditReadability({ docA: doc, parsedA, factsA: extractMachineFacts(parsedA), docB, parsedB, factsB });
+  assert.ok(audit.ldB.score >= 70);
+});
+
+test('discoverSubpages prioritizes operational same-site links and skips auth/external/asset URLs', () => {
+  const html = `<html><body><nav>
+    <a href="/login">로그인</a>
+    <a href="/guide/location">오시는 길 및 주차 안내</a>
+    <a href="/rooms/info">객실 안내</a>
+    <a href="/faq">자주 묻는 질문 FAQ</a>
+    <a href="/hours">운영시간 및 요금</a>
+    <a href="/brochure.pdf">브로슈어</a>
+    <a href="/legacy?q=%C7%D1%B1%DB">구형 링크</a>
+    <a href="https://other.example.org/faq">외부 FAQ</a>
+  </nav></body></html>`;
+  const links = discoverSubpages(html, 'https://resort.example.com/', 3);
+  assert.equal(links.length, 3);
+  assert.ok(links.every((l) => l.url.startsWith('https://resort.example.com/')));
+  assert.ok(!links.some((l) => /login|pdf|other\.example/.test(l.url)));
 });
