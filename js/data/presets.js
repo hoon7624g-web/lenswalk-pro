@@ -362,7 +362,7 @@ export const PRESETS = [
     badge: '지자체 · 지역각 실증',
     industry: '지자체 · 공공 문화관광',
     name: '군산 근대역사박물관 · 시간여행마을',
-    url: 'https://all-about-gunsan.vercel.app/',
+    url: 'https://gunsan.webforai.kr/',
     capturedAt: '지자체 관광 안내 구조 비교',
     realLiveStats: {
       browserHtmlBytes: 118200,

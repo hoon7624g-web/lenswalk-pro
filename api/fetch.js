@@ -1,5 +1,6 @@
 // Same-origin document reader for the Vercel deployment.
-import { validate, publicLookup, failure, allowSite, fromReader, ownApi, READER_MARK } from '../lib/public-web.js';
+import { validate, publicLookup, failure, allowSite, fromReader, ownApi, fromOwnBrowser, visitorOf, READER_MARK } from '../lib/public-web.js';
+import { createQuota } from '../lib/quota.js';
 import { isFrameset, frameSources, mergeFrames } from '../lib/frames.js';
 import { decodeText } from '../js/engine/charset.js';
 import { get as httpGet } from 'node:http';
@@ -68,19 +69,30 @@ async function readPage(url, signal, ownHost) {
   return payload;
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
-  if (!allowSite(req, res)) return res.status(403).end();
-  if (fromReader(req)) return res.status(508).json({ error: 'Nested request' });
-  if (req.method !== 'GET') return res.status(405).json({ error: 'Expected GET' });
-  const raw = req.query?.url;
-  if (typeof raw !== 'string' || raw.length > 4096 || !URL.canParse(raw)) {
-    return res.status(400).json({ error: 'Invalid URL' });
-  }
-  try {
-    const payload = await readPage(new URL(raw), AbortSignal.timeout(15000), req.headers?.host);
-    return res.status(200).json(payload);
-  } catch (err) {
-    return res.status(err.httpStatus || 502).json({ error: err.httpStatus ? err.message : 'Upstream fetch failed' });
-  }
+const defaultQuota = createQuota({ perVisitor: 60, perDay: 1000, together: 8 });
+
+export function createFetchApi({ quota = defaultQuota } = {}) {
+  return async function handler(req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!allowSite(req, res)) return res.status(403).end();
+    if (fromReader(req)) return res.status(508).json({ error: 'Nested request' });
+    if (req.method !== 'GET') return res.status(405).json({ error: 'Expected GET' });
+    if (!fromOwnBrowser(req, true)) return res.status(403).end();
+    const raw = req.query?.url;
+    if (typeof raw !== 'string' || raw.length > 4096 || !URL.canParse(raw)) {
+      return res.status(400).json({ error: 'Invalid URL' });
+    }
+    const ticket = quota.take(visitorOf(req));
+    if (ticket.refused) return res.status(429).json({ error: ticket.refused });
+    try {
+      const payload = await readPage(new URL(raw), AbortSignal.timeout(15000), req.headers?.host);
+      return res.status(200).json(payload);
+    } catch (err) {
+      return res.status(err.httpStatus || 502).json({ error: err.httpStatus ? err.message : 'Upstream fetch failed' });
+    } finally {
+      ticket.done();
+    }
+  };
 }
+
+export default createFetchApi();

@@ -15,6 +15,119 @@
       content="같은 질문, 다른 탐색 경로. 원본 페이지와 AI용 문서를 8초 시뮬레이션으로 비교해 보세요."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://lenswalk-pro.vercel.app/" />
+    <meta property="og:site_name" content="Lenswalk Pro · WebforAI" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:image" content="https://lenswalk-pro.vercel.app/assets/overview.jpg" />
+    <meta property="og:image:width" content="1600" />
+    <meta property="og:image:height" content="1000" />
+    <meta property="og:image:alt" content="기존 웹과 AI 최적화 웹의 판독 과정과 예상 토큰 비교 화면" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Lenswalk Pro · AI 웹 판독 비교" />
+    <meta
+      name="twitter:description"
+      content="같은 질문, 다른 탐색 경로. 원본 페이지와 AI용 문서를 8초 시뮬레이션으로 비교해 보세요."
+    />
+    <meta name="twitter:image" content="https://lenswalk-pro.vercel.app/assets/overview.jpg" />
+    <link rel="canonical" href="https://lenswalk-pro.vercel.app/" />
+    <link rel="alternate" hreflang="ko" href="https://lenswalk-pro.vercel.app/" />
+    <link rel="alternate" hreflang="x-default" href="https://lenswalk-pro.vercel.app/" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://lenswalk-pro.vercel.app/#organization",
+            "name": "(주)AI오투오",
+            "alternateName": ["AI O2O", "WebforAI"],
+            "url": "https://webforai.kr",
+            "foundingDate": "2017-08",
+            "telephone": "010-9886-1514",
+            "email": "lucaskim@o2o.kr",
+            "contactPoint": {
+              "@type": "ContactPoint",
+              "contactType": "sales",
+              "name": "김민호 부장",
+              "telephone": "+82-10-9886-1514",
+              "email": "lucaskim@o2o.kr",
+              "availableLanguage": ["ko"]
+            }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://lenswalk-pro.vercel.app/#app",
+            "name": "Lenswalk Pro · WebforAI",
+            "url": "https://lenswalk-pro.vercel.app/",
+            "description": "공개 웹페이지와 AI용 구조화 문서에서 같은 질문의 근거를 찾는 과정, 탐색 경로, 예상 토큰과 비용, 기계 판독성을 비교하는 한국어 웹 앱입니다.",
+            "inLanguage": "ko-KR",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "browserRequirements": "Requires modern browser with ES Modules",
+            "image": "https://lenswalk-pro.vercel.app/assets/overview.jpg",
+            "provider": { "@id": "https://lenswalk-pro.vercel.app/#organization" },
+            "additionalProperty": [
+              {
+                "@type": "PropertyValue",
+                "name": "supported_inputs",
+                "value": "로그인 없이 열람 가능한 공개 HTTP/HTTPS 웹페이지 (EUC-KR 및 동일 사이트 frameset 최대 3개 지원)"
+              },
+              {
+                "@type": "PropertyValue",
+                "name": "simulation_disclosure",
+                "value": "비교 화면의 탐색 시간·토큰·비용은 시뮬레이션 추정치이며, 파싱 시간(ms)과 AI 실험실 모델 실측은 별도 측정값으로 구분해 표시합니다."
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://lenswalk-pro.vercel.app/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "어떤 웹사이트를 분석할 수 있나요?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "로그인 없이 볼 수 있는 공개 페이지 주소를 입력하세요. 수집을 차단하거나 자바스크립트 실행 뒤에만 내용을 보여 주는 페이지는 일부 정보가 빠질 수 있습니다."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "AI 최적화 웹은 어떻게 만드나요?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "원문에서 반복되는 메뉴를 덜어 내고, 위치나 운영 시간 같은 정보를 조건과 함께 항목별로 정리합니다. 외부 정보를 더하면 기존 페이지의 정보와 섞지 않고 아래쪽에 출처와 함께 넣습니다. 결과는 HTML로 저장할 수 있으며 실제 웹사이트는 변경되지 않습니다."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "시간과 토큰은 어떻게 계산하나요?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "같은 질문에 대해 두 문서에서 근거가 있는 구절을 찾습니다. 예상 시간은 문서 크기와 장면 수로, 입력 토큰은 단어와 태그 등으로 계산합니다. 실험실의 모델 실측에서는 실제 응답과 사용량을 따로 표시합니다."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "실제 AI가 답한 결과를 볼 수 있나요?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "홍연 예시에서 두 로컬 모델이 세 가지 문서를 읽고 답한 기록을 제공합니다. AI 실험실에서 본인 API 키로 공개 문서를 직접 비교할 수도 있습니다."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "분석 결과를 공유할 수 있나요?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "비교 화면에서 상세 분석 보기를 누른 뒤 상단의 리포트에서 PDF로 인쇄하거나 JSON 파일을 저장할 수 있습니다."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="preload" as="font" href="./assets/PretendardVariable.woff2" type="font/woff2" crossorigin />
     <link rel="icon" href="./assets/logo.svg?v=lens6" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles/main.css?v=lens6" />

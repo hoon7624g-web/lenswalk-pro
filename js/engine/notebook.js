@@ -34,7 +34,17 @@ export function resume(run) {
 }
 export function snapshot(source, settings, cases, result, hypothesis, models = null) {
   const strip = (doc) =>
-    doc ? { url: doc.url, format: doc.format, size: doc.size, via: doc.via, raw: doc.raw } : null;
+    doc
+      ? {
+          url: doc.url,
+          format: doc.format,
+          size: doc.size,
+          via: doc.via,
+          raw: doc.raw,
+          ...(doc.checkedAt ? { checkedAt: doc.checkedAt } : null),
+          ...(doc.external?.length ? { external: doc.external } : null),
+        }
+      : null;
   return {
     id: crypto.randomUUID(),
     time: Date.now(),

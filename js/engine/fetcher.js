@@ -4,6 +4,9 @@
 
 import { decodeText } from './charset.js?v=lens6';
 
+const SENSITIVE_PARAM =
+  /(?:^|[-_.])(?:token|password|passwd|auth|session|secret|signature|api[-_]?key)(?:$|[-_.])|(?:token|password|secret|signature|api[-_]?key|session[-_]?id)$/i;
+
 export function normalizePublicUrl(input) {
   let raw = String(input || '').trim();
   if (!raw) throw new Error('분석할 공개 웹 주소를 입력해 주세요.');
@@ -19,14 +22,14 @@ export function normalizePublicUrl(input) {
     u.port ||
     u.username ||
     u.password ||
-    !u.hostname.includes('.') ||
+    !/^[a-z0-9.-]+\.(?:[a-z]{2,}|xn--[a-z0-9]{2,})$/i.test(u.hostname) ||
     /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/i.test(u.hostname) ||
-    /(\.local|\.localhost|\.internal|\.lan|\.home|\d|\.)$/i.test(u.hostname)
+    /\.(local|localhost|internal|lan|home)$/i.test(u.hostname)
   ) {
     throw new Error('공개 도메인의 HTTP 또는 HTTPS 주소만 입력할 수 있습니다.');
   }
   for (const k of u.searchParams.keys()) {
-    if (/token|password|auth|session|secret|signature|api[-_]?key/i.test(k)) {
+    if (SENSITIVE_PARAM.test(k)) {
       throw new Error('인증 토큰이나 비밀 키가 포함된 URL은 입력하지 마세요.');
     }
   }
@@ -136,9 +139,13 @@ export async function fetchLiveDocument(url, signal, onStatus) {
             live: true,
           };
         }
+        errors.push('프록시 응답 차단 또는 비어 있음');
+      } else {
+        errors.push(`프록시 HTTP ${res.status}`);
       }
     } catch (e) {
       if (signal?.aborted) throw e;
+      errors.push(e.name === 'TimeoutError' ? '프록시 시간 초과' : '프록시 연결 실패');
     }
   }
 

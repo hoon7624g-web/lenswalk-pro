@@ -81,7 +81,7 @@ export async function investigate({ name, url, known, send, progress, turns = 4 
           name: 'web_search',
           max_uses: SEARCHES,
           allowed_callers: ['direct'],
-          blocked_domains: [new URL(url).hostname],
+          blocked_domains: [new URL(url).hostname.replace(/^www\./i, '')],
           user_location: { type: 'approximate', country: 'KR', timezone: 'Asia/Seoul' },
         },
       ],
