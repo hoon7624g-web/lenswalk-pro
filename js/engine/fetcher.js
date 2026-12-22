@@ -2,6 +2,7 @@
 // Supports Vercel serverless /api/fetch (auto-detected), direct CORS data files,
 // Jina Reader (HTML/Markdown), and AllOrigins fallback.
 
+import { isBlockedPage } from './blocked.js?v=lens6';
 import { decodeText } from './charset.js?v=lens6';
 import { probeSiteCrawlers } from './crawler.js?v=lens6';
 
@@ -42,12 +43,6 @@ function detectFormat(raw, contentType, url) {
   if (/<(?:!doctype\s+html|html|head|body|article|main)[\s>]/i.test(head)) return 'HTML';
   if (/^\s*[\[{]/.test(head) && (/json/i.test(contentType) || /\.json(ld)?$/i.test(url))) return 'JSON';
   return 'Markdown';
-}
-
-function isBlockedPage(raw) {
-  return /<title[^>]*>\s*(just a moment|access denied|403 forbidden|404 not found|attention required|cloudflare)/i.test(
-    raw.slice(0, 4000),
-  );
 }
 
 async function readStreamWithLimit(res, maxBytes, signal) {
@@ -224,7 +219,7 @@ export async function fetchLiveDocument(url, signal, onStatus) {
     });
     if (res.ok) {
       const { raw, size } = await readStreamWithLimit(res, 4_200_000, signal);
-      if (raw.trim() && raw.includes('Markdown Content:')) {
+      if (raw.trim() && raw.includes('Markdown Content:') && !isBlockedPage(raw)) {
         return {
           url,
           raw,
@@ -250,6 +245,7 @@ export function serverBase() {
   if (location.hostname === 'hoon7624g-web.github.io') return 'https://lenswalk-pro.vercel.app';
   return location.protocol.startsWith('http') ? '' : null;
 }
+const BLOCKED = '이 사이트가 자동 접속을 막아 화면을 열 수 없습니다.';
 const categories = { heading: '제목', image: '이미지', control: '입력·버튼', link: '링크', text: '본문' };
 export async function captureWebsite(url, signal) {
   const source = new URL(url);
@@ -272,16 +268,21 @@ export async function captureWebsite(url, signal) {
     if (res.status === 415) return { documentOnly: true };
     if (!res.ok || !data.scenes?.length) {
       return {
+        ...(data.error === 'PAGE_BLOCKED' ? { blocked: true } : null),
         error:
           res.status === 429
             ? '캡처 요청이 많습니다. 잠시 후 다시 시도하세요.'
             : data.error === 'TIMEOUT'
               ? '화면을 불러오는 시간이 길어졌습니다.'
-              : data.error === 'PAGE_UNAVAILABLE'
-                ? '서버에서 이 화면을 열 수 없습니다.'
-                : '화면을 캡처하지 못했습니다.',
+              : data.error === 'PAGE_BLOCKED'
+                ? BLOCKED
+                : data.error === 'PAGE_UNAVAILABLE'
+                  ? '서버에서 이 화면을 열 수 없습니다.'
+                  : '화면을 캡처하지 못했습니다.',
       };
     }
+    // The picture shows the notice too, so neither it nor the text is used.
+    if (isBlockedPage(data.renderedHtml)) return { blocked: true, error: BLOCKED };
     if (data.width !== 1280 || data.height !== 633 || data.scenes.length > 5) throw Error();
     const scenes = data.scenes.map(({ offset, jpeg, items }, index) => {
       if (typeof jpeg !== 'string' || !jpeg.startsWith('/9j/') || /[^a-zA-Z0-9/+=]/.test(jpeg)) throw Error();
@@ -413,6 +414,8 @@ export async function collectComparison(url, other, signal, progress, existing =
         };
       }
     }
+    if (shot.blocked && !existing && (!first || needsRenderedFallback(first)))
+      throw new Error('이 사이트가 자동 접속을 막아 내용을 읽지 못했습니다. 다른 공개 페이지 주소를 넣어 보세요.');
     if (!first) throw firstError || new Error('실시간 페이지를 수집하지 못했습니다.');
     if (crawler) first.crawler = crawler;
     return { first, second, shot };

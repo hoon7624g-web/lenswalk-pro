@@ -266,7 +266,9 @@ export function createTour(state, presets, selectExample, inspect, retryCapture)
             : a.evidence.length && b.evidence.length
               ? '두 문서에서 답변 근거를 찾았습니다. 상세 분석에서 원문을 대조해 보세요.'
               : !a.evidence.length && !b.evidence.length
-                ? '근거를 찾지 못했습니다. 다른 질문을 입력해 보세요.'
+                ? a.near?.length || b.near?.length
+                  ? '답을 확정할 근거를 찾지 못했습니다. 상세 분석에서 가까운 구절을 확인해 보세요.'
+                  : '근거를 찾지 못했습니다. 다른 질문을 입력해 보세요.'
                 : '한쪽 문서에서만 답변 근거를 찾았습니다.'
           : ds.step === 1
             ? (state.docB.supplied ? '비교 문서' : 'AI 최적화 웹') +

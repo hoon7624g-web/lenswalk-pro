@@ -2,6 +2,8 @@
 // Runs identical retrieval & evaluation rules on Arm A (Conventional Web) vs Arm B (WebforAI).
 
 import { to24h, weekdaysIn } from './clock.js?v=lens6';
+import { ageAnswer, closingAnswer, daysIn, groupPriceAnswer, speaksForAll } from './conditions.js?v=lens6';
+import { PEOPLE, covers, formsOf, isAttribute, isGeneric, readQuestion } from './words.js?v=lens6';
 
 const VOCAB_GROUPS = [
   [
@@ -140,7 +142,7 @@ const ANSWER_TYPES = [
   [/몇\s*도|온도/, /온도|\d+\s*(?:도|℃|°)/],
   [/몇\s*인치/, /인치|inch/i],
   [/몇\s*kg|무게/i, /kg|무게|킬로|\d+\s*g\b/i],
-  [/몇\s*개(?![월])/, /\d+\s*(?:개|실|곳|관|대|종|침대|룸|좌석)|개관/],
+  [/몇\s*개(?![월])/, /\d[\d,]*\s*(?:개|실|곳|관|대|종|침대|룸|좌석|석|면|자리|레인|칸|동)|개관/],
   [/몇\s*명|몇\s*인(?![치])/, /\d+\s*(?:명|인)|정원|최소|최대|성인/],
   [/몇\s*석/, /\d+\s*석|좌석|capacity/i],
   [
@@ -272,16 +274,20 @@ export function retrievePassages(rows, question) {
   const isPageOrGeneric = (t) =>
     GENERIC_SUBJECTS.has(t) || (t.length >= 2 && pageName.includes(t));
 
-  const matchedGroups = VOCAB_GROUPS.filter((g) => g.some((w) => q.includes(w)));
-  const isSummary = /요약|핵심|정리|전체|무슨 내용/.test(q);
+  // "Where can I book?" asks for a way to book, not for an address.
+  const asksWhereToAct = /어디(?:서|에서|로|에)?\s*(?:예약|상담|문의|전화|신청|연락)/.test(q);
+  const matchedGroups = VOCAB_GROUPS.filter((g) => g.some((w) => q.includes(w)) && !(asksWhereToAct && g.includes('어디')));
+  const isSummary = /요약|핵심|정리|전체|무슨 내용/.test(q) && !/전체[^?]*(?:몇|얼마)/.test(q);
   const activeBoosters = EXCEPTION_BOOSTERS.filter(([topic]) => topic.test(q));
   const isWinterQuery = /11월|12월|(?:^|\s)[12]월|동절기|겨울/.test(q);
   const isSummerQuery = /(?:^|\s)(?:[3-9]|10)월|하절기|여름/.test(q);
   const isNightQuery = /야간|퇴근\s*후|늦게\s*(?:진료|운영|방문)/.test(q);
   const isDoorCloseQuery = /문\s*(?:닫|열)|언제\s*(?:열|닫)/.test(q);
   const isLateCheckoutQuery = /(?:늦게|연장)\s*(?:퇴실|체크아웃)|(?:퇴실|체크아웃)\s*연장/.test(q);
-  const askedDays = weekdaysIn(q);
-  const requiredTypes = ANSWER_TYPES.filter(([ask]) => ask.test(q)).map(([, need]) => need);
+  const askedDays = daysIn(q);
+  // "How deep" and "how far" also use 얼마, without asking for a price.
+  const asksMeasure = /(?:깊이|수심|거리|면적|넓이|크기|길이|높이|무게|기간|시간|온도)(?:은|는|이|가)?\s*얼마|얼마\s*동안|얼마나\s*(?:걸|머|멀|깊|넓|기다)/.test(q);
+  const requiredTypes = ANSWER_TYPES.filter(([ask]) => ask.test(q) && !(asksMeasure && /얼마/.test(ask.source))).map(([, need]) => need);
 
   // Pre-normalize rows once and compute term document frequency (IDF) for anchor detection.
   const normRows = rows.map((r) => normalizeSearchText(r.text));
@@ -293,34 +299,22 @@ export function retrievePassages(rows, question) {
     for (const idx of contentIndices) if (termInText(t, normRows[idx])) c++;
     df.set(t, c);
   }
-  // Rare entity/subject anchors present in the document prevent other facilities from taking #1.
-  const maxAnchorDf = Math.max(6, Math.floor(contentTotal * 0.16));
-  const anchors = [...terms].filter(
-    (t) =>
-      t.length >= 2 &&
-      !isPageOrGeneric(t) &&
-      !INTENT_TERMS.has(t) &&
-      !/^\d+(?:시|분|일|월|년|세|살|명|인|석|개|층|원|엔|%)?$/.test(t) &&
-      (df.get(t) || 0) > 0 &&
-      (df.get(t) || 0) <= maxAnchorDf,
+  // What the question is about, such as a facility or an item. A row that names it comes first.
+  const topics = readQuestion(coreQ)
+    .filter((t) => (t.hint || !isAttribute(t.text)) && !isGeneric(t.text) && !isPageOrGeneric(t.text))
+    .map((t) => ({ ...t, forms: formsOf(t.text) }));
+  const topicRows = topics.map((t) => normRows.map((s) => covers(s, t.forms)));
+  const askedAge = /\d+\s*(?:살|세|개월)/.test(q);
+  const absent = topics.filter(
+    (t, i) => !t.background && !t.hint && !(askedAge && (PEOPLE.test(t.text) || t.text === '혼자')) && !topicRows[i].includes(true),
   );
-  const anchorSet = new Set(anchors);
-
-  // Substantive terms that are completely absent from the document (neither literal nor via vocab/time/day rules).
-  const isTemporalOrUnit = (t) =>
-    /^\d+(?:시|분|일|월|년|세|살|명|인|석|개|층|원|엔|%)?$/.test(t) ||
-    /^(?:월|화|수|목|금|토|일)요일$/.test(t) ||
-    /^(?:오전|오후|저녁|밤|아침|점심|낮|동절기|하절기|겨울|여름|주말|평일|매일|공휴일|다음|익월)$/.test(t);
-  const termInAnyMatchedGroup = (t) => matchedGroups.some((g) => g.some((w) => w === t || w.includes(t) || t.includes(w)));
-  const absentTerms = [...terms].filter((t) => {
-    if (isPageOrGeneric(t) || isTemporalOrUnit(t)) return false;
-    if ((df.get(t) || 0) > 0) return false;
-    // Check if any row in the slice satisfies this term via a matched vocab group.
-    if (termInAnyMatchedGroup(t)) {
-      const grp = matchedGroups.find((g) => g.some((w) => w === t || w.includes(t) || t.includes(w)));
-      if (grp && normRows.some((s) => grp.some((w) => s.includes(w)))) return false;
-    }
-    return true;
+  // "땅바닥에 모닥불" is about the fire. The place or tool is a detail when the main thing is known.
+  const known = topics.some((t, i) => !t.background && !t.hint && !t.where && topicRows[i].includes(true));
+  const missing = absent.filter((t) => !(t.where && known));
+  const maxAnchorDf = Math.max(6, Math.floor(contentTotal * 0.16));
+  const anchors = topics.filter((t, i) => {
+    const n = topicRows[i].filter(Boolean).length;
+    return n > 0 && n <= maxAnchorDf;
   });
 
   const asksGeneralRoom = /일반/.test(q) && !/베이|스위트|주니어/.test(q);
@@ -335,9 +329,9 @@ export function retrievePassages(rows, question) {
     let score = r === title ? 36 : 0;
     let named = 0;
     let shared = false;
-    let directHits = 0;
-    let anchorHits = 0;
-    let nonAnchorDirectHits = 0;
+    const hit = topics.filter((t, i) => topicRows[i][idx]);
+    const topicHits = hit.length;
+    const anchorHits = anchors.filter((t) => covers(s, t.forms)).length;
     let groupHits = 0;
 
     for (const t of terms) {
@@ -349,9 +343,6 @@ export function retrievePassages(rows, question) {
         const idfBonus = Math.round(Math.max(0, 1 - (freq / contentTotal) * 4) * 10);
         score += Math.min(6, t.length) + idfBonus;
         shared = true;
-        directHits++;
-        if (anchorSet.has(t)) anchorHits++;
-        else nonAnchorDirectHits++;
       }
     }
 
@@ -363,9 +354,19 @@ export function retrievePassages(rows, question) {
       }
     }
     for (const [, rule] of activeBoosters) if (rule.test(r.text)) boosterScore += 7;
+    // "객실 254개" answers how many there are, "퀸 침대 2개인 객실" does not.
+    if (/몇\s*(?:개|명|석|대|층|곳)/.test(q) && hit.some((t) => t.forms[0].some((w) => typeof w === 'string' && new RegExp(w + '\\s*(?:수|총)?\\s*[·:]?\\s*(?:총\\s*)?\\d+\\s*(?:개|명|석|대|층|곳)').test(s))))
+      boosterScore += 14;
+    if (topicHits) {
+      // "체크인 · 15:00" is the row about 체크인.
+      const label = s.slice(0, Math.max(0, s.indexOf(' · '))).trim();
+      if (hit.some((t) => t.forms[0].some((w) => w === label))) score += 12;
+      for (const t of hit) score += PEOPLE.test(t.text) ? 5 : anchors.includes(t) ? 14 : 8;
+      shared = true;
+    }
 
     if (/몇\s*층/.test(q) && /\d+\s*층|지하\s*\d*|floor/i.test(s)) boosterScore += 10;
-    if (!asksFloorOnly && /위치|주소|어디|찾아/.test(q) && /\d+\s*층|주소|범어|[가-힣]{2,}(?:로|길)\s*\d+|출구|도보/.test(s))
+    if (!asksFloorOnly && /위치|주소|어디|찾아/.test(q) && !asksWhereToAct && /\d+\s*층|주소|범어|[가-힣]{2,}(?:로|길)\s*\d+|출구|도보/.test(s))
       boosterScore += 8;
     if (/정원|수용|인원|연회|극장식|클래스/.test(q) && /\d+\s*(?:명|인|석)/.test(s)) boosterScore += 8;
     if (!asksBanquet && /좌석|몇\s*석/.test(q) && /\d+\s*석|좌석|capacity/i.test(s)) boosterScore += 12;
@@ -379,7 +380,7 @@ export function retrievePassages(rows, question) {
     if (isDoorCloseQuery && /\d{1,2}:\d{2}\s*[-~]\s*\d{1,2}:\d{2}|마감|종료|오픈/.test(s)) boosterScore += 10;
     if (isLateCheckoutQuery && /체크아웃|연장|레이트/.test(s)) boosterScore += 16;
     if (/혼자|싱글/.test(q) && /싱글차지|독실/.test(s)) boosterScore += 16;
-    if (askedDays.size && sharesDay(askedDays, weekdaysIn(s))) boosterScore += 18;
+    if (askedDays.size && sharesDay(askedDays, daysIn(s))) boosterScore += 18;
     else if (isNightQuery && /야간/.test(s)) boosterScore += /\d{1,2}:\d{2}|[월화수목금토일]요일/.test(s) ? 20 : 6;
 
     if (/전화|문의/.test(q) && /전화|문의/.test(s)) boosterScore += 6;
@@ -425,7 +426,10 @@ export function retrievePassages(rows, question) {
     const hasSubstantive =
       shared ||
       groupHits > 0 ||
-      (askedDays.size > 0 && sharesDay(askedDays, weekdaysIn(s))) ||
+      (askedDays.size > 0 && sharesDay(askedDays, daysIn(s))) ||
+      (isWinterQuery && /동절기|11월\s*~\s*2월/.test(s)) ||
+      (isSummerQuery && /하절기|3월\s*~\s*10월/.test(s)) ||
+      (clock !== null && !topics.length && findTimeRanges(s).length > 0) ||
       (isDoorCloseQuery && /\d{1,2}:\d{2}/.test(s)) ||
       (isNightQuery && /야간/.test(s));
     if (hasSubstantive) score += boosterScore;
@@ -435,6 +439,7 @@ export function retrievePassages(rows, question) {
     }
 
     // Refuse rows that fail an explicit quantitative/unit answer type asked by the question.
+    const closeness = score;
     if (!isSummary && !title && requiredTypes.length > 0 && !requiredTypes.every((re) => re.test(r.text))) {
       score = 0;
     }
@@ -450,11 +455,9 @@ export function retrievePassages(rows, question) {
     return {
       ...r,
       score,
+      closeness,
       requestedTitle: r === title,
-      directHits,
-      anchorHits,
-      nonAnchorDirectHits,
-      groupHits,
+      topicHits,
     };
   });
 
@@ -468,39 +471,19 @@ export function retrievePassages(rows, question) {
   });
 
   let eligible = unique.filter((r) => r.score > 0);
-
-  // Unanswerable refusal check: do not pretend to answer when core asked topic/attribute is absent.
-  if (!isSummary && !title && eligible.length > 0) {
-    const best = eligible[0];
-    // If the question named a specific subject/entity present in the document, an unrelated row that
-    // never mentions it cannot answer an explicit quantitative or attribute-missing query.
-    if (anchors.length > 0 && best.anchorHits === 0 && (requiredTypes.length > 0 || absentTerms.length > 0)) {
-      eligible = [];
-    } else if (absentTerms.length > 0) {
-      const hasClockEvidence = clock !== null && /\d{1,2}:\d{2}/.test(best.text);
-      const hasDayEvidence = askedDays.size > 0 && sharesDay(askedDays, weekdaysIn(best.text));
-      const coveredTotal = best.directHits + (best.groupHits > 0 && best.nonAnchorDirectHits === 0 ? 1 : 0);
-      const onlyEntityMatched = best.anchorHits > 0 && best.nonAnchorDirectHits === 0 && best.groupHits === 0;
-      const onlySingleBroadMatch =
-        !hasClockEvidence &&
-        !hasDayEvidence &&
-        best.directHits <= 1 &&
-        best.nonAnchorDirectHits <= 1 &&
-        coveredTotal <= 1;
-      const mostlyAbsent =
-        !hasClockEvidence && absentTerms.length >= 2 && absentTerms.length >= Math.max(1, best.directHits);
-      const entityPlusBroadOnly =
-        best.anchorHits > 0 &&
-        best.nonAnchorDirectHits === 0 &&
-        absentTerms.length >= 1 &&
-        !requiredTypes.length &&
-        !hasClockEvidence &&
-        !hasDayEvidence;
-      if (onlyEntityMatched || onlySingleBroadMatch || mostlyAbsent || entityPlusBroadOnly) {
-        eligible = [];
-      }
-    }
+  // Rows on another subject are no answer when the document never mentions what was asked about.
+  if (!isSummary && !title) {
+    if (missing.length) eligible = [];
+    else if (topics.some((t) => !t.background && !t.hint)) eligible = eligible.filter((r) => r.topicHits > 0);
   }
+
+  // No firm answer: name the word that was not found and offer the closest rows, without a verdict.
+  const nearest = eligible.length
+    ? []
+    : unique
+        .filter((r) => r.closeness > 0 && !r.nav && !r.footer && !/^분류\s*·/.test(r.text) && (r.topicHits > 0 || !topicRows.some((x) => x.includes(true))))
+        .sort((a, b) => b.closeness - a.closeness || a.id - b.id);
+  const near = nearest.filter((r) => r.closeness >= nearest[0].closeness * 0.5).slice(0, 3);
 
   const primary = eligible.length ? eligible : unique;
   return {
@@ -508,6 +491,10 @@ export function retrievePassages(rows, question) {
     top5: eligible.length ? eligible.slice(0, 5) : [],
     uniqueCount: unique.length,
     eligibleCount: eligible.length,
+    topics,
+    near,
+    missing: missing.map((t) => t.word || t.text),
+    rows: eligible.length ? rows.filter((r) => !r.nav) : [],
   };
 }
 
@@ -631,133 +618,36 @@ function evaluateCancellationReasoning(question, evidence) {
   return null;
 }
 
-function evaluateAgeReasoning(question, evidence) {
-  const mAge = question.match(/(\d+)\s*(살|세|개월)/);
-  if (
-    !mAge ||
-    !/가능|들어갈|이용|입장|가도|갈\s*수|데리고|필수|의무|필요|되나요|돼요|있나요/.test(question) ||
-    /몇\s*(?:살|세)/.test(question)
-  )
-    return null;
-  const askedVal = Number(mAge[1]);
-  const askedUnit = mAge[2];
-  const askedMonths = askedUnit === '개월' ? askedVal : askedVal * 12;
-  const askedLabel = `${askedVal}${askedUnit}`;
+// "수영장 · 9세 미만 … / 헬스장 · 15세 미만 …" holds the rules of two places. Each is read alone.
+function partsOf(rows) {
+  return rows.flatMap((row) => {
+    const parts = /^Q\. /.test(row.text) ? [row.text] : row.text.split(' / ');
+    if (parts.length < 2) return [row];
+    const label = parts[0].includes(' · ') ? parts[0].slice(0, parts[0].indexOf(' · ') + 3) : '';
+    return parts.map((text) => ({ ...row, text: text.includes(' · ') ? text : label + text, whole: row }));
+  });
+}
+const wholeRows = (hit) => ({ ...hit, evidence: [...new Set(hit.evidence.map((r) => r.whole || r))] });
 
-  for (const row of evidence) {
-    const text = row.text;
-    // Check explicit month thresholds first (e.g., "36개월 미만 방수 기저귀 착용 필수")
-    const mMonth = text.match(/(\d+)\s*개월\s*(미만|이하|이상)([^.,;]{0,42})/);
-    if (mMonth && (askedUnit === '개월' || askedMonths <= 60)) {
-      const limit = Number(mMonth[1]);
-      const op = mMonth[2];
-      const clause = mMonth[3].trim();
-      const inRange = op === '미만' ? askedMonths < limit : op === '이하' ? askedMonths <= limit : askedMonths >= limit;
-      const isDuty = /필수|의무|착용/.test(clause);
-      const isRestrict = /제한|불가|금지/.test(clause);
-      const isFree = /무료/.test(clause);
-      if (isDuty || isRestrict || isFree) {
-        const cmp = op === '미만' ? (inRange ? '<' : '≥') : op === '이하' ? (inRange ? '≤' : '>') : inRange ? '≥' : '<';
-        const verdict = isDuty
-          ? inRange
-            ? `${askedLabel}는 ${limit}개월 ${op} 기준에 해당해 의무 대상입니다.`
-            : `${askedLabel}는 ${limit}개월 ${op} 기준을 벗어나 의무 대상이 아닙니다.`
-          : isRestrict
-            ? inRange
-              ? `${askedLabel}는 ${limit}개월 ${op} 제한 구간에 해당해 이용이 제한됩니다.`
-              : `${askedLabel}는 ${limit}개월 ${op} 제한 대상이 아닙니다.`
-            : inRange
-              ? `${askedLabel}는 ${limit}개월 ${op} 무료 기준에 해당합니다.`
-              : `${askedLabel}는 ${limit}개월 ${op} 무료 기준에 해당하지 않습니다.`;
-        return {
-          method: '연령 조건 검증',
-          calc: `${askedLabel} ${cmp} ${limit}개월 ${op}`,
-          answer: verdict,
-          evidence: [row],
-        };
-      }
-    }
-    // Check year thresholds (e.g., "8세 미만 입장 제한", "만 16세 미만 출입 제한", "만 13세 미만 보호자 동반 필수")
-    const mYear = text.match(/(만\s*)?(\d+)\s*세\s*(미만|이하|이상)([^.,;]{0,48})/);
-    if (mYear) {
-      const limitYears = Number(mYear[2]);
-      const limitMonths = limitYears * 12;
-      const op = mYear[3];
-      const clause = mYear[4].trim();
-      const inRange =
-        op === '미만' ? askedMonths < limitMonths : op === '이하' ? askedMonths <= limitMonths : askedMonths >= limitMonths;
-      const isGuardian = /보호자|성인\s*동반/.test(clause);
-      const isRestrict = /제한|불가|금지|출입\s*제한/.test(clause);
-      const isAllowed = /이용\s*가능|입장\s*가능|가능/.test(clause) && !/불가/.test(clause);
-      if (isGuardian || isRestrict || isAllowed) {
-        const prefix = mYear[1] ? '만 ' : '';
-        const cmp = op === '미만' ? (inRange ? '<' : '≥') : op === '이하' ? (inRange ? '≤' : '>') : inRange ? '≥' : '<';
-        const verdict = isGuardian
-          ? inRange
-            ? `${prefix}${limitYears}세 ${op} 기준에 해당해 보호자 동반이 필요합니다.`
-            : `${prefix}${limitYears}세 ${op} 보호자 동반 기준을 넘습니다.`
-          : isRestrict
-            ? inRange
-              ? `${prefix}${limitYears}세 ${op} 이용 제한 규정에 해당해 ${askedLabel}은 이용할 수 없습니다.`
-              : `${prefix}${limitYears}세 ${op} 제한 기준 이상이므로 ${askedLabel}은 연령 제한 대상이 아닙니다.`
-            : inRange
-              ? `${prefix}${limitYears}세 ${op} 이용 가능 기준에 해당합니다.`
-              : `${prefix}${limitYears}세 ${op} 이용 가능 기준에 미달합니다.`;
-        return {
-          method: '연령 조건 검증',
-          calc: `${askedLabel} ${cmp} ${prefix}${limitYears}세 ${op}`,
-          answer: verdict,
-          evidence: [row],
-        };
-      }
-    }
-  }
-  return null;
+// Rows that may settle a rule: they name everything the question is about, apart from `skip`.
+const MEAL = /^(?:조식|아침|아침밥|점심|중식|런치|저녁|석식|디너|저녁밥|식사|식사비|뷔페|크리스마스|혼자)$/;
+function rowsAbout({ topics, parts: rows }, skip) {
+  const subjects = topics.filter((t) => !t.background && !t.hint && !skip?.test(t.text));
+  return { named: subjects.length > 0, rows: rows.filter((r) => subjects.every((t) => covers(r.text.toLowerCase(), t.forms))) };
 }
 
-function evaluateGroupPriceReasoning(question, evidence) {
-  if (!/총|합계|얼마|요금|가격|비용/.test(question)) return null;
-  const adultM = question.match(/(?:성인|어른|대인)\s*(\d+)\s*(?:명|인)/);
-  const childM = question.match(/(?:어린이|아이|소아|아동)\s*(\d+)\s*(?:명|인)/);
-  const adults = adultM ? Number(adultM[1]) : 0;
-  const children = childM ? Number(childM[1]) : 0;
-  if (adults + children < 2 || (!adults && !children)) return null;
-
-  const wantsBreakfast = /조식|아침/.test(question);
-  const wantsLunch = /점심|중식|런치/.test(question);
-  const wantsDinner = /저녁|석식|디너/.test(question);
-  const wantsSpecial = /크리스마스|12월\s*25일|24일|31일|특별/.test(question);
-
-  const parseWon = (s) => Number(String(s).replace(/,/g, ''));
-  const fmtWon = (n) => n.toLocaleString('ko-KR') + '원';
-
-  for (const row of evidence) {
-    const text = row.text;
-    if (wantsBreakfast && !/조식|아침/.test(text)) continue;
-    if (wantsLunch && !/점심|중식|런치/.test(text)) continue;
-    if (wantsDinner && !/저녁|석식|디너/.test(text)) continue;
-    if (!wantsSpecial && /크리스마스|12월\s*2[45]일|31일/.test(text)) continue;
-    const aPriceM = text.match(/(?:성인|대인)\s*[:·]?\s*([\d,]{4,})\s*원/);
-    const cPriceM = text.match(/(?:어린이|소아|아동)\s*[:·]?\s*([\d,]{4,})\s*원/);
-    if (adults > 0 && !aPriceM) continue;
-    if (children > 0 && !cPriceM) continue;
-    const aUnit = aPriceM ? parseWon(aPriceM[1]) : 0;
-    const cUnit = cPriceM ? parseWon(cPriceM[1]) : 0;
-    const total = adults * aUnit + children * cUnit;
-    const parts = [];
-    if (adults) parts.push(`성인 ${fmtWon(aUnit)}×${adults}`);
-    if (children) parts.push(`어린이 ${fmtWon(cUnit)}×${children}`);
-    return {
-      method: '인원별 요금 계산',
-      calc: `${parts.join(' + ')} = ${fmtWon(total)}`,
-      answer: `안내 단가 기준 합계는 ${fmtWon(total)}입니다 (${parts.join(' + ')}).`,
-      evidence: [row],
-    };
-  }
-  return null;
+function noEvidence({ near, missing }) {
+  if (!near.length) return '문서에서 이 질문에 답할 근거를 찾지 못했습니다.';
+  const why = missing.length
+    ? '질문의 ' + missing.map((w) => '‘' + w + '’').join(', ') + ' 표현을 문서에서 찾지 못해 답을 확정하지 않았습니다.'
+    : '문서에서 답을 확정할 근거를 찾지 못했습니다.';
+  return why + '\n가까운 구절 (답이 아닐 수 있음)\n' + near.map((r) => `• ${r.text} (§${r.id})`).join('\n');
 }
 
-function synthesizeGroundedAnswer(question, top5, armIndex, parsed, profile) {
+function synthesizeGroundedAnswer(question, found, armIndex, parsed, profile) {
+  const { top5 } = found;
+  found = { ...found, parts: partsOf(found.rows) };
+  question = extractCoreQuestion(question);
   if (top5[0]?.requestedTitle && !/언제|시간|가격|위치|전화|주소|비용|요약|입장|주문|환불/.test(question)) {
     return {
       method: '문서 제목 확인',
@@ -768,30 +658,48 @@ function synthesizeGroundedAnswer(question, top5, armIndex, parsed, profile) {
   if (!top5.length || !top5[0].score)
     return {
       method: '근거 부족',
-      answer: '문서에서 이 질문에 답할 근거를 찾지 못했습니다.',
+      answer: noEvidence(found),
       evidence: [],
+      near: found.near,
     };
-  // 1. Check clock cutoff calculation
-  const clockHit = evaluateClockReasoning(question, top5);
-  if (clockHit) return clockHit;
+  // 1. A closing day comes before any opening hour.
+  const place = rowsAbout(found, MEAL);
+  const closed = closingAnswer(question, [
+    ...(place.named ? place.rows : []),
+    ...found.parts.filter((r) => speaksForAll(r.text)),
+  ]);
+  if (closed) return wholeRows(closed);
 
-  // 2. Check travel cancellation fee matching
+  // 2. Cutoff times, of the asked facility only
+  const first = new Set(top5.map((r) => r.id));
+  const clockRows = place.named
+    ? [...place.rows.filter((r) => first.has(r.id)), ...place.rows.filter((r) => !first.has(r.id))]
+    : partsOf(top5);
+  let clockHit = evaluateClockReasoning(question, clockRows);
+  if (!clockHit && !place.named) {
+    // The hours may stand outside the first five rows. They count only when they agree.
+    const hits = found.parts.map((r) => evaluateClockReasoning(question, [r])).filter(Boolean);
+    if (new Set(hits.map((h) => h.answer)).size === 1) clockHit = hits[0];
+  }
+  if (clockHit) return wholeRows(clockHit);
+
+  // 3. Travel cancellation fee, age rules, price for several people
   const cancelHit = evaluateCancellationReasoning(question, top5);
   if (cancelHit) return cancelHit;
+  const ageHit = ageAnswer(question, rowsAbout(found, new RegExp(PEOPLE.source + '|^혼자$')).rows);
+  if (ageHit) return wholeRows(ageHit);
+  const priceHit = groupPriceAnswer(question, rowsAbout(found, new RegExp(PEOPLE.source + '|' + MEAL.source)).rows);
+  if (priceHit) return wholeRows(priceHit);
 
-  // 3. Check age eligibility/duty rules
-  const ageHit = evaluateAgeReasoning(question, top5);
-  if (ageHit) return ageHit;
-
-  // 4. Check multi-person pricing calculation
-  const priceHit = evaluateGroupPriceReasoning(question, top5);
-  if (priceHit) return priceHit;
-
-  // 3. Direct grounded fact synthesis from top selected evidence (top 2-3 high-scoring passages)
-  const chosen = top5
-    .filter((r) => r.score >= Math.max(4, top5[0].score * 0.34))
+  // 4. Direct grounded fact synthesis from top selected evidence (top 2-3 high-scoring passages)
+  // An age rule of another place says nothing about the place that was asked about.
+  const own = rowsAbout(found, PEOPLE);
+  const about = /\d+\s*(?:살|세|개월)/.test(question) && own.named ? top5.filter((r) => own.rows.some((x) => x.id === r.id)) : [];
+  const pool = about.length ? about : top5;
+  const chosen = pool
+    .filter((r) => r.score >= Math.max(4, pool[0].score * 0.34))
     .slice(0, /요약|정리|문의|전화/.test(question) ? 5 : 3);
-  const picked = chosen.length ? chosen : top5.slice(0, 2);
+  const picked = chosen.length ? chosen : pool.slice(0, 2);
 
   // Check if Arm A has conflicting footer phone risk on contact questions
   let extraWarning = null;
@@ -814,7 +722,7 @@ function synthesizeGroundedAnswer(question, top5, armIndex, parsed, profile) {
   };
 }
 
-function computeRiskDiagnostics({ parsed, evidence }) {
+function computeRiskDiagnostics({ parsed, evidence, near }) {
   const total = parsed.rows.length;
   const deepestEv = Math.max(0, ...evidence.map((e) => e.id));
   const depthPct = Math.round((deepestEv / total) * 100);
@@ -823,8 +731,8 @@ function computeRiskDiagnostics({ parsed, evidence }) {
   if (!evidence.length) {
     flags.push({
       level: 'warn',
-      title: '관련 구절 없음',
-      desc: '이름이나 조건을 더 구체적으로 입력해 보세요.',
+      title: near?.length ? '답을 확정할 근거 없음' : '관련 구절 없음',
+      desc: near?.length ? '가까운 구절을 원문에서 확인해 보세요.' : '이름이나 조건을 더 구체적으로 입력해 보세요.',
     });
   } else {
     const before = parsed.noiseRows.filter((r) => r.id < evidence[0].id).length;
@@ -871,7 +779,7 @@ export function runAgentSide({ armIndex, doc, parsed, task, profile, scenes }) {
   );
   logStep('상위 5개 후보 컨텍스트 구성', ret.top5.map((c) => `§${c.id}(${c.score}점)`).join(' · '), 'tool');
 
-  const reasoning = synthesizeGroundedAnswer(task, ret.top5, armIndex, parsed, profile);
+  const reasoning = synthesizeGroundedAnswer(task, ret, armIndex, parsed, profile);
   if (reasoning.calc) {
     logStep('규칙·수치 검증 도구 실행', reasoning.calc, 'model');
   }
@@ -885,6 +793,7 @@ export function runAgentSide({ armIndex, doc, parsed, task, profile, scenes }) {
     armIndex,
     parsed,
     evidence: reasoning.evidence,
+    near: reasoning.near,
     profile,
     doc,
   });
@@ -909,6 +818,7 @@ export function runAgentSide({ armIndex, doc, parsed, task, profile, scenes }) {
     noiseSkipped: parsed.telemetry.noiseRowCount,
     topCandidates: ret.top5,
     evidence: reasoning.evidence,
+    near: reasoning.near || [],
     answer: reasoning.answer,
     method: reasoning.method,
     calc: reasoning.calc,

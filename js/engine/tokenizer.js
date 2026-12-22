@@ -20,7 +20,9 @@ export const MODELS = [
     latinWordFactor: 1.25,
     digitGroupFactor: 1.18,
     markupFactor: 0.54,
-    inputPricePer1M: 1.0,
+    // https://platform.claude.com/docs/en/about-claude/pricing (2026-12-22)
+    inputPricePer1M: 0.1,
+    longPrompt: { over: 100_000, inputPricePer1M: 0.5 },
   },
   {
     id: 'gemini',
@@ -45,6 +47,13 @@ export const MODELS = [
 ];
 
 export const KRW_PER_USD = 1420;
+
+// Some models charge the whole prompt at a higher rate once it passes a length.
+export function inputUsd(model, tokens) {
+  const { longPrompt } = model;
+  const rate = longPrompt && tokens > longPrompt.over ? longPrompt.inputPricePer1M : model.inputPricePer1M;
+  return (tokens / 1_000_000) * rate;
+}
 
 export function countModelTokens(text, model) {
   const s = String(text || '');
@@ -153,8 +162,8 @@ export function analyzeTokens({ docA, parsedA, docB, parsedB, agentA, agentB, ta
               ? m.bBody
               : m.bRaw
           : m.bRaw;
-      const usdA = ((tokA * monthlyVisits) / 1_000_000) * m.inputPricePer1M;
-      const usdB = ((tokB * monthlyVisits) / 1_000_000) * m.inputPricePer1M;
+      const usdA = inputUsd(m, tokA) * monthlyVisits;
+      const usdB = inputUsd(m, tokB) * monthlyVisits;
       const savedUsd = usdA - usdB;
       return {
         modelName: m.name,
