@@ -94,6 +94,7 @@ const EXCEPTION_BOOSTERS = [
   [/복장|상견례|제한|주의|규정/i, /복장|dress code|제한|금지|트레이닝|슬리퍼|샌들/i],
 ];
 
+const PHONE = /\d{2,4}-\d{3,4}-\d{4}/;
 const META_SENTENCE =
   /^(?:근거와\s*함께|쉽게|간단히|자세히|결론부터|빠르게)?\s*(?:알려\s*주세요|설명해\s*주세요|답변해\s*주세요|알려줘요?)[.!?]*$/;
 
@@ -143,7 +144,7 @@ const ANSWER_TYPES = [
   [/몇\s*인치/, /인치|inch/i],
   [/몇\s*kg|무게/i, /kg|무게|킬로|\d+\s*g\b/i],
   [/몇\s*개(?![월])/, /\d[\d,]*\s*(?:개|실|곳|관|대|종|침대|룸|좌석|석|면|자리|레인|칸|동)|개관/],
-  [/몇\s*명|몇\s*인(?![치])/, /\d+\s*(?:명|인)|정원|최소|최대|성인/],
+  [/몇\s*명|몇\s*인(?![치])/, /\d+\s*(?:명|인|석)|정원|최소|최대|성인/],
   [/몇\s*석/, /\d+\s*석|좌석|capacity/i],
   [
     /(?:요금|가격|비용|정상가|위약금|수수료|경비)(?:은|는|이|가)?\s*얼마|(?:^|[^나])\s*얼마(?:인가|예요|에요|\?|$)/,
@@ -151,15 +152,23 @@ const ANSWER_TYPES = [
   ],
 ];
 
+// "불금" and "토욜" are weekdays.
+const plainDays = (q) => String(q || '').replace(/불금/g, '금요일').replace(/(?<![가-힣])([월화수목금토일])욜/g, '$1요일');
+
+// "몇 시까지 해요?" is answered by a clock time, or by a row that is labelled as the hours.
+const ASKS_CLOCK = /몇\s*시(?!\s*간)|(?:이용|운영|영업|진료|관람|마감|입장|접수|주문|종료|시작|오픈)\s*(?:시간|시각)/;
+const CLOCK_TEXT = /\d{1,2}:\d{2}|\d{1,2}\s*시(?!\s*간)|(?:시간|분)\s*(?:전|후)|정오|자정|24시간|상시|종일|연중무휴|일몰|일출|휴[무관진장업]|^[^·]*시[간각][^·]* · /;
+
 function extractCoreQuestion(question) {
-  const parts = String(question || '')
+  question = plainDays(question);
+  const parts = question
     .trim()
     .split(/(?<=[.!?？])\s+/)
     .map((p) => p.trim())
     .filter((p) => p && !META_SENTENCE.test(p));
-  if (!parts.length) return String(question || '').trim();
+  if (!parts.length) return question.trim();
   const asked = parts.filter((p) => /[?？]/.test(p));
-  return (asked.length ? asked.join(' ') : parts.at(-1)) || String(question || '').trim();
+  return (asked.length ? asked.join(' ') : parts.at(-1)) || question.trim();
 }
 
 const ONE_CHAR_PARTICLE =
@@ -221,6 +230,9 @@ export function parseClockQuery(q) {
   if (!m) return null;
   let hour = Number(m[2]);
   if (hour > 23) return null;
+  // "점심에 2시 10분쯤" is 14:10. The meal stands apart from the hour.
+  const meal = !m[1] && !/오전|새벽|아침/.test(q) && (/점심/.test(q) ? hour <= 5 : /저녁/.test(q) && hour >= 5 && hour < 12);
+  if (meal) return (hour + 12) * 60 + Number(m[3] || m[4] || (m[5] ? 30 : 0));
   if (/오후|저녁|밤|낮/.test(m[1] || '') && hour < 12) hour += 12;
   if (m[1] === '오전' && hour === 12) hour = 0;
   if (!m[1] && hour < 12 && !q.includes(':')) return null;
@@ -287,6 +299,8 @@ export function retrievePassages(rows, question) {
   const askedDays = daysIn(q);
   // "How deep" and "how far" also use 얼마, without asking for a price.
   const asksMeasure = /(?:깊이|수심|거리|면적|넓이|크기|길이|높이|무게|기간|시간|온도)(?:은|는|이|가)?\s*얼마|얼마\s*동안|얼마나\s*(?:걸|머|멀|깊|넓|기다)/.test(q);
+  const asksClock = ASKS_CLOCK.test(q);
+  const asksMore = /전화|연락처|문의|요금|가격|비용|얼마|주소|위치|어디|주차|좌석/.test(q);
   const requiredTypes = ANSWER_TYPES.filter(([ask]) => ask.test(q) && !(asksMeasure && /얼마/.test(ask.source))).map(([, need]) => need);
 
   // Pre-normalize rows once and compute term document frequency (IDF) for anchor detection.
@@ -444,6 +458,13 @@ export function retrievePassages(rows, question) {
       score = 0;
     }
 
+    // A row without any clock time may be about the right place, but it does not say when.
+    if (!isSummary && !title && asksClock && !CLOCK_TEXT.test(r.text)) score = topicHits || asksMore ? Math.round(score * 0.4) : 0;
+
+    // The name of the business is no answer, and neither is an invitation to ask.
+    if (!isSummary && !title && r.kind === '제목' && squash(r.text) === pageName) score = 0;
+    if (/물어\s*보세요|도우미입니다/.test(r.text)) score = Math.round(score * 0.3);
+
     // Category metadata line alone is never evidence for a specific factual question.
     if (isCategoryLine && !isSummary && !title) score = 0;
 
@@ -494,6 +515,7 @@ export function retrievePassages(rows, question) {
     topics,
     near,
     missing: missing.map((t) => t.word || t.text),
+    aside: absent.filter((t) => t.occasion && !missing.includes(t)).map((t) => t.word || t.text),
     rows: eligible.length ? rows.filter((r) => !r.nav) : [],
   };
 }
@@ -700,6 +722,11 @@ function synthesizeGroundedAnswer(question, found, armIndex, parsed, profile) {
     .filter((r) => r.score >= Math.max(4, pool[0].score * 0.34))
     .slice(0, /요약|정리|문의|전화/.test(question) ? 5 : 3);
   const picked = chosen.length ? chosen : pool.slice(0, 2);
+  // "성함과 전화번호, 주차" asks for several things. The number must not fall off the end.
+  if (/전화|연락처/.test(question) && !picked.some((r) => PHONE.test(r.text))) {
+    const number = found.primary.find((r) => r.score > 0 && PHONE.test(r.text));
+    if (number) picked.splice(4, picked.length, number);
+  }
 
   // Check if Arm A has conflicting footer phone risk on contact questions
   let extraWarning = null;
@@ -716,7 +743,7 @@ function synthesizeGroundedAnswer(question, found, armIndex, parsed, profile) {
   return {
     method: '관련 구절 추출',
     calc: null,
-    answer: `관련 구절\n${bulletFacts}`,
+    answer: `관련 구절\n${bulletFacts}` + (found.aside.length ? `\n${found.aside.map((w) => '‘' + w + '’').join(', ')}에 대한 별도 안내는 문서에 없습니다.` : ''),
     evidence: picked,
     warning: extraWarning,
   };
