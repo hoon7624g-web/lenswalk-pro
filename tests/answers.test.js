@@ -89,10 +89,10 @@ test('without a firm answer the unknown word is named and the closest rows are o
   assert.match(r.answer, /‘상차림’ 표현을 문서에서 찾지 못해 답을 확정하지 않았습니다/);
   assert.match(r.answer, /가까운 구절 \(답이 아닐 수 있음\)/);
   assert.ok(r.near.length && r.near.every((x) => /숲속 식당/.test(x.text)));
-  // Nothing close: no rows are made up.
+  // Nothing close: no rows are made up, and the unknown words are still named.
   const none = resort('유심 로밍 챙겨주나요?');
   assert.deepEqual([none.evidence.length, none.near.length], [0, 0]);
-  assert.equal(none.answer, '문서에서 이 질문에 답할 근거를 찾지 못했습니다.');
+  assert.equal(none.answer, '질문의 ‘유심’, ‘로밍’ 표현을 문서에서 찾지 못해 답을 확정하지 않았습니다.');
 });
 
 test('the purpose of a visit is a detail, the thing that is asked for is not', () => {

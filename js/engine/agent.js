@@ -666,10 +666,12 @@ function rowsAbout({ topics, parts: rows }, skip) {
 }
 
 function noEvidence({ near, missing }) {
-  if (!near.length) return '문서에서 이 질문에 답할 근거를 찾지 못했습니다.';
   const why = missing.length
     ? '질문의 ' + missing.map((w) => '‘' + w + '’').join(', ') + ' 표현을 문서에서 찾지 못해 답을 확정하지 않았습니다.'
-    : '문서에서 답을 확정할 근거를 찾지 못했습니다.';
+    : near.length
+      ? '문서에서 답을 확정할 근거를 찾지 못했습니다.'
+      : '문서에서 이 질문에 답할 근거를 찾지 못했습니다.';
+  if (!near.length) return why;
   return why + '\n가까운 구절 (답이 아닐 수 있음)\n' + near.map((r) => `• ${r.text} (§${r.id})`).join('\n');
 }
 
