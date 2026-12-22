@@ -5,10 +5,10 @@ import { parseDocument, byteLength } from './engine/parser.js?v=lens6';
 import { optimizeForWebforAI } from './engine/optimizer.js?v=lens6';
 import { hostOf, originOf } from './engine/external.js?v=lens6';
 import { preparedPages } from './data/josun-palace.js?v=lens6';
-import { pagesFromFindings, readSources, sourceList } from './engine/gather.js?v=lens6';
+import { discoverSubpages, pagesFromFindings, readSources, sourceList } from './engine/gather.js?v=lens6';
 import { research, researchOnServer, serverReady } from './engine/research.js?v=lens6';
-import { buildPage } from './engine/page.js?v=lens6';
-import { ORIGINS, suggestQuestions } from './engine/questions.js?v=lens6';
+import { buildDataset, buildPage } from './engine/page.js?v=lens6';
+import { describeQuestionPipeline, ORIGINS, suggestQuestions } from './engine/questions.js?v=lens6';
 import { analyzeTokens } from './engine/tokenizer.js?v=lens6';
 import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens6';
 import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens6';
@@ -1342,7 +1342,7 @@ function showStage() {
   const stage = entryStage();
   const twoPages = !$('entrySecond').hidden;
   $('entryMake').hidden = stage === 'ready';
-  $('entryResearchBox').hidden = $('entryMore').hidden = twoPages;
+  $('entrySubpagesBox').hidden = $('entryResearchBox').hidden = $('entryMore').hidden = twoPages;
   $('entryReady').hidden = stage !== 'ready';
   $('entryAsk').hidden = stage === 'make';
   $('entryNote').hidden = $('entryAdvanced').hidden = stage === 'ready';
@@ -1360,7 +1360,7 @@ function showStage() {
   updateCriteria();
 }
 function entryBusy(active) {
-  for (const id of ['entryUrl', 'entryPair', 'entryTask', 'entryAdvanced', 'lxReference', 'entrySources', 'entryResearch', 'entryKey'])
+  for (const id of ['entryUrl', 'entryPair', 'entryTask', 'entryAdvanced', 'lxReference', 'entrySources', 'entrySubpages', 'entryResearch', 'entryKey'])
     $(id).disabled = active;
   if (active) $('entrySubmit').innerHTML = '수집 중단' + icon('circle-stop', 18);
   else showStage();
@@ -1372,16 +1372,30 @@ function showDraft({ first, notes }) {
   const own = docB.entries.length;
   const site = docB.external.filter((e) => e.source.same).length;
   const hosts = [...new Set(docB.external.filter((e) => !e.source.same).map((e) => hostOf(e.source.url)))];
+  const conflicts = (docB.conflicts || []).length;
   $('madeSummary').textContent =
     '기존 페이지 정보 ' + own + '개' +
     (site ? '  ·  같은 사이트의 다른 페이지 ' + site + '개' : '') +
-    (hosts.length ? '  ·  외부 정보 ' + (docB.external.length - site) + '개 (' + hosts.join(', ') + ')' : '');
+    (hosts.length ? '  ·  외부 정보 ' + (docB.external.length - site) + '개 (' + hosts.join(', ') + ')' : '') +
+    (conflicts ? '  ·  상충 ' + conflicts + '건 (공식 우선)' : '');
   $('madeNotes').replaceChildren(
     ...notes.map((note) => Object.assign(document.createElement('li'), { textContent: note })),
   );
   $('madeNotes').hidden = !notes.length;
   $('madePage').srcdoc = buildPage(docB).replace('<head>', '<head>\n<base target="_blank">');
-  const chips = suggestQuestions(docB, first.proposed).map(({ q, origin }) => {
+  const suggested = suggestQuestions(docB, first.proposed);
+  const pipeline = describeQuestionPipeline(docB, suggested);
+  $('madePipeline').replaceChildren(
+    ...pipeline.map(({ step, detail }) => {
+      const li = document.createElement('li');
+      const strong = document.createElement('strong');
+      strong.textContent = step;
+      li.append(strong, ' ', detail);
+      return li;
+    }),
+  );
+  $('madePipeline').hidden = !pipeline.length;
+  const chips = suggested.map(({ q, origin }) => {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.append(q, Object.assign(document.createElement('small'), { textContent: ORIGINS[origin] }));
@@ -1404,6 +1418,20 @@ function markChip() {
 $('entryTask').addEventListener('input', markChip);
 $('madeSave').onclick = () =>
   downloadText('webforai-' + hostOf(draft.first.url) + '.html', buildPage(draft.docB), 'text/html;charset=utf-8');
+$('madeJson').onclick = () =>
+  downloadText(
+    'webforai-' + hostOf(draft.first.url) + '-dataset.json',
+    JSON.stringify(buildDataset(draft.docB), null, 2),
+    'application/json;charset=utf-8',
+  );
+$('madeLlms').onclick = () =>
+  downloadText('llms-' + hostOf(draft.first.url) + '.txt', draft.docB.llmsTxt || '', 'text/plain;charset=utf-8');
+$('madeLd').onclick = () =>
+  downloadText(
+    'schema-' + hostOf(draft.first.url) + '.jsonld',
+    draft.docB.jsonLdString || '',
+    'application/ld+json;charset=utf-8',
+  );
 $('madeBack').onclick = () => {
   draft = null;
   $('entryTask').value = '';
@@ -1437,6 +1465,18 @@ async function addExternal(first, urls, signal, progress) {
   if (ready) {
     pages.unshift(...ready);
     notes.unshift(ready[0].checkedAt + '에 미리 조사한 공식 하위 페이지와 외부 출처 ' + ready.length + '곳의 정보를 더했습니다.');
+  } else if ($('entrySubpages')?.checked && first.format === 'HTML') {
+    const manualSet = new Set(urls);
+    const foundLinks = discoverSubpages(first.raw, first.url, 3)
+      .map((x) => x.url)
+      .filter((u) => !manualSet.has(u));
+    if (foundLinks.length) {
+      const sub = await readSources(foundLinks, docB.profile, signal, progress, '같은 사이트 하위 페이지');
+      if (sub.pages.length) {
+        pages.unshift(...sub.pages);
+        notes.unshift('같은 사이트의 안내 하위 페이지 ' + sub.pages.length + '곳을 자동으로 함께 읽었습니다.');
+      }
+    }
   }
   if ($('entryResearch').checked) {
     try {

@@ -50,4 +50,32 @@ export function suggestQuestions(docB, proposed = []) {
   }
   return out;
 }
+
+export function describeQuestionPipeline(docB, suggested = []) {
+  const facts = (docB.entries || []).filter((e) => e.rank <= 2).length;
+  const ext = (docB.external || []).length;
+  const conflicts = (docB.conflicts || []).length;
+  const pageCount = suggested.filter((x) => x.origin === 'page').length;
+  const commonCount = suggested.filter((x) => x.origin === 'common').length;
+  const aiCount = suggested.filter((x) => x.origin === 'ai').length;
+  return [
+    {
+      step: '1. 원문 근거 검증',
+      detail: `핵심 사실 ${facts}건에서 B 문서가 직접 답할 수 있는 질문 ${pageCount}개 선별`,
+    },
+    {
+      step: '2. 하위·외부 보강',
+      detail: ext
+        ? `하위 페이지·외부 출처 ${ext}건 반영` + (conflicts ? ` (상충 ${conflicts}건 공식 우선 표기)` : '')
+        : '단일 페이지 기준 분석 (필요 시 하위 페이지·외부 출처 추가 가능)',
+    },
+    {
+      step: '3. 업종·AI 질문 결합',
+      detail:
+        `${docB.profile?.categoryKo || '웹페이지'} 빈출 질문 ${commonCount}개` +
+        (aiCount ? ` · Claude Haiku 5.5 웹 제안 ${aiCount}개` : '') +
+        ' · 없는 정보 질문은 미확인 보류',
+    },
+  ];
+}
 export const ORIGINS = { ai: 'AI 제안', common: '업종 공통', page: 'B 문서 기반', typed: '직접 입력' };

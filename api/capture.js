@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { validate, failure } from '../lib/public-web.js';
 import { createQuota } from '../lib/quota.js';
 import { createCaptureApi } from '../lib/capture-api.js';
-import { limitNetwork, mainView, visibleItems, waitForPictures } from '../lib/render-web.js';
+import { limitNetwork, mainView, renderedSnapshot, visibleItems, waitForPictures } from '../lib/render-web.js';
 
 let executable;
 const width = 1280,
@@ -111,7 +111,9 @@ async function render(url, ownHost) {
       if (pos.offset >= pos.max - 30) break;
     }
     if (!scenes.length) throw failure(422, 'EMPTY_CAPTURE');
-    return { url: finalUrl.href, width, height, scenes };
+    const snapshot = await view.frame.evaluate(renderedSnapshot).catch(() => null);
+    const renderedHtml = snapshot?.textLen >= 40 ? snapshot.html : '';
+    return { url: finalUrl.href, width, height, scenes, ...(renderedHtml ? { renderedHtml } : null) };
   } finally {
     clearTimeout(timer);
     controller.abort();

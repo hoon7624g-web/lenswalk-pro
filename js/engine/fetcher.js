@@ -315,7 +315,9 @@ export async function captureWebsite(url, signal) {
       }),
     );
     signal.throwIfAborted();
-    return { scenes };
+    const renderedHtml =
+      typeof data.renderedHtml === 'string' && data.renderedHtml.length <= 260000 ? data.renderedHtml : '';
+    return { scenes, ...(renderedHtml ? { renderedHtml } : null) };
   } catch (error) {
     signal.throwIfAborted();
     return {
@@ -323,6 +325,22 @@ export async function captureWebsite(url, signal) {
         error.name === 'TimeoutError' ? '캡처 대기 시간이 지났습니다.' : '캡처 서버에 연결하지 못했습니다.',
     };
   }
+}
+
+function visibleTextLength(html) {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>|<!--[\s\S]*?-->/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim().length;
+}
+
+export function needsRenderedFallback(doc) {
+  if (!doc || doc.format !== 'HTML') return false;
+  const raw = String(doc.raw || '');
+  const len = visibleTextLength(raw);
+  if (len < 180) return true;
+  return len < 420 && /(?:id=["'](?:root|app|__next|__nuxt)["']|자바스크립트|enable javascript)/i.test(raw);
 }
 
 export async function collectComparison(url, other, signal, progress, existing = null) {
@@ -334,17 +352,45 @@ export async function collectComparison(url, other, signal, progress, existing =
     return value;
   });
   const docs = (async () => {
-    const first = existing || (await fetchLiveDocument(url, shared, progress));
+    let first = existing;
+    let firstError = null;
+    if (!first) {
+      try {
+        first = await fetchLiveDocument(url, shared, progress);
+      } catch (e) {
+        if (signal.aborted) throw e;
+        firstError = e;
+      }
+    }
     shared.throwIfAborted();
     const second = other === url ? first : other ? await fetchLiveDocument(other, shared, progress) : null;
-    if (!first.raw.trim() || (second && !second.raw.trim())) throw new Error('읽을 수 있는 본문이 없습니다.');
-    if (!ready) progress('원문 수집 완료 · 실제 웹 화면을 캡처하고 있습니다…');
-    return { first, second };
+    if (first && (!first.raw.trim() || (second && !second.raw.trim()))) {
+      throw new Error('읽을 수 있는 본문이 없습니다.');
+    }
+    if (!ready) progress(first ? '원문 수집 완료 · 실제 웹 화면을 캡처하고 있습니다…' : 'JS 렌더링 화면에서 원문을 확인하고 있습니다…');
+    return { first, second, firstError };
   })();
   try {
-    const [pages, shot] = await Promise.all([docs, capture]);
+    const [{ first: fetchedFirst, second, firstError }, shot] = await Promise.all([docs, capture]);
     shared.throwIfAborted();
-    return { ...pages, shot };
+    let first = fetchedFirst;
+    if (shot.renderedHtml) {
+      const renderedLen = visibleTextLength(shot.renderedHtml);
+      const staticLen = first ? visibleTextLength(first.raw) : 0;
+      if ((!first && renderedLen >= 40) || (first && needsRenderedFallback(first) && renderedLen > staticLen + 120)) {
+        first = {
+          url: first?.url || url,
+          raw: shot.renderedHtml,
+          size: new TextEncoder().encode(shot.renderedHtml).length,
+          format: 'HTML',
+          via: 'WebforAI Chromium DOM (JS 렌더링 폴백)',
+          fetchMs: first?.fetchMs || 0,
+          live: true,
+        };
+      }
+    }
+    if (!first) throw firstError || new Error('실시간 페이지를 수집하지 못했습니다.');
+    return { first, second, shot };
   } finally {
     stop.abort();
   }
