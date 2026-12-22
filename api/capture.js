@@ -3,12 +3,13 @@ import puppeteer from 'puppeteer-core';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { allowSite, validate, failure } from '../lib/public-web.js';
-import { limitNetwork, mainView, visibleItems } from '../lib/render-web.js';
+import { limitNetwork, mainView, visibleItems, waitForPictures } from '../lib/render-web.js';
 
 let executable,
   active = 0;
 const width = 1280,
-  height = 633;
+  height = 633,
+  TIME_LIMIT = 24500;
 async function render(url, ownHost) {
   chromium.setGraphicsMode = false;
   executable ??= chromium
@@ -19,11 +20,12 @@ async function render(url, ownHost) {
     });
   const path = await executable;
   const controller = new AbortController();
+  const started = Date.now();
   let browser;
   const timer = setTimeout(() => {
     controller.abort();
     browser?.close().catch(() => {});
-  }, 24500);
+  }, TIME_LIMIT);
   try {
     browser = await puppeteer.launch({
       executablePath: path,
@@ -60,7 +62,7 @@ async function render(url, ownHost) {
     const page = await browser.newPage();
     page.on('dialog', (dialog) => dialog.dismiss().catch(() => {}));
     page.on('popup', (popup) => popup?.close().catch(() => {}));
-    await limitNetwork(page, controller.signal, ownHost);
+    const loading = await limitNetwork(page, controller.signal, ownHost);
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 13500 });
     if (!response?.ok()) throw failure(422, 'PAGE_UNAVAILABLE');
@@ -75,6 +77,8 @@ async function render(url, ownHost) {
     const view = await mainView(page);
     const scenes = [];
     let size = 0;
+    // Shared by all scenes. The last six seconds are kept for taking the pictures.
+    let patience = Math.min(6000, TIME_LIMIT - 6000 - (Date.now() - started));
     for (let i = 0; i < 5; i++) {
       controller.signal.throwIfAborted();
       const pos = await view.frame.evaluate(
@@ -87,6 +91,9 @@ async function render(url, ownHost) {
       );
       if (i && pos.offset - scenes.at(-1).offset < 48) break;
       await delay(i ? 310 : 260);
+      const waited = await waitForPictures(view.frame, loading, patience);
+      patience -= waited;
+      if (waited > 150) await delay(150); // Let a picture that has just arrived be drawn.
       const items = (await view.frame.evaluate(visibleItems)).map((item) => ({
         ...item,
         box: [Math.round(item.box[0] + view.x), Math.round(item.box[1] + view.y), item.box[2], item.box[3]],
