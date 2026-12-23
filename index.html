@@ -255,6 +255,17 @@
               로그인 없이 볼 수 있는 공개 주소만 입력하세요 · 원본 사이트는 변경되지 않습니다 ·
               <button type="button" class="hero-inline-link" data-how>측정 기준 보기</button>
             </p>
+            <button type="button" id="heroVideoTrigger" class="hero-video-card" aria-label="18초 소개 영상 재생">
+              <span class="hero-video-thumb">
+                <img src="./assets/overview.jpg" alt="홍연 웹사이트 AI 판독 비교 영상 썸네일" width="128" height="72" />
+                <span class="hero-video-play" aria-hidden="true"><i data-icon="play" data-size="16"></i></span>
+              </span>
+              <span class="hero-video-copy">
+                <strong>18초 소개 영상 · 기존 웹 vs AI 최적화 웹 판독 비교</strong>
+                <small>홍연 저녁 8시 45분 입장 가능 여부를 찾는 실제 탐색 과정과 시간·토큰 차이를 한눈에 확인하세요.</small>
+              </span>
+              <span class="hero-video-cta">영상 보기 <i data-icon="arrow-up-right" data-size="15"></i></span>
+            </button>
           </div>
         </section>
         <section id="simpleResult" aria-labelledby="simpleResultTitle"></section>
@@ -698,6 +709,32 @@
           <b>판독성 진단</b><br />문서 본문 비율, 정보 위치, 구조화 데이터 등 여덟 항목을 같은 기준으로
           평가합니다. B 자동 생성 시 함께 만든 JSON-LD와 llms.txt를 포함해 평가합니다. 실제 검색 노출이나
           답변의 정확도를 보장하지 않습니다.
+        </p>
+      </div>
+    </dialog>
+
+    <dialog class="lw-modal overview-modal" id="overviewModal" aria-labelledby="overviewModalTitle">
+      <div class="modal-head">
+        <h2 id="overviewModalTitle" style="font-size: 16px; font-weight: 800">18초 소개 영상 · AI 웹 판독 비교</h2>
+        <button type="button" class="modal-close" id="closeOverview" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body overview-modal-body">
+        <video
+          id="overviewFilm"
+          class="overview-video"
+          muted
+          loop
+          playsinline
+          controls
+          preload="metadata"
+          poster="./assets/overview.jpg"
+          aria-label="홍연의 저녁 입장 마감 시각을 찾는 두 가지 과정, 18초 무음 영상"
+        >
+          <source src="./assets/overview.mp4" type="video/mp4" />
+          <source src="./assets/overview.webm" type="video/webm" />
+        </video>
+        <p class="overview-caption">
+          조선 팰리스 홍연 사이트에서 저녁 8시 45분에 입장할 수 있는지 확인합니다. 입장 마감은 8시 30분으로 15분 늦어 입장할 수 없습니다. 영상 속 기존 웹 12.8초와 AI 최적화 웹 0.31초는 시뮬레이션 추정치입니다.
         </p>
       </div>
     </dialog>
