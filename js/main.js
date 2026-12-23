@@ -254,6 +254,7 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
 
 function loadPreset(presetId) {
   demoDirector.stop();
+  stopSimpleDemo();
   showError('');
   showStatus('');
   const preset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
@@ -304,6 +305,7 @@ function rerunQuestionOnly(newTask) {
       (state.docB?.entries && suggestQuestions(state.docB, state.docA.proposed).find((x) => x.q === task)?.origin) ||
       'typed';
   demoDirector.stop();
+  stopSimpleDemo();
   $('taskInput').value = task;
   state.agentA = runAgentSide({
     armIndex: 0,
@@ -1017,6 +1019,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && demoDirector.running) demoDirector.pause();
+  if (document.hidden && simpleDirector?.running) simpleDirector.pause();
 });
 $('printBtn').onclick = () => {
   demoDirector.stop();
@@ -1143,9 +1146,139 @@ function renderHeroPresets() {
   }
 }
 
+let simpleMovie = null;
+const simpleDirector = new DemoDirector(tickSimpleDemo);
+
+function stopSimpleDemo() {
+  if (simpleDirector.active) simpleDirector.stop();
+  if (simpleMovie) {
+    simpleMovie.pause();
+    simpleMovie = null;
+  }
+  const stage = $('srShotStageA');
+  stage?.querySelector('video.walkthrough')?.remove();
+  const box = $('srShotBoxA');
+  if (box) box.hidden = true;
+  const scan = $('srShotScanA');
+  if (scan) scan.hidden = true;
+  const bar = $('srPlayBar');
+  if (bar) bar.hidden = true;
+  const btn = $('srPlayBtn');
+  if (btn) {
+    btn.classList.remove('is-playing');
+    btn.innerHTML = icon('play', 15) + '<span>8초 시연 재생</span>';
+  }
+  document.querySelector('.sr-col-a')?.classList.remove('is-scanning', 'is-done');
+  document.querySelector('.sr-col-b')?.classList.remove('is-scanning', 'is-done');
+}
+
+function startOrToggleSimpleDemo() {
+  if (!state.docA || !state.docB) return;
+  if (simpleDirector.active) {
+    if (simpleDirector.running) simpleDirector.pause();
+    else simpleDirector.play();
+    return;
+  }
+  const clip = walkthroughFor(state, PRESETS);
+  if (clip && state.scenes?.length) {
+    simpleMovie = createWalkthrough(clip, state.scenes[0].image);
+  } else {
+    simpleMovie = null;
+  }
+  simpleDirector.start(state);
+}
+
+function tickSimpleDemo(ds) {
+  const bar = $('srPlayBar');
+  const btn = $('srPlayBtn');
+  if (!bar || !btn) return;
+  if (!ds.active) {
+    bar.hidden = true;
+    btn.classList.remove('is-playing');
+    btn.innerHTML = icon('play', 15) + '<span>8초 시연 재생</span>';
+    return;
+  }
+  bar.hidden = false;
+  const done = ds.progress >= 1;
+  btn.classList.toggle('is-playing', ds.running);
+  btn.innerHTML =
+    icon(ds.running ? 'pause' : done ? 'rotate-ccw' : 'play', 15) +
+    '<span>' +
+    (ds.running ? '시연 일시정지' : done ? '8초 시연 다시 보기' : '시연 계속 재생') +
+    '</span>';
+  $('srPlayHeadline').textContent = ds.headline;
+  $('srPlayClock').textContent = `${(ds.progress * 8).toFixed(1)} / 8.0s`;
+  $('srPlaySeek').value = String(Math.round(ds.progress * 8000));
+  $('srPlaySpeed').textContent = `${simpleDirector.speed}×`;
+
+  const tokA = Math.round(ds.aRatio * (state.tokens?.primary?.aRaw || 0)).toLocaleString('ko-KR');
+  const tokB = Math.round(ds.bRatio * (state.tokens?.primary?.bRaw || 0)).toLocaleString('ko-KR');
+  const liveA = $('srLiveA');
+  const liveB = $('srLiveB');
+  if (liveA) {
+    liveA.querySelector('.sr-meter-sec').textContent = ds.clockA.toFixed(1) + '초';
+    liveA.querySelector('.sr-meter-tok').textContent = tokA + ' 토큰';
+    liveA.querySelector('.sr-meter-st').textContent =
+      ds.aRatio >= 1 ? (state.agentA.evidence.length ? '근거 확인' : '근거 없음') : `화면 ${ds.sceneIndex + 1} 탐색 중`;
+    liveA.classList.toggle('done', ds.aRatio >= 1);
+  }
+  if (liveB) {
+    liveB.querySelector('.sr-meter-sec').textContent = ds.clockB.toFixed(state.agentB.projectedAgentSec < 1 ? 2 : 1) + '초';
+    liveB.querySelector('.sr-meter-tok').textContent = tokB + ' 토큰';
+    liveB.querySelector('.sr-meter-st').textContent =
+      ds.bRatio >= 1 ? (state.agentB.evidence.length ? '근거 즉시 확인' : '탐색 종료') : '읽는 중';
+    liveB.classList.toggle('done', ds.bRatio >= 1);
+  }
+
+  document.querySelector('.sr-col-a')?.classList.toggle('is-scanning', ds.aRatio < 1);
+  document.querySelector('.sr-col-a')?.classList.toggle('is-done', ds.aRatio >= 1);
+  document.querySelector('.sr-col-b')?.classList.toggle('is-done', ds.bRatio >= 1);
+
+  const stage = $('srShotStageA');
+  if (!stage) return;
+  if (simpleMovie?.available) {
+    simpleMovie.sync(stage, ds, simpleDirector.speed);
+    const box = $('srShotBoxA');
+    const scan = $('srShotScanA');
+    if (box) box.hidden = true;
+    if (scan) scan.hidden = true;
+    const cnt = $('srShotCounter');
+    if (cnt) cnt.textContent = done ? '실제 화면 시연 완료' : '실제 화면 시연 재생 중';
+  } else if (state.scenes?.length) {
+    const scene = state.scenes[Math.min(state.scenes.length - 1, ds.sceneIndex)];
+    const img = $('srShotImgA');
+    if (img && scene && img.getAttribute('src') !== scene.image) {
+      img.src = scene.image;
+      img.alt = scene.title || `화면 ${ds.sceneIndex + 1}`;
+    }
+    const cnt = $('srShotCounter');
+    if (cnt) cnt.textContent = `화면 캡처 ${ds.sceneIndex + 1} / ${state.scenes.length}`;
+    const box = $('srShotBoxA');
+    const item = scene?.items?.[ds.itemIndex];
+    if (box) {
+      box.hidden = !item;
+      if (item && scene.width && scene.height) {
+        const [x, y, w, h] = item.box;
+        Object.assign(box.style, {
+          left: `${(x / scene.width) * 100}%`,
+          top: `${(y / scene.height) * 100}%`,
+          width: `${(w / scene.width) * 100}%`,
+          height: `${(h / scene.height) * 100}%`,
+        });
+      }
+    }
+    const scan = $('srShotScanA');
+    if (scan) {
+      scan.hidden = done;
+      scan.style.top = `${((ds.aRatio * state.scenes.length) % 1) * 100}%`;
+    }
+  }
+}
+
 function renderSimpleView() {
   const mount = $('simpleResult');
   if (!mount || !state.docA || !state.docB || !state.scorecard) return;
+  stopSimpleDemo();
   const preset = !state.isLive ? PRESETS.find((p) => p.id === state.presetId) || null : null;
   const host = hostOf(state.docA.url) || 'site';
   const node = renderSimpleReport(state, preset, {
@@ -1161,6 +1294,22 @@ function renderSimpleView() {
     onSceneChange: (idx) => {
       state.simpleUi.sceneIdx = Math.max(0, Math.min((state.scenes?.length || 1) - 1, idx));
       renderSimpleView();
+    },
+    onToggleDemo: () => startOrToggleSimpleDemo(),
+    onSeekDemo: (ms) => simpleDirector.seek(ms),
+    onSpeedDemo: () => {
+      const speeds = [0.5, 1, 1.5, 2];
+      simpleDirector.speed = speeds[(speeds.indexOf(simpleDirector.speed) + 1) % speeds.length];
+      if ($('srPlaySpeed')) $('srPlaySpeed').textContent = `${simpleDirector.speed}×`;
+    },
+    onStopDemo: () => stopSimpleDemo(),
+    onEnlargeStage: () => {
+      if (simpleMovie?.available && simpleDirector.active) {
+        if (simpleDirector.running) simpleDirector.pause();
+        simpleMovie.enlarge();
+        return true;
+      }
+      return false;
     },
     onCaptureLive: async () => {
       if (state.abortCtrl) return;
@@ -1235,6 +1384,7 @@ function showPage(detail, live = false) {
   state.abortCtrl?.abort();
   document.body.classList.remove('theater');
   demoDirector.stop();
+  stopSimpleDemo();
   closeFrontNav();
   closeMenus();
   $('publicView').hidden = detail;
@@ -1339,6 +1489,23 @@ $('frontNav').querySelector('a').onclick = (e) => {
 };
 document.querySelectorAll('[data-how]').forEach((b) => (b.onclick = () => $('guideModal').showModal()));
 document.querySelectorAll('[data-contact]').forEach((b) => (b.onclick = () => $('contactModal').showModal()));
+const overviewModal = $('overviewModal');
+const overviewFilm = $('overviewFilm');
+if ($('heroVideoTrigger') && overviewModal && overviewFilm) {
+  $('heroVideoTrigger').onclick = () => {
+    stopSimpleDemo();
+    overviewFilm.currentTime = 0;
+    overviewModal.showModal();
+    overviewFilm.play().catch(() => {});
+  };
+  $('closeOverview').onclick = () => overviewModal.close();
+  overviewModal.onclick = (e) => {
+    if (e.target === overviewModal) overviewModal.close();
+  };
+  overviewModal.onclose = () => {
+    overviewFilm.pause();
+  };
+}
 $('toolsLink').onclick = () => openDetail('cockpit');
 $('detailHome').onclick = () => {
   moveTo(state.isLive ? '#result' : '#demo');

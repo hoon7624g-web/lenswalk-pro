@@ -319,7 +319,11 @@ function renderCompareStage(state, preset, callbacks) {
       <span class="sr-kicker">STEP 2 · 질문 비교 & AI 위키 체험</span>
       <h3>고객 질문으로 기존 웹과 AI 위키를 나란히 비교해 보세요</h3>
     </div>
+    <button type="button" id="srPlayBtn" class="sr-play-btn" data-act="play-demo">
+      ${icon('play', 15)}<span>8초 시연 재생</span>
+    </button>
   `;
+  head.querySelector('[data-act="play-demo"]').onclick = () => callbacks.onToggleDemo?.();
   sec.appendChild(head);
 
   // Interactive Question Bar
@@ -362,6 +366,41 @@ function renderCompareStage(state, preset, callbacks) {
   qaBar.append(chipsWrap, qForm);
   sec.appendChild(qaBar);
 
+  // Inline 8-Second Interactive Playback Bar (shown when user plays the walkthrough/simulation)
+  const playBar = document.createElement('div');
+  playBar.id = 'srPlayBar';
+  playBar.className = 'sr-play-bar';
+  playBar.hidden = true;
+  playBar.innerHTML = `
+    <div class="sr-play-top">
+      <strong id="srPlayHeadline" aria-live="polite">두 문서를 동시에 읽고 있습니다</strong>
+      <div class="sr-play-ctrls">
+        <span id="srPlayClock" class="tnum">0.0 / 8.0s</span>
+        <button type="button" id="srPlaySpeed" title="재생 속도 변경">1×</button>
+        <button type="button" id="srPlayClose" aria-label="시연 닫기">${icon('x', 15)}</button>
+      </div>
+    </div>
+    <input type="range" id="srPlaySeek" min="0" max="8000" step="10" value="0" aria-label="8초 시연 재생 위치" />
+    <div class="sr-play-meters tnum">
+      <div id="srLiveA" class="sr-meter is-a">
+        <span class="sr-meter-lbl">A · 기존 웹</span>
+        <strong class="sr-meter-sec">0.0초</strong>
+        <span class="sr-meter-tok">0 토큰</span>
+        <em class="sr-meter-st">대기 중</em>
+      </div>
+      <div id="srLiveB" class="sr-meter is-b">
+        <span class="sr-meter-lbl">${docB.supplied ? 'B · 비교 문서' : 'B · AI 위키'}</span>
+        <strong class="sr-meter-sec">0.00초</strong>
+        <span class="sr-meter-tok">0 토큰</span>
+        <em class="sr-meter-st">대기 중</em>
+      </div>
+    </div>
+  `;
+  playBar.querySelector('#srPlaySeek').oninput = (e) => callbacks.onSeekDemo?.(Number(e.target.value));
+  playBar.querySelector('#srPlaySpeed').onclick = () => callbacks.onSpeedDemo?.();
+  playBar.querySelector('#srPlayClose').onclick = () => callbacks.onStopDemo?.();
+  sec.appendChild(playBar);
+
   // Side-by-Side 2-Column Grid
   const grid = document.createElement('div');
   grid.className = 'sr-compare-grid';
@@ -395,20 +434,27 @@ function renderCompareStage(state, preset, callbacks) {
     const s = scenes[idx];
     previewA.innerHTML = `
       <div class="sr-preview-bar">
-        <span>화면 캡처 ${idx + 1} / ${scenes.length}</span>
+        <span id="srShotCounter">화면 캡처 ${idx + 1} / ${scenes.length}</span>
         <div class="sr-preview-nav">
           <button type="button" data-act="prev" ${idx === 0 ? 'disabled' : ''}>이전</button>
           <button type="button" data-act="next" ${idx === scenes.length - 1 ? 'disabled' : ''}>다음</button>
           <button type="button" data-act="zoom">크게 보기</button>
         </div>
       </div>
-      <div class="sr-shot-frame">
-        <img src="${s.image}" alt="${s.title || '기존 웹 캡처'}" loading="lazy" />
+      <div class="sr-shot-frame" id="srShotFrameA">
+        <div class="sr-shot-stage" id="srShotStageA">
+          <img id="srShotImgA" src="${s.image}" alt="${s.title || '기존 웹 캡처'}" loading="lazy" />
+          <div class="sr-bbox" id="srShotBoxA" hidden></div>
+          <div class="sr-scan" id="srShotScanA" hidden></div>
+        </div>
       </div>
     `;
     previewA.querySelector('[data-act="prev"]').onclick = () => callbacks.onSceneChange?.(idx - 1);
     previewA.querySelector('[data-act="next"]').onclick = () => callbacks.onSceneChange?.(idx + 1);
-    previewA.querySelector('[data-act="zoom"]').onclick = () => openSceneDialog(scenes, idx, hostOf(docA.url));
+    previewA.querySelector('[data-act="zoom"]').onclick = () => {
+      if (callbacks.onEnlargeStage?.()) return;
+      openSceneDialog(scenes, idx, hostOf(docA.url));
+    };
   } else {
     previewA.innerHTML = `
       <div class="sr-preview-bar">

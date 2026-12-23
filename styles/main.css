@@ -7949,3 +7949,340 @@ a.sr-val-chip:hover {
     break-inside: avoid;
   }
 }
+
+/* ─── Restored 18s Hero Video Showcase & Inline 8s Stage 2 Playback ─── */
+.hero-video-card {
+  width: 100%;
+  max-width: 760px;
+  margin-top: 18px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 15px;
+  background: #ffffff;
+  border: 1px solid #dfe3ef;
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+
+.hero-video-card:hover {
+  border-color: var(--violet);
+  box-shadow: 0 10px 26px -14px rgba(103, 61, 250, 0.28);
+  transform: translateY(-1px);
+}
+
+.hero-video-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 112px;
+  height: 64px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0f172a;
+  display: block;
+}
+
+.hero-video-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0.92;
+}
+
+.hero-video-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: rgba(16, 16, 22, 0.86);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.hero-video-play .icon {
+  fill: currentColor;
+  margin-left: 2px;
+}
+
+.hero-video-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.hero-video-copy strong {
+  font-size: 14px;
+  font-weight: 760;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.hero-video-copy small {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.hero-video-cta {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--lavender);
+  color: var(--violet);
+  font-size: 12.5px;
+  font-weight: 720;
+  white-space: nowrap;
+}
+
+.overview-modal {
+  width: min(920px, 94vw);
+}
+
+.overview-modal-body {
+  display: grid;
+  gap: 12px;
+}
+
+.overview-video {
+  width: 100%;
+  border-radius: 12px;
+  background: #0d0e11;
+  aspect-ratio: 16 / 10;
+  display: block;
+}
+
+.overview-caption {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
+/* Stage 2 Inline 8-Second Playback Controls & Meters */
+.sr-play-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 720;
+  white-space: nowrap;
+  transition: background-color 0.18s, transform 0.18s;
+}
+
+.sr-play-btn:hover {
+  background: #27272f;
+  transform: translateY(-1px);
+}
+
+.sr-play-btn.is-playing {
+  background: var(--violet);
+}
+
+.sr-play-bar {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #0f1221;
+  color: #f8fafc;
+  display: grid;
+  gap: 10px;
+}
+
+.sr-play-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sr-play-top strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.sr-play-ctrls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.sr-play-ctrls button {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+}
+
+.sr-play-ctrls button:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+#srPlaySeek {
+  width: 100%;
+  accent-color: #a78bfa;
+  cursor: pointer;
+}
+
+.sr-play-meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.sr-meter {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sr-meter.is-b.done {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.sr-meter-lbl {
+  font-size: 12px;
+  font-weight: 650;
+  color: #cbd5e1;
+}
+
+.sr-meter-sec {
+  font-size: 16px;
+  font-weight: 820;
+  color: #ffffff;
+}
+
+.sr-meter.is-b .sr-meter-sec {
+  color: #6ee7b7;
+}
+
+.sr-meter-tok {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.sr-meter-st {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+}
+
+.sr-meter.is-b.done .sr-meter-st {
+  background: #059669;
+  color: #ffffff;
+}
+
+.sr-shot-stage {
+  position: relative;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+.sr-shot-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 430px;
+  object-fit: contain;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.sr-shot-stage > video.walkthrough {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #0f172a;
+}
+
+.sr-bbox {
+  position: absolute;
+  z-index: 2;
+  border: 2.5px solid #ea580c;
+  background: rgba(234, 88, 12, 0.16);
+  border-radius: 4px;
+  pointer-events: none;
+  transition: all 0.2s var(--ease);
+}
+
+.sr-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 2;
+  background: linear-gradient(90deg, transparent, #ef4444, transparent);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.65);
+  pointer-events: none;
+}
+
+.sr-col-a.is-scanning {
+  border-color: #fdba74;
+}
+
+.sr-col-b.is-done {
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.25);
+}
+
+@media (max-width: 640px) {
+  .hero-video-card {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  .hero-video-thumb {
+    width: 100%;
+    height: 150px;
+  }
+  .hero-video-cta {
+    width: 100%;
+    justify-content: center;
+  }
+  .sr-play-meters {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  body.front-page .hero-video-card,
+  body.front-page #srPlayBtn,
+  body.front-page #srPlayBar {
+    display: none !important;
+  }
+}
