@@ -56,6 +56,9 @@ const TYPES = [
 ];
 // A long paragraph touches on many subjects, so one name would mislead.
 const NAMED_LENGTH = 200;
+// "가격 안내 (12월 18일 ~ 31일)" limits every value under it, so a heading with a term is kept whole.
+const TERM = /\d{1,2}\s*월|\d{1,2}\s*[./]\s*\d{1,2}|\d{4}\s*년|기간|시즌|한정|성수기|비수기|평일|주말|공휴일/;
+const fitsLabel = (heading) => heading.length <= (TERM.test(heading) ? 60 : 24);
 export const typeOf = (text) =>
   (text.length <= NAMED_LENGTH && TYPES.find((t) => t.test(text))) || null;
 export const PLACE_TYPES = new Set(['hours', 'closed', 'parking', 'place', 'phone']);
@@ -118,11 +121,32 @@ export function footerFacts(rows, core) {
   return kept;
 }
 
+// Two buildings may both list "운영시간", and two airports a "위치·교통". Where one name stands under
+// several headings, or the heading sets a term, the heading joins the name so the values stay apart.
+function nameByHeading(passages, title) {
+  const nameOf = (p) => keyOf(p.label || (p.text.includes(' · ') ? p.text.split(' · ')[0] : ''));
+  const headings = new Map();
+  for (const p of passages) {
+    if (p.under) headings.set(nameOf(p), (headings.get(nameOf(p)) || new Set()).add(keyOf(p.under.text)));
+  }
+  return passages.map(({ under, ...p }) => {
+    if (!under) return p;
+    const head = under.text;
+    const term = TERM.test(head) ? { term: true } : null;
+    const shared = !!nameOf(p) && headings.get(nameOf(p)).size > 1;
+    const known = !head || BUTTON.test(head) || keyOf(p.label + p.text).includes(keyOf(head)) || keyOf(title).includes(keyOf(head));
+    if (known || !(shared || term) || head.length > (term ? 60 : 40)) return { ...p, ...term };
+    const named = { label: p.label ? head + ' ' + p.label : head, head };
+    return { ...p, ...named, ...term, ids: [...new Set([...p.ids, under.id])] };
+  });
+}
+
 export function buildPassages(rows, normalize, titleRow) {
   const out = [];
   const all = rows;
   let heading = '';
   let headingRow = null;
+  let section = ['', null]; // the last full heading, which returns when a subheading's box ends
   let used = true;
   let open = null; // short lines being gathered under one heading
   const close = (next) => {
@@ -138,7 +162,8 @@ export function buildPassages(rows, normalize, titleRow) {
     }
     if (open) used = true;
     open = null;
-    if (next && !used && headingRow && !TYPES.some((t) => t.heading.test(heading)) && !BUTTON.test(heading))
+    const plain = !headingRow?.sub && TYPES.some((t) => t.heading.test(heading));
+    if (next && !used && headingRow && !plain && !BUTTON.test(heading))
       out.push({ text: heading, label: '', ids: [headingRow.id], kind: '제목', rank: 3, type: null });
   };
   for (let i = 0; i < rows.length; i++) {
@@ -153,10 +178,16 @@ export function buildPassages(rows, normalize, titleRow) {
       ids.push(rows[i].id);
     }
     row = { ...row, text: whole };
+    if (headingRow?.sub && row.closed > (headingRow.closed || 0)) {
+      close(true);
+      [heading, headingRow] = section;
+      used = true;
+    }
     if (row.kind === '제목' && row.zone !== 'meta') {
       close(true);
       heading = clean(row.text.replace(/\[이미지: ([^\]]*)\]/g, ' $1 '));
       headingRow = row;
+      if (!row.sub) section = [heading, headingRow];
       used = false;
       continue;
     }
@@ -196,18 +227,19 @@ export function buildPassages(rows, normalize, titleRow) {
       close();
       used = true;
       const body = type?.key === 'hours' || type?.key === 'closed' ? timed : text;
-      const fits = heading && heading.length <= 24 && (type ? type.heading.test(heading) : named);
+      const fits = heading && fitsLabel(heading) && (type ? type.heading.test(heading) : named);
       // "본사 | 서울시 …" already names its value, unless the heading says more.
       const cells = row.kind === '표' ? body.split(' | ') : [];
       const pairRow = !fits && cells.length === 2 && cells[0].length <= 16;
       const own = pairRow || (row.kind === '항목' && / · /.test(body));
       out.push({
         text: pairRow ? cells.join(' · ') : body,
-        label: own ? '' : fits ? heading : type?.label || '',
+        label: own ? '' : fits && (!type || /[가-힣]/.test(heading) || TERM.test(heading)) ? heading : type?.label || '',
         ids: fits && headingRow ? [...ids, headingRow.id] : ids,
         kind: row.kind,
         rank: named || (row.footer && type) || (type && text.length <= 120) ? 1 : 2,
         type: type?.key || null,
+        ...(row.footer ? { footer: true } : { under: { id: headingRow?.id, text: heading } }),
       });
       continue;
     }
@@ -220,7 +252,7 @@ export function buildPassages(rows, normalize, titleRow) {
     open.size += text.length;
   }
   close(true);
-  return out;
+  return nameByHeading(out, titleRow?.text || '');
 }
 
 const COMPOUND_HEAD = /\s*(?:위치|주소|전화|전화번호|문의|연락처|좌석(?:\s*수)?|규모)(?:\s*[·,/]\s*(?:위치|주소|전화|전화번호|문의|연락처|좌석(?:\s*수)?|규모))+$/;
@@ -264,7 +296,7 @@ export function splitCompositeFact(item) {
       pieces.push({
         ...item,
         text: `${head} ${normLabel} · ${val}`,
-        label: '',
+        label: item.head || '',
         type: normLabel === '전화번호' ? 'phone' : normLabel === '위치' || normLabel === '주소' ? 'place' : item.type,
       });
     }
@@ -284,7 +316,7 @@ export function splitCompositeFact(item) {
     return valid.map((v) => ({
       ...item,
       text: `${subject} ${v.label} · ${v.value}`,
-      label: '',
+      label: item.head || '',
       type: v.type === 'capacity' ? null : v.type,
     }));
   }

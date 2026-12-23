@@ -11,6 +11,14 @@ const GENERIC = /^(?:공식|홈페이지|안내|통합|호텔|리조트|병원|�
 const PER_SOURCE = 25;
 // Menus and lists of links have no sentences. A description does.
 const SENTENCE = /[가-힣](?:다|요)[.!]/;
+const ORDER = /[가-힣](?:다|요|오)[.!]/;
+// Pages of the same site: facts are not cut off at a small number, only plain descriptions are.
+const SITE_FACTS = 150;
+const SITE_TEXTS = 25;
+const PIECE = 420;
+const VALUE =
+  /\d\s*(?:원|won|%|명|인(?!원)|석|분|시간|시(?!설)|일|층|개월|세|박|회|cm|m|kg|대)|\d{1,2}:\d{2}|유료|무료|불가|금지|제외|휴무|휴관|휴진|[\w.-]+@[\w-]+\./i;
+const FORM = /개인정보\s*수집|이용\s*동의/;
 
 const CONFLICT_TOPICS = [
   { key: 'checkin', re: /체크인|입실/, kind: 'hours' },
@@ -24,8 +32,7 @@ const CONFLICT_TOPICS = [
   { key: 'sauna', re: /사우나/, kind: 'hours_policy' },
 ];
 
-function detectConflict(text, ownLines, ownPhones, profile, source) {
-  if (source.same) return null;
+function detectConflict(text, ownLines, ownPhones, profile) {
   if (profile.directPhone && phonesIn(text).some((n) => !ownPhones.has(n))) {
     return { scope: 'external', kind: 'phone', note: '기존 페이지에 없는 번호' };
   }
@@ -311,7 +318,98 @@ export function mentions(text, profile) {
   return parts.length > 1 && parts.every((w) => body.includes(squash(w)));
 }
 
-// Choose what to add: nothing the page already says, facts before descriptions.
+// "수영장 | 바다호텔" → "수영장". Falls back to the path when the title names only the site.
+function pageName({ url, title = '' }, siteName) {
+  const site = squash(siteName);
+  const part = title
+    .split(/\s*[|:·]\s*|\s+[-–—]\s+/)
+    .find((s) => squash(s) && !site.includes(squash(s)) && !s.includes('/') && s !== hostOf(url));
+  const own = part?.startsWith(siteName + ' ') ? part.slice(siteName.length + 1) : part;
+  return clipName(own || (URL.canParse(url) ? (new URL(url).pathname.split('/').filter(Boolean).pop() || '').replace(/\.\w+$/, '') : ''));
+}
+const clipName = (s) => (s.length > 24 ? s.slice(0, 23) + '…' : s);
+
+// The other pages that print the same line, so a shared notice still names every facility it covers.
+const NAMES = 10;
+export const pagesToo = ({ on = [] }) =>
+  on.slice(0, NAMES).join(', ') + (on.length > NAMES ? ' 외 ' + (on.length - NAMES) + '곳' : '');
+export const alsoOn = (item) => (item.on?.length ? ' (같은 안내: ' + pagesToo(item) + ')' : '');
+
+// Cuts a long text at line and sentence ends instead of leaving it out.
+function pieces(p) {
+  if (p.qa || p.text.length <= PIECE) return [p];
+  const out = [''];
+  for (const part of p.text.split(/(?<=[.!]) (?=\S)|(?<= \/ )/)) {
+    if (out.at(-1) && (out.at(-1) + part).length > PIECE) out.push('');
+    out[out.length - 1] += (out.at(-1) && !/ $/.test(out.at(-1)) ? ' ' : '') + part;
+  }
+  return out.map((text) => ({ ...p, text: text.replace(/^[\s/]+|[\s/]+$/g, '') })).filter((x) => x.text);
+}
+
+// Collects facts from the pages of one site. A value is never dropped in silence: a line that an
+// earlier page already printed adds this page's name to that line.
+export function createSiteFacts(entries, ownText, siteName) {
+  const ownLines = new Set(String(ownText || '').split('\n').map(squash).filter(Boolean));
+  const owned = new Map(entries.map((e) => [squash(e.text), e]));
+  const shown = new Map();
+  const letters = (key) => key.replace(/\d/g, '').length;
+  // Hours or prices alone say nothing about whose they are. Only a phrase counts as already said.
+  const said = (key) =>
+    (letters(key) >= 4 && ownLines.has(key)) || (letters(key) >= 12 && [...ownLines].some((line) => line.includes(key)));
+  const note = (item, name, p) => {
+    if (!name || p.footer || item.footer || item.source?.name === name || item.on?.includes(name)) return;
+    item.on = [...(item.on || []), name];
+  };
+  return {
+    add(passages, source) {
+      const name = pageName(source, siteName);
+      const from = name ? { ...source, name } : source;
+      const out = [];
+      let texts = 0;
+      for (const whole of [...passages].sort((a, b) => (a.rank || 2) - (b.rank || 2))) {
+        for (const p of pieces(whole)) {
+          let { text } = p;
+          const listed = p.rank === 3 && !ORDER.test(text);
+          // A menu repeats what the first page lists. What is left of the list has to hold a value.
+          if (listed) text = text.split(' / ').filter((part) => !ownLines.has(squash(part))).join(' / ');
+          const key = squash(text);
+          if (key.length < 4) continue;
+          const holds = VALUE.test(text) && !FORM.test(text);
+          if (listed && !holds) continue;
+          // The same price under two names, such as the usual one and the year-end one, is two facts.
+          const id = p.rank === 3 ? key : squash(p.label || '') + '·' + key;
+          const before = shown.get(id) || (!p.term && owned.get(key));
+          if (before) {
+            note(before, name, p);
+            continue;
+          }
+          if (p.rank === 3 && said(key)) continue;
+          const plain = p.rank === 3 && !holds;
+          if (out.length >= SITE_FACTS || (plain && texts >= SITE_TEXTS)) continue;
+          if (plain) texts++;
+          const item = {
+            text,
+            label: p.label || '',
+            type: p.type || typeOf(text)?.key || null,
+            qa: p.qa || null,
+            note: '',
+            conflict: null,
+            source: p.also ? { ...from, also: p.also } : from,
+            ...(p.head && { head: p.head }),
+            ...(p.on && { on: [...p.on] }),
+            ...(p.term && { term: true }),
+            ...(p.footer && { footer: true }),
+          };
+          shown.set(id, item);
+          out.push(item);
+        }
+      }
+      return out;
+    },
+  };
+}
+
+// Choose what to add from an outside page: nothing the page already says, facts before descriptions.
 export function pickFacts(passages, ownText, profile, source) {
   const own = squash(ownText);
   const ownLines = String(ownText || '').split('\n').filter(Boolean);
@@ -328,7 +426,7 @@ export function pickFacts(passages, ownText, profile, source) {
     .sort((a, b) => (a.rank || 2) - (b.rank || 2))
     .slice(0, PER_SOURCE)
     .map((p) => {
-      const conflict = detectConflict(p.text, ownLines, ownPhones, profile, source);
+      const conflict = detectConflict(p.text, ownLines, ownPhones, profile);
       return {
         text: p.text,
         label: p.label || '',

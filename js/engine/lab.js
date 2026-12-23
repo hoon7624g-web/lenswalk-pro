@@ -12,7 +12,7 @@ function median(values) {
   return Math.round(val * 100) / 100;
 }
 
-export const revision = '2026.12.23-3';
+export const revision = '2026.12.23-4';
 export const defaults = { limit: 20, trim: true, labels: true, prioritize: true, extra: '', supplied: false };
 const sets = {
   hongyuan: [

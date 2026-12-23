@@ -270,7 +270,7 @@ test('pages of the same site and outside pages are kept apart in document B', ()
   const { docB, profile } = optimizeForWebforAI(doc, parseDocument(doc));
   const at = (text) => docB.raw.indexOf(text);
   assert.ok(at('## 같은 사이트의 다른 페이지 정보 (hotel.example.com)') < at('## 외부 출처 정보'));
-  assert.match(docB.raw, /충전기 4대.*\(출처: \/parking\)/);
+  assert.match(docB.raw, /충전기 4대.*\(출처: 주차장 \/parking\)/);
   assert.match(docB.raw, /셔틀은 40분.*\(외부 출처: bus\.example\.org\)/);
   // Only the site's own answers become its FAQ data.
   assert.ok(profile.faqs.some((f) => f.q === '주차장은 어떤가요?'));
@@ -741,6 +741,100 @@ test('buildPage embeds zero-JS For Human / For Agent toggle and runPreIndexBench
   assert.ok(bench.scores[1] > bench.scores[0]);
   assert.equal(bench.refusal[1], 4);
   assert.ok(bench.highlights.length >= 1);
+});
+
+const inn = (body, title = '바다호텔') =>
+  '<html><head><title>' + title + '</title></head><body><main>' + body + '</main></body></html>';
+const htmlDoc = (path, raw, extra = {}) => ({ url: 'https://hotel.example.com' + path, raw, format: 'HTML', size: raw.length, ...extra });
+const subpage = (path, title, body) => {
+  const doc = htmlDoc(path, inn(body, title + ' | 바다호텔'));
+  const parsed = parseDocument(doc);
+  return {
+    url: doc.url,
+    title: parsed.telemetry.title,
+    checkedAt: '2026-12-23',
+    text: parsed.rows.map((r) => r.text).join('\n'),
+    passages: optimizeForWebforAI(doc, parsed).docB.entries,
+  };
+};
+
+test('tables, headings and notes inside a description list are read, and year-end prices keep their term', () => {
+  const price = (lunch, dinner) =>
+    '<table><tbody><tr><th>점심</th><td>성인 ' + lunch + '원</td></tr><tr><th>저녁</th><td>성인 ' + dinner + '원</td></tr></tbody></table>';
+  const doc = htmlDoc(
+    '/buffet',
+    inn(
+      '<h1>바다뷔페</h1><dl><dt>좌석</dt><dd>총 90석</dd><h2>가격 안내 (12월 20일 ~ 31일, 공휴일 포함 연말 요금)</h2>' +
+        price('70,000', '90,000') +
+        '<h2>가격 안내</h2>' + price('50,000', '90,000') + '<p>매주 화요일은 정기 휴무일입니다.</p></dl>',
+      '바다뷔페',
+    ),
+  );
+  const { docB, profile } = optimizeForWebforAI(doc, parseDocument(doc));
+  assert.match(docB.raw, /총 90석/);
+  assert.match(docB.raw, /매주 화요일은 정기 휴무일/);
+  assert.match(docB.raw, /가격 안내 · 점심 [|·] 성인 50,000원/);
+  assert.match(docB.raw, /12월 20일 ~ 31일[^\n]*점심 [|·] 성인 70,000원/);
+  // The dinner price is the same all year, and both tables still show it.
+  assert.equal(docB.raw.match(/성인 90,000원/g).length, 2);
+  assert.match(profile.price, /50,000/);
+});
+
+test('a bold subheading names the values in its own box and nothing after it', () => {
+  const route = (name, text) => '<em>' + name + '</em><ul><li>' + text + '</li></ul>';
+  const doc = htmlDoc(
+    '/location',
+    inn(
+      '<h1>오시는 길</h1><h2>교통편</h2><div>' +
+        route('동쪽공항 출발 시', '공항철도 → 바다역 2번 출구 → 도보 20분') +
+        route('서쪽공항 출발 시', '9호선 → 바다역 4번 출구 → 도보 10분') +
+        '</div><p>해변역 1번 출구에서 도보 3분입니다.</p>',
+    ),
+  );
+  const { docB } = optimizeForWebforAI(doc, parseDocument(doc));
+  assert.match(docB.raw, /동쪽공항 출발 시[^\n]*도보 20분/);
+  assert.match(docB.raw, /서쪽공항 출발 시[^\n]*도보 10분/);
+  assert.doesNotMatch(docB.raw, /공항 출발 시[^\n]*해변역/);
+});
+
+test('the same hours of two buildings stay two facts', () => {
+  const doc = htmlDoc('/', inn('<h1>안내</h1><h2>본관</h2><p>09:00-18:00</p><h2>별관</h2><p>09:00-18:00</p><h2>온실</h2><p>10:00-17:00</p>'));
+  const { docB } = optimizeForWebforAI(doc, parseDocument(doc));
+  for (const line of [/본관 운영시간 · 09:00-18:00/, /별관 운영시간 · 09:00-18:00/, /온실 운영시간 · 10:00-17:00/]) assert.match(docB.raw, line);
+
+  // A full sentence printed under two tabs is one line that names both.
+  const faq = '<p>지하 주차장을 이용하실 수 있으며, 투숙객은 무료이고 방문객은 3시간까지 무료로 주차하실 수 있습니다.</p>';
+  const tabs = htmlDoc('/faq', inn('<h1>안내</h1><h2>전체</h2>' + faq + '<h2>시설 이용</h2>' + faq));
+  const lines = optimizeForWebforAI(tabs, parseDocument(tabs)).docB.raw.split('\n').filter((l) => /지하 주차장/.test(l));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^- 전체 주차 · .*\(같은 안내: 시설 이용\)$/);
+});
+
+test('facts from pages of the same site are not dropped by count, length or repetition', () => {
+  const menu = '<ul>' + ['객실', '수영장', '사우나', '무료 셔틀'].map((t) => '<li>' + t + '</li>').join('') + '</ul>';
+  const closed = '<h2>휴관일</h2><p>매월 첫째 주 월요일 휴관</p>';
+  const rules = Array.from({ length: 40 }, (_, i) => '<tr><td>대여품 ' + (i + 1) + '번</td><td>' + (i + 1) + ',500원</td></tr>').join('');
+  const long = Array.from({ length: 14 }, (_, i) => '촬영 규정 ' + (i + 1) + '항은 사전에 협의한 경우에만 적용되며 위반하면 촬영을 중단합니다.').join(' ');
+  const main = htmlDoc('/', inn(menu + '<h1>바다호텔</h1><p>해변 앞에 있는 호텔입니다.</p>'), {
+    external: [
+      subpage('/pool', '수영장', menu + closed + '<h2>대여</h2><table><tbody>' + rules + '</tbody></table>'),
+      subpage('/sauna', '사우나', menu + closed + '<p>이메일: spa@hotel.example.com</p><p>' + long + '</p>'),
+    ],
+  });
+  const { docB } = optimizeForWebforAI(main, parseDocument(main));
+  const site = docB.external.map((e) => e.text).join('\n');
+  for (const n of [1, 26, 40]) assert.ok(site.includes(n + ',500원'), n + '번째 값');
+  for (const n of [1, 14]) assert.ok(site.includes('촬영 규정 ' + n + '항'), n + '항');
+  assert.match(site, /spa@hotel\.example\.com/);
+  assert.ok(!docB.external.some((e) => /객실 \/ 수영장/.test(e.text)), 'menus stay out');
+
+  // One line for the shared notice, naming both pages, in every form document B is saved in.
+  const shared = docB.external.filter((e) => /첫째 주 월요일/.test(e.text));
+  assert.equal(shared.length, 1);
+  assert.deepEqual([shared[0].source.name, shared[0].on], ['수영장', ['사우나']]);
+  assert.match(docB.raw, /첫째 주 월요일 휴관 \(출처: 수영장 \/pool\) \(같은 안내: 사우나\)/);
+  assert.match(buildPage(docB), /첫째 주 월요일 휴관 <small class="also">같은 안내: 사우나<\/small>/);
+  assert.deepEqual(buildDataset(docB).sameSiteFacts.find((f) => /첫째 주/.test(f.text)).alsoOnPages, ['사우나']);
 });
 
 test('the hours card lists every meal service in full', () => {

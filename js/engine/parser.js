@@ -41,10 +41,14 @@ export function parseDocument(doc) {
   const raw = String(doc.raw || '');
   const rawBytes = doc.size || byteLength(raw);
 
+  // A bold subheading speaks only for the box it stands in. Rows count the boxes closed before them,
+  // so the reader knows when the heading above that box applies again.
+  let closed = 0;
   function add(text, kind = '본문', zone = 'main', extra = {}) {
     const s = cleanText(text);
     if (!s) return;
     if (rows.length > 15000) return;
+    if (closed) extra = { ...extra, closed };
     const nav = zone === 'nav' || zone === 'header';
     const footer = zone === 'footer';
     for (let i = 0; i < s.length; i += 340) {
@@ -167,6 +171,62 @@ export function parseDocument(doc) {
     const blockRe =
       /^(HEADER|FOOTER|MAIN|NAV|P|DIV|LI|UL|OL|SECTION|ARTICLE|BUTTON|ADDRESS|DL|TABLE|ASIDE|FIGURE|H[1-6]|TR|PRE|BLOCKQUOTE|CAPTION)$/;
 
+    // Many sites mark a subheading only with bold text: "<em>인천공항 출발 시</em><ul>…". It must open
+    // its line and introduce a block, and a phone number, price or time is a value, not a heading.
+    const boxes = new Set();
+    const isSubheading = (node) => {
+      const text = cleanText(node.textContent);
+      if (/[^\s/]/.test(buf) || text.length < 2 || text.length > 40 || !/\p{L}/u.test(text)) return false;
+      if (/[.!?:]$|\d{3}|\d:\d|\[이미지/.test(text)) return false;
+      const siblings = node.parentElement ? [...node.parentElement.childNodes] : [];
+      const next = siblings
+        .slice(siblings.indexOf(node) + 1)
+        .find((n) => (n.nodeType === 1 ? n.tagName !== 'BUTTON' : n.nodeType === 3 && /[^\s/]/.test(n.nodeValue)));
+      return /^(UL|OL|DL|TABLE|DIV|P)$/.test(next?.tagName || '') && !!cleanText(next.textContent);
+    };
+
+    // A description list can wrap a whole section, so its tables, headings and paragraphs are read
+    // as well. A name with no description of its own becomes the heading of what follows.
+    function walkList(list, zone, depth, state) {
+      const settle = () => {
+        if (state.key) add(state.key, '제목', zone, { sub: true });
+        if (state.key) state.opened = true;
+        state.key = '';
+      };
+      if (depth > 140) return;
+      for (const child of [...list.childNodes]) {
+        if (child.nodeType !== 1) {
+          if (cleanText(child.nodeValue).replace(/\//g, '')) {
+            settle();
+            state.used = true;
+          }
+          walk(child, zone, depth);
+        } else if (child.tagName === 'DT') {
+          flush();
+          if (!state.used) settle();
+          state.key = cleanText(child.textContent);
+          state.used = false;
+        } else if (child.tagName === 'DD' && !child.querySelector('table, dl, h1, h2, h3, h4, h5, h6')) {
+          flush();
+          add([state.key, cleanText(child.textContent)].filter(Boolean).join(' · '), '항목', zone);
+          state.used = true;
+        } else if (child.tagName !== 'DL' && child.tagName !== 'DD' && child.querySelector('dt, dd')) {
+          walkList(child, zone, depth + 1, state);
+        } else {
+          flush();
+          // A heading of its own names what follows better than the last list name.
+          if (/^H[1-6]$/.test(child.tagName) || child.querySelector('h1, h2, h3, h4, h5, h6')) {
+            if (!state.used) settle();
+            state.key = '';
+          } else if (cleanText(child.textContent)) settle();
+          state.used = true;
+          if (child.tagName === 'DD') for (const inner of [...child.childNodes]) walk(inner, zone, depth + 1);
+          else walk(child, zone, depth + 1);
+          flush();
+        }
+      }
+    }
+
     function walk(node, zone = 'main', depth = 0) {
       if (depth > telemetry.maxDomDepth) telemetry.maxDomDepth = depth;
       if (depth > 140) return;
@@ -258,14 +318,11 @@ export function parseDocument(doc) {
         const joined = cells.map((v, i) => (heads[i] && heads[i] !== v ? `${heads[i]} ${v}` : v)).join(' | ');
         add(joined, '표', nextZone);
       } else if (tag === 'DL') {
-        let key = '';
-        for (const child of node.querySelectorAll('dt, dd')) {
-          if (child.tagName === 'DT') {
-            key = cleanText(child.textContent);
-          } else {
-            add([key, cleanText(child.textContent)].filter(Boolean).join(' · '), '항목', nextZone);
-          }
-        }
+        const state = { key: '', used: true };
+        walkList(node, nextZone, depth + 1, state);
+        flush();
+        if (!state.used && state.key) add(state.key, '제목', nextZone, { sub: true });
+        if (state.opened || !state.used) closed++;
       } else if (/^H[1-6]$/.test(tag)) {
         add(node.textContent, '제목', nextZone);
       } else if (tag === 'A') {
@@ -275,8 +332,16 @@ export function parseDocument(doc) {
         } else {
           buf += ' ' + text + ' ';
         }
+      } else if (/^(STRONG|EM|B)$/.test(tag) && isSubheading(node)) {
+        buf = '';
+        add(node.textContent, '제목', nextZone, { sub: true });
+        boxes.add(node.parentElement);
       } else {
         for (const child of node.childNodes) walk(child, nextZone, depth + 1);
+        if (boxes.has(node)) {
+          flush();
+          closed++;
+        }
       }
 
       if (isBlock) flush();
