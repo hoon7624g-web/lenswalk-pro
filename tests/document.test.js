@@ -9,6 +9,7 @@ import { runAgentSide } from '../js/engine/agent.js?v=lens6';
 import { buildDataset, buildPage } from '../js/engine/page.js?v=lens6';
 import { detectInternalConflicts, mentions } from '../js/engine/external.js?v=lens6';
 import { computeScorecard, gradeFor } from '../js/engine/scorecard.js?v=lens6';
+import { runPreIndexBenchmark } from '../js/engine/lab.js?v=lens6';
 import { discoverSubpages, pagesFromFindings, sourceList } from '../js/engine/gather.js?v=lens6';
 import { readFindings, research } from '../js/engine/research.js?v=lens6';
 import { describeQuestionPipeline, suggestQuestions } from '../js/engine/questions.js?v=lens6';
@@ -601,4 +602,28 @@ test('computeScorecard produces 5-pillar 100pt grades, penalizes blocked bots an
   assert.equal(gradeFor(30).letter, 'D');
   assert.ok(sc.topIssues.some((i) => /robots\.txt/.test(i.title)));
   assert.ok(sc.topIssues.some((i) => /수치 충돌/.test(i.title)));
+});
+
+test('buildPage embeds zero-JS For Human / For Agent toggle and runPreIndexBenchmark proves B lift', () => {
+  const palace = page('# 조선 팰리스\n- 주소 · 서울시 강남구 테헤란로 231\n- 전화 · 02-727-7200', {
+    url: 'https://jpg.josunhotel.com/main.do',
+    checkedAt: '2026-12-22',
+    external: preparedPages('https://jpg.josunhotel.com/main.do'),
+  });
+  const parsedA = parseDocument(palace);
+  const { docB } = optimizeForWebforAI(palace, parsedA);
+  const html = buildPage(docB);
+  assert.equal(html.match(/<script/g).length, 1);
+  assert.match(html, /id="mode-human"/);
+  assert.match(html, /id="mode-agent"/);
+  assert.match(html, /class="view-human"/);
+  assert.match(html, /class="view-agent"/);
+  assert.match(html, /Machine-Readable Agent Layer/);
+
+  const bench = runPreIndexBenchmark({ docA: palace, parsedA, docB, presetId: 'palace', isLive: false, limit: 0 });
+  assert.equal(bench.answerableCount, 100);
+  assert.equal(bench.unanswerableCount, 4);
+  assert.ok(bench.scores[1] > bench.scores[0]);
+  assert.equal(bench.refusal[1], 4);
+  assert.ok(bench.highlights.length >= 1);
 });

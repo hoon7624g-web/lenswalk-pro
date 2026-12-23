@@ -6,7 +6,7 @@
 import { icon, mountIcons } from './icons.js?v=lens6';
 import { hostOf, originOf } from '../engine/external.js?v=lens6';
 import { buildDataset, buildPage } from '../engine/page.js?v=lens6';
-import { suggestQuestions } from '../engine/questions.js?v=lens6';
+import { describeQuestionPipeline, suggestQuestions } from '../engine/questions.js?v=lens6';
 
 const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
 const fmtInt = (n) => Math.round(Number(n) || 0).toLocaleString('ko-KR');
@@ -316,7 +316,7 @@ function renderCompareStage(state, preset, callbacks) {
   head.className = 'sr-stage-head';
   head.innerHTML = `
     <div>
-      <span class="sr-kicker">STEP 2 · 질문 비교 & AI 위키 체험</span>
+      <span class="sr-kicker">STEP 2 · 질문 비교 &amp; For Human / For Agent 체험</span>
       <h3>고객 질문으로 기존 웹과 AI 위키를 나란히 비교해 보세요</h3>
     </div>
     <button type="button" id="srPlayBtn" class="sr-play-btn" data-act="play-demo">
@@ -364,6 +364,28 @@ function renderCompareStage(state, preset, callbacks) {
     if (val) callbacks.onAskQuestion?.(val);
   };
   qaBar.append(chipsWrap, qForm);
+
+  // Transparent 3-step Question Extraction & Filtering Pipeline (differentiation vs black-box competitors)
+  if (!docB.supplied && docB.entries) {
+    const suggestedMeta = suggestQuestions(docB, docA.proposed);
+    const pipe = describeQuestionPipeline(docB, suggestedMeta);
+    if (pipe.length) {
+      const pipeDetails = document.createElement('details');
+      pipeDetails.className = 'sr-pipe-drop';
+      pipeDetails.innerHTML = `<summary>${icon('list-filter', 14)}<span>이 사이트의 AI 예상 질문 추출·필터링 3단계 과정 보기</span></summary><ol class="sr-pipe-list"></ol>`;
+      const ol = pipeDetails.querySelector('.sr-pipe-list');
+      for (const item of pipe) {
+        const li = document.createElement('li');
+        const st = document.createElement('strong');
+        st.textContent = item.step;
+        const sp = document.createElement('span');
+        sp.textContent = item.detail;
+        li.append(st, sp);
+        ol.appendChild(li);
+      }
+      qaBar.appendChild(pipeDetails);
+    }
+  }
   sec.appendChild(qaBar);
 
   // Inline 8-Second Interactive Playback Bar (shown when user plays the walkthrough/simulation)
@@ -494,9 +516,9 @@ function renderCompareStage(state, preset, callbacks) {
         <span class="sr-row-pill ${evB ? 'ok' : 'none'}">${evB ? `첫 근거 ${evB.id}행` : '근거 없음'}</span>
         ${
           !docB.supplied
-            ? `<div class="sr-tab-switch" role="tablist" aria-label="AI 위키 보기 방식">
-                <button type="button" role="tab" data-tab="wiki" class="${activeTab === 'wiki' ? 'active' : ''}" aria-selected="${activeTab === 'wiki'}">AI 최적화 홈페이지</button>
-                <button type="button" role="tab" data-tab="code" class="${activeTab === 'code' ? 'active' : ''}" aria-selected="${activeTab === 'code'}">개발자 코드</button>
+            ? `<div class="sr-tab-switch" role="tablist" aria-label="For Human / For Agent 보기 전환">
+                <button type="button" role="tab" data-tab="wiki" class="${activeTab === 'wiki' ? 'active' : ''}" aria-selected="${activeTab === 'wiki'}">For Human · 위키</button>
+                <button type="button" role="tab" data-tab="code" class="${activeTab === 'code' ? 'active' : ''}" aria-selected="${activeTab === 'code'}">For Agent · 기계 데이터</button>
               </div>`
             : ''
         }
@@ -538,6 +560,11 @@ function renderCompareStage(state, preset, callbacks) {
             text: JSON.stringify(buildDataset(docB), null, 2),
             file: `webforai-${hostOf(docB.url)}-dataset.json`,
           },
+          markdown: {
+            label: 'Markdown 원문',
+            text: docB.raw || '',
+            file: `webforai-${hostOf(docB.url)}.md`,
+          },
         };
     const active = payloads[codeKind] || Object.values(payloads)[0];
     previewB.innerHTML = `
@@ -575,6 +602,142 @@ function renderCompareStage(state, preset, callbacks) {
   return sec;
 }
 
+function renderPreIndexStage(state, callbacks) {
+  const { preIndex, docB, parsedA, parsedB, scorecard } = state;
+  const sec = document.createElement('section');
+  sec.className = 'sr-stage sr-preindex-stage';
+  sec.id = 'stagePreIndex';
+  if (!preIndex) return sec;
+
+  const ansN = Math.max(1, preIndex.answerableCount);
+  const unN = preIndex.unanswerableCount;
+  const hitPctA = Math.round((preIndex.scores[0] / ansN) * 100);
+  const hitPctB = Math.round((preIndex.scores[1] / ansN) * 100);
+  const top1PctA = Math.round((preIndex.top1[0] / ansN) * 100);
+  const top1PctB = Math.round((preIndex.top1[1] / ansN) * 100);
+  const curLimit = preIndex.limit || 0;
+
+  const head = document.createElement('div');
+  head.className = 'sr-stage-head';
+  head.innerHTML = `
+    <div>
+      <span class="sr-kicker">STEP 3 · 색인 전 다문항 A/B 예비 실험 (Pre-Index Proof)</span>
+      <h3>검색 색인 전에 ${preIndex.totalCount}문항 자동 A/B 검증으로 효과를 미리 확인합니다</h3>
+    </div>
+    <div class="sr-bench-controls">
+      <div class="sr-tab-switch" role="group" aria-label="예비 실험 판독 범위">
+        <button type="button" data-limit="0" class="${curLimit === 0 ? 'active' : ''}" aria-pressed="${curLimit === 0}">문서 전체</button>
+        <button type="button" data-limit="20" class="${curLimit === 20 ? 'active' : ''}" aria-pressed="${curLimit === 20}">상위 20구절</button>
+      </div>
+      <button type="button" class="sr-link-btn" data-act="open-lab">전체 ${preIndex.totalCount}문항 상세 보기 →</button>
+    </div>
+  `;
+  for (const b of head.querySelectorAll('[data-limit]')) {
+    b.onclick = () => callbacks.onBenchmarkLimitChange?.(Number(b.dataset.limit));
+  }
+  head.querySelector('[data-act="open-lab"]').onclick = () => callbacks.onOpenLab?.();
+  sec.appendChild(head);
+
+  // 4 Quantitative Pre-Index Metric Cards
+  const kpis = document.createElement('div');
+  kpis.className = 'sr-bench-kpis tnum';
+  kpis.innerHTML = `
+    <div class="sr-bench-kpi">
+      <span>답변 근거 확인 (${ansN}문항)</span>
+      <strong><em class="is-a">${preIndex.scores[0]}</em> → <em class="is-b">${preIndex.scores[1]}건</em></strong>
+      <small>기존 ${hitPctA}% → 위키 ${hitPctB}% (${preIndex.scores[1] - preIndex.scores[0] >= 0 ? '+' : ''}${preIndex.scores[1] - preIndex.scores[0]}건)</small>
+    </div>
+    <div class="sr-bench-kpi">
+      <span>1위 근거 적중률 (Top-1)</span>
+      <strong><em class="is-a">${preIndex.top1[0]}</em> → <em class="is-b">${preIndex.top1[1]}건</em></strong>
+      <small>기존 ${top1PctA}% → 위키 ${top1PctB}% (첫 검색 정밀도)</small>
+    </div>
+    <div class="sr-bench-kpi">
+      <span>답 없는 질문 정상 보류</span>
+      <strong><em class="${preIndex.refusal[0] === unN ? 'is-ok-neutral' : 'is-a'}">${preIndex.refusal[0]}/${unN}</em> → <em class="is-b">${preIndex.refusal[1]}/${unN}건</em></strong>
+      <small>문서에 없는 정보는 추측하지 않고 보류</small>
+    </div>
+    <div class="sr-bench-kpi">
+      <span>문서 경량화 · 검색 속도</span>
+      <strong><em class="is-b">${preIndex.metrics.byteReductionPct > 0 ? '-' + preIndex.metrics.byteReductionPct + '%' : preIndex.metrics.byteReductionPct + '%'}</em></strong>
+      <small>중앙값 ${preIndex.metrics.medianMs[0]}ms → ${preIndex.metrics.medianMs[1]}ms · ${preIndex.metrics.rows[0]}→${preIndex.metrics.rows[1]}행</small>
+    </div>
+  `;
+  sec.appendChild(kpis);
+
+  // Representative A-miss -> B-hit proof items (clickable into STEP 2!)
+  if (preIndex.highlights.length) {
+    const listWrap = document.createElement('div');
+    listWrap.className = 'sr-bench-cases';
+    listWrap.innerHTML = `<div class="sr-sub-title">예비 실험 대표 대조 사례 (클릭하면 STEP 2에서 바로 답변을 비교합니다)</div><div class="sr-case-list"></div>`;
+    const list = listWrap.querySelector('.sr-case-list');
+    const stLabel = (st, top1) => (st === 'hit' ? (top1 ? '1위 근거 확인' : '근거 확인') : st === 'part' ? '부분 확인' : '근거 누락');
+    for (const h of preIndex.highlights) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sr-case-row';
+      btn.innerHTML = `
+        <span class="sr-case-q"></span>
+        <span class="sr-case-badges">
+          <em class="sr-case-pill ${h.aStatus === 'hit' ? 'ok' : 'miss'}">기존: ${stLabel(h.aStatus, h.aTop1)}</em>
+          <span aria-hidden="true">→</span>
+          <em class="sr-case-pill ${h.bStatus === 'hit' ? 'ok' : 'miss'}">위키: ${stLabel(h.bStatus, h.bTop1)}</em>
+        </span>
+      `;
+      btn.querySelector('.sr-case-q').textContent = h.question;
+      btn.onclick = () => callbacks.onJumpToQuestion?.(h.question);
+      list.appendChild(btn);
+    }
+    sec.appendChild(listWrap);
+  }
+
+  // Honest Pre-Index Scope Box
+  const scopeNote = document.createElement('div');
+  scopeNote.className = 'sr-scope-note';
+  scopeNote.innerHTML = `
+    <strong>색인 전 예비 실험의 의미와 한계</strong>
+    <p>구글·네이버·AI 검색의 실제 색인 시점과 노출 순위는 각 플랫폼 정책에 따라 달라 보장할 수 없습니다. 본 예비 실험은 실제 색인 전에 <strong>"AI 크롤러가 이 문서를 읽었을 때 기존 웹보다 얼마나 정확하고 빠르게 근거를 추출하는지"</strong>를 동일 검색 규칙으로 사전 검증한 실증 지표입니다.</p>
+  `;
+  sec.appendChild(scopeNote);
+
+  // 5 Design Principles (Why this structure is Born-to-be-AI)
+  const snrA = Math.round(parsedA?.telemetry?.htmlSignalPct || 0);
+  const snrB = Math.round(parsedB?.telemetry?.htmlSignalPct || 0);
+  const intCount = scorecard?.internalConflicts?.length || 0;
+  const extCount = scorecard?.externalConflicts?.length || 0;
+
+  const rationale = document.createElement('div');
+  rationale.className = 'sr-rationale';
+  rationale.innerHTML = `
+    <div class="sr-sub-title">왜 이 구조가 AI 판독에 유리한가 · 5대 설계 원리</div>
+    <div class="sr-principle-grid">
+      <div class="sr-principle">
+        <b>01 잡음 제거 · 본문 집중</b>
+        <p>메뉴·푸터 ${docB.removedRows || 0}행을 제거해 본문 비율을 ${snrA}% → ${snrB}%로 끌어올렸습니다.</p>
+      </div>
+      <div class="sr-principle">
+        <b>02 항목 원자화 · 조건 분리</b>
+        <p>영업시간·입장 마감·연령·요금 조건을 한 문장에 뭉치지 않고 개별 항목으로 분리했습니다.</p>
+      </div>
+      <div class="sr-principle">
+        <b>03 상충 수치 투명 표기</b>
+        <p>내부 충돌 ${intCount}건·외부 상충 ${extCount}건을 감추지 않고 출처 대조·공식 우선 원칙으로 표기했습니다.</p>
+      </div>
+      <div class="sr-principle">
+        <b>04 For Human / For Agent</b>
+        <p>JavaScript 없는 순수 HTML 안에 사람 보기와 에이전트용 JSON-LD · llms.txt · dataset.json을 함께 담았습니다.</p>
+      </div>
+      <div class="sr-principle">
+        <b>05 미확인 질문 보류 원칙</b>
+        <p>문서에 없는 질문(${unN}건 시험)은 억지 답변 대신 보류해 고객 오안내 위험을 차단합니다.</p>
+      </div>
+    </div>
+  `;
+  sec.appendChild(rationale);
+
+  return sec;
+}
+
 function renderActionStage(state, callbacks) {
   const { docB } = state;
   const sec = document.createElement('section');
@@ -583,10 +746,16 @@ function renderActionStage(state, callbacks) {
   sec.innerHTML = `
     <div class="sr-stage-head">
       <div>
-        <span class="sr-kicker">STEP 3 · 바로 활용하기</span>
-        <h3>만들어진 AI 위키와 진단 리포트를 지금 바로 내려받으세요</h3>
+        <span class="sr-kicker">STEP 4 · WebforAI 표준 구축 공정 &amp; 바로 활용하기</span>
+        <h3>맞춤 외주가 아닌 4단계 표준 공정으로 AI 세컨드 홈페이지를 구축합니다</h3>
       </div>
     </div>
+    <ol class="sr-process-strip">
+      <li><span>01</span><strong>100점 사전 진단</strong><small>AI 봇 차단·내부 수치 충돌·JSON-LD 자동 진단</small></li>
+      <li><span>02</span><strong>AI 위키 · API 자동 구축</strong><small>For Human / For Agent 세컨드 홈페이지 생성</small></li>
+      <li><span>03</span><strong>색인 전 100문항 검증</strong><small>A/B 예비 실험으로 근거 확인·보류율 사전 실증</small></li>
+      <li><span>04</span><strong>배포 · 주기적 자동 갱신</strong><small>원문 변경 감지 및 출처·FAQ 정기 업데이트</small></li>
+    </ol>
     <div class="sr-cta-row">
       ${
         !docB.supplied
@@ -695,6 +864,7 @@ export function renderSimpleReport(state, preset, callbacks) {
 
   wrap.appendChild(renderScoreStage(state, callbacks));
   wrap.appendChild(renderCompareStage(state, preset, callbacks));
+  wrap.appendChild(renderPreIndexStage(state, callbacks));
   wrap.appendChild(renderActionStage(state, callbacks));
 
   mountIcons(wrap);

@@ -293,3 +293,64 @@ export function suggest(source, results) {
   }
   return [...rows].map((t) => '- ' + t).join('\n');
 }
+
+// Automated Pre-Index A/B Benchmark for the main diagnosis report:
+// Runs the deterministic multi-question suite (100 answerable + 4 unanswerable for presets,
+// or auto-derived questions + unanswerable probes for any live URL) so clients see concrete
+// before/after retrieval proof BEFORE search-engine indexing completes.
+export function runPreIndexBenchmark({ docA, parsedA, docB, presetId = null, isLive = false, limit = 0 }) {
+  const source = {
+    doc: docA,
+    parsed: parsedA,
+    preset: isLive ? null : presetId || null,
+    other: docB?.supplied ? docB : null,
+  };
+  const cases = makeCases(source);
+  const settings = { ...defaults, limit, supplied: Boolean(docB?.supplied) };
+  const run = experiment(source, settings, cases);
+
+  // Pick up to 4 distinct base topics where B improved over A (or B hit top-1)
+  const seenTopics = new Set();
+  const baseCases = run.results.filter((r) => !r.unanswerable && r.role === '첫 방문객');
+  const improved = [];
+  const fallbackHits = [];
+  for (const r of baseCases) {
+    if (seenTopics.has(r.topic)) continue;
+    seenTopics.add(r.topic);
+    const entry = {
+      question: r.question,
+      aStatus: r.a.status,
+      bStatus: r.b.status,
+      aTop1: r.a.top1,
+      bTop1: r.b.top1,
+      bSnippet: r.b.evidence?.[0]?.text || '',
+    };
+    if ((r.a.status !== 'hit' && r.b.status === 'hit') || (!r.a.top1 && r.b.top1)) {
+      improved.push(entry);
+    } else if (r.b.status === 'hit') {
+      fallbackHits.push(entry);
+    }
+  }
+  const highlights = [...improved, ...fallbackHits].slice(0, 4);
+  const refusalSamples = run.results
+    .filter((r) => r.unanswerable)
+    .slice(0, 2)
+    .map((r) => ({
+      question: r.question,
+      aRefused: r.a.status === 'refuse',
+      bRefused: r.b.status === 'refuse',
+    }));
+
+  return {
+    limit,
+    answerableCount: run.answerableCount,
+    unanswerableCount: run.unanswerableCount,
+    totalCount: run.answerableCount + run.unanswerableCount,
+    scores: run.scores,
+    top1: run.top1,
+    refusal: run.refusal,
+    metrics: run.metrics,
+    highlights,
+    refusalSamples,
+  };
+}

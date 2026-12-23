@@ -12,6 +12,7 @@ import { describeQuestionPipeline, ORIGINS, suggestQuestions } from './engine/qu
 import { analyzeTokens } from './engine/tokenizer.js?v=lens6';
 import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens6';
 import { computeScorecard } from './engine/scorecard.js?v=lens6';
+import { runPreIndexBenchmark } from './engine/lab.js?v=lens6';
 import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens6';
 import { renderDualPanels } from './ui/panels.js?v=lens6';
 import { renderSimpleReport } from './ui/simple-report.js?v=lens6';
@@ -79,6 +80,8 @@ const state = {
   tokens: null,
   audit: null,
   scorecard: null,
+  preIndex: null,
+  preIndexLimit: 0,
   scenes: null,
   liveNotes: [],
   batchResults: null,
@@ -233,6 +236,14 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     scenes,
     preset,
   });
+  const preIndex = runPreIndexBenchmark({
+    docA,
+    parsedA,
+    docB,
+    presetId: preset?.id || null,
+    isLive: !preset,
+    limit: state.preIndexLimit || 0,
+  });
 
   Object.assign(state, {
     docA,
@@ -247,6 +258,7 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     tokens,
     audit,
     scorecard,
+    preIndex,
     scenes,
     batchResults: null,
   });
@@ -1057,6 +1069,7 @@ $('exportAllBtn').onclick = () => {
       internalConflicts: state.docB.internalConflicts || [],
     },
     scorecard: state.scorecard,
+    preIndexBenchmark: state.preIndex,
     tokens: state.tokens.perModel,
     monthlyCostEstimate: {
       visits: state.uiState.monthlyVisits,
@@ -1310,6 +1323,22 @@ function renderSimpleView() {
         return true;
       }
       return false;
+    },
+    onBenchmarkLimitChange: (limit) => {
+      state.preIndexLimit = limit;
+      state.preIndex = runPreIndexBenchmark({
+        docA: state.docA,
+        parsedA: state.parsedA,
+        docB: state.docB,
+        presetId: state.isLive ? null : state.presetId,
+        isLive: state.isLive,
+        limit,
+      });
+      renderSimpleView();
+    },
+    onJumpToQuestion: (q) => {
+      rerunQuestionOnly(q);
+      scrollToView($('stageCompare'));
     },
     onCaptureLive: async () => {
       if (state.abortCtrl) return;
