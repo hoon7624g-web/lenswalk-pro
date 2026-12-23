@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './dom.js';
 import { decodeText } from '../js/engine/charset.js';
 import { to24h } from '../js/engine/clock.js';
 import { frameSources, isFrameset, mergeFrames } from '../lib/frames.js';
@@ -14,7 +15,7 @@ import { discoverSubpages, pagesFromFindings, sourceList } from '../js/engine/ga
 import { readFindings, research } from '../js/engine/research.js?v=lens6';
 import { describeQuestionPipeline, suggestQuestions } from '../js/engine/questions.js?v=lens6';
 import { auditReadability, extractMachineFacts } from '../js/engine/auditor.js?v=lens6';
-import { parseRobotsTxt, probeSiteCrawlers } from '../js/engine/crawler.js?v=lens6';
+import { botsByRole, parseRobotsTxt, probeSiteCrawlers } from '../js/engine/crawler.js?v=lens6';
 import { MODELS as TOKEN_MODELS } from '../js/engine/tokenizer.js?v=lens6';
 import { preparedPages } from '../js/data/josun-palace.js?v=lens6';
 
@@ -481,9 +482,29 @@ test('parseRobotsTxt and probeSiteCrawlers audit AI bots and reject HTML soft-40
     factsB: extractMachineFacts(parsedB),
   });
   const crawlerAxis = audit.axes.find((a) => a.id === 'crawler_aux');
-  assert.match(crawlerAxis.aVal, /AI 봇 차단.*GPTBot/);
-  assert.ok(crawlerAxis.aScore < crawlerAxis.bScore);
+  assert.match(crawlerAxis.aVal, /학습용 봇 2종 차단 · 감점 없음/);
   assert.equal(audit.crawler.blockedBots.length, 2);
+  const score = (crawler) => {
+    const other = page(HOTEL, { crawler });
+    return auditReadability({ docA: other, parsedA, factsA: extractMachineFacts(parsedA), docB, parsedB, factsB: extractMachineFacts(parsedB) }).axes.find(
+      (a) => a.id === 'crawler_aux',
+    );
+  };
+  assert.equal(crawlerAxis.aScore, score({ ...probed, blockedBots: [], bots: probed.bots.map((b) => ({ ...b, allowed: true })) }).aScore);
+  const shut = score({ ...parseRobotsTxt('User-agent: PerplexityBot\nDisallow: /'), hasSitemap: true });
+  assert.match(shut.aVal, /AI 검색 봇 차단.*PerplexityBot/);
+  assert.ok(shut.aScore < crawlerAxis.aScore);
+});
+
+test('bots are split into search and training, also for records saved without roles', () => {
+  const names = (list) => list.map((b) => b.name);
+  const live = botsByRole(parseRobotsTxt('User-agent: GPTBot\nUser-agent: Googlebot\nDisallow: /'));
+  assert.deepEqual(names(live.blockedSearch), ['Googlebot']);
+  assert.deepEqual(names(live.blockedTraining), ['GPTBot']);
+  assert.deepEqual(names(live.training), ['GPTBot', 'ClaudeBot', 'Google-Extended']);
+  const old = botsByRole({ blockedBots: ['GPTBot', 'Yeti'], allowedBots: ['OAI-SearchBot'] });
+  assert.deepEqual([names(old.blockedSearch), names(old.blockedTraining), old.search.length], [['Yeti'], ['GPTBot'], 2]);
+  for (const none of [null, undefined, {}]) assert.deepEqual(botsByRole(none).search, []);
 });
 
 test('tokenizer model lineup uses Claude Haiku 5.5 and modern models', () => {
@@ -551,6 +572,27 @@ test('detectInternalConflicts catches intra-site transit, scale, hours, and poli
   assert.ok(resortConflicts.some((c) => c.kind === 'policy' && c.subject === '주차 요금 정책'));
 });
 
+test('walking times conflict only between pages, and belong to the last station of a route', () => {
+  const at = (path, text) => ({ text, source: { url: 'https://hotel.example.com' + path, title: path, same: true } });
+  const found = (...rows) => detectInternalConflicts([], rows, 'https://hotel.example.com/').map((c) => c.summary);
+
+  // One page, several routes that all mention the direction of a train.
+  const routes = [
+    at('/location', '공항철도선 (바다역행) → 공원역 (9호선 환승) → 언덕역 4번 출구 → 도보 20분'),
+    at('/location', '공항철도선 (바다역행) → 대학역 (2호선 환승) → 시장역 8번 출구 → 도보 10분'),
+  ];
+  assert.deepEqual(found(...routes), []);
+  // Two exits of one station on one page.
+  const exits = [at('/location', '시장역 1번 출구에서 도보 4분'), at('/location', '시장역 8번 출구에서 도보 10분')];
+  assert.deepEqual(found(...exits), []);
+  // Another page that repeats one of those times agrees. A new time does not.
+  assert.deepEqual(found(...exits, at('/faq', '시장역 8번 출구(도보 10분)')), []);
+  const clash = found(...routes, at('/faq', '시장역 8번 출구(도보 5분), 언덕역 4번 출구(도보 20분)를 이용해 주세요.'));
+  assert.equal(clash.length, 1);
+  assert.match(clash[0], /시장역.*10분.*\/location|시장역.*\/location.*10분/);
+  assert.match(clash[0], /5분/);
+});
+
 test('computeScorecard uses 4 symmetric document pillars, separates server crawler gate, and never fakes draft B scores', () => {
   const blocked = parseRobotsTxt('User-agent: *\nDisallow: /', '/TricenXi');
   const docA = page(
@@ -596,7 +638,8 @@ test('computeScorecard uses 4 symmetric document pillars, separates server crawl
   // Crawler gate is measured separately; blocked live bots cap A at D, draft B is never awarded a fake score.
   assert.equal(sc.blockedGateA, true);
   assert.equal(sc.gradeA.letter, 'D');
-  assert.equal(sc.crawlerGate.a.blockedCount, 6);
+  assert.equal(sc.crawlerGate.a.blockedCount, 5);
+  assert.deepEqual(sc.crawlerGate.a.trainingBlocked, ['GPTBot', 'ClaudeBot', 'Google-Extended']);
   assert.equal(sc.crawlerGate.b.measured, false);
   assert.equal(sc.crawlerGate.b.status, 'draft');
   assert.equal(sc.internalConflicts.length, 1);
@@ -620,6 +663,52 @@ test('computeScorecard uses 4 symmetric document pillars, separates server crawl
   assert.equal(aeoSame.aScore, aeoSame.bScore);
 });
 
+const scoreOf = (docA) => {
+  const parsedA = parseDocument(docA);
+  const factsA = extractMachineFacts(parsedA);
+  const { docB, parsedB, profile } = optimizeForWebforAI(docA, parsedA);
+  const factsB = extractMachineFacts(parsedB);
+  const audit = auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB });
+  return { docB, sc: computeScorecard({ docA, parsedA, factsA, docB, parsedB, factsB, profile, audit }) };
+};
+
+test('a site that blocks only training bots keeps its grade and gets no search warning', () => {
+  const crawler = (robots) => ({ ...parseRobotsTxt(robots, '/'), hasSitemap: true, hasLlms: false });
+  const open = scoreOf(page(HOTEL, { crawler: crawler('User-agent: *\nAllow: /') })).sc;
+  const optOut = scoreOf(
+    page(HOTEL, { crawler: crawler('User-agent: GPTBot\nUser-agent: ClaudeBot\nUser-agent: Google-Extended\nDisallow: /') }),
+  ).sc;
+  assert.equal(optOut.blockedGateA, false);
+  assert.deepEqual([optOut.totalA, optOut.gradeA], [open.totalA, open.gradeA]);
+  assert.equal(optOut.crawlerGate.a.status, 'pass');
+  assert.match(optOut.crawlerGate.a.summary, /학습용 봇 GPTBot, ClaudeBot, Google-Extended 차단 \(검색 노출과 별개 · 감점 없음\)/);
+  assert.ok(!optOut.topIssues.some((i) => /robots\.txt/.test(i.title)));
+
+  const shut = scoreOf(page(HOTEL, { crawler: crawler('User-agent: OAI-SearchBot\nDisallow: /') })).sc;
+  assert.equal(shut.gradeA.letter, 'D');
+  const issue = shut.topIssues.find((i) => /robots\.txt/.test(i.title));
+  assert.match(issue.detail, /ChatGPT 검색/);
+  assert.doesNotMatch(issue.detail, /Claude|Perplexity|네이버/);
+});
+
+test('a generated B is scored from the HTML that is saved, by the rules used for A', () => {
+  const { docB, sc } = scoreOf(page(HOTEL, { checkedAt: '2026-12-22' }));
+  const html = buildPage(docB);
+  assert.equal(sc.measuredB.format, 'HTML');
+  assert.equal(sc.measuredB.size, new TextEncoder().encode(html).length);
+
+  // The same file put in A's place gets the same marks for structure and structured data.
+  const asA = scoreOf({ url: docB.url, raw: html, format: 'HTML', size: sc.measuredB.size, checkedAt: '2026-12-22' }).sc;
+  for (const id of ['structure', 'schema']) {
+    const pick = (card, side) => card.pillars.find((p) => p.id === id)[side];
+    assert.equal(pick(asA, 'aScore'), pick(sc, 'bScore'), id);
+  }
+  // What the score says about evidence is not presented as correctness.
+  const aeo = sc.pillars.find((p) => p.id === 'aeo');
+  assert.match(aeo.basis, /답이 맞는지는 채점하지 않습니다/);
+  assert.match(aeo.bSummary, /근거 행 반환/);
+});
+
 test('buildPage embeds zero-JS For Human / For Agent toggle and runPreIndexBenchmark reports honest topic breakdown', () => {
   const palace = page('# 조선 팰리스\n- 주소 · 서울시 강남구 테헤란로 231\n- 전화 · 02-727-7200', {
     url: 'https://jpg.josunhotel.com/main.do',
@@ -635,6 +724,12 @@ test('buildPage embeds zero-JS For Human / For Agent toggle and runPreIndexBench
   assert.match(html, /class="view-human"/);
   assert.match(html, /class="view-agent"/);
   assert.match(html, /Machine-Readable Agent Layer/);
+  // Both views show one copy of the text, and the JSON-LD block is the only copy of itself.
+  const text = parseDocument({ url: palace.url, raw: html, format: 'HTML', size: html.length }).rows.map((r) => r.text);
+  const fact = docB.external.find((e) => e.source.same && !e.qa && e.text.length > 40).text;
+  assert.equal(text.filter((t) => t.includes(fact)).length, 1);
+  assert.equal(html.split('"@context"').length, 2);
+  assert.doesNotMatch(html, /webforai-dataset\/v1/);
 
   const bench = runPreIndexBenchmark({ docA: palace, parsedA, docB, presetId: 'palace', isLive: false, limit: 0 });
   assert.equal(bench.topicCount, 10);
@@ -646,4 +741,22 @@ test('buildPage embeds zero-JS For Human / For Agent toggle and runPreIndexBench
   assert.ok(bench.scores[1] > bench.scores[0]);
   assert.equal(bench.refusal[1], 4);
   assert.ok(bench.highlights.length >= 1);
+});
+
+test('the hours card lists every meal service in full', () => {
+  const card = (rows) => {
+    const doc = page('# 바다식당\n- 문의 · 02-111-2222\n' + rows.map((r) => '- ' + r).join('\n'));
+    const html = buildPage(optimizeForWebforAI(doc, parseDocument(doc)).docB);
+    return html.match(/<span>(운영[^<]*)<\/span><strong>([^<]*)<\/strong>/)?.slice(1).join(': ');
+  };
+  assert.equal(
+    card(['점심 매일 11:30-14:30 | 입장 마감 13:30', '저녁 매일 17:30-21:30 | 입장 마감 20:30']),
+    '운영시간: 매일 점심 11:30-14:30 · 저녁 17:30-21:30',
+  );
+  assert.equal(
+    card(['점심 평일 11:30-14:30', '점심 주말 12:00-15:00', '저녁 매일 17:30-21:30']),
+    '운영시간: 점심 평일 11:30-14:30 · 점심 주말 12:00-15:00 · 저녁 매일 17:30-21:30',
+  );
+  // A lunch break is not a meal service.
+  assert.equal(card(['월·화·금 10:00-19:00', '점심시간 13:00-14:00']), '운영 안내: 월·화·금 10:00-19:00');
 });

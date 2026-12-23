@@ -915,6 +915,7 @@ function renderPanelsAndAnalytics(panelsOnly = false, holdB = false) {
     auditMount.appendChild(
       renderAuditSection({
         audit: state.audit,
+        docB: state.docB,
         preset,
         mode: state.mode,
         uiState: state.uiState,

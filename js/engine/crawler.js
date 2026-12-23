@@ -1,14 +1,41 @@
 // Live AI crawler policy & auxiliary discovery file auditor (robots.txt, llms.txt, sitemap.xml).
 // Strictly deterministic, RFC 9309 longest-match robots.txt evaluation.
 
+// A search bot decides whether AI search can read a page. A training bot only decides whether
+// the text may be used for models, so blocking one never hides the page from search.
+//   OpenAI     https://developers.openai.com/api/docs/bots
+//   Anthropic  https://support.claude.com/en/articles/8896518
+//   Google     https://developers.google.com/crawling/docs/google-extended
 export const AI_BOTS = [
-  { name: 'GPTBot', label: 'ChatGPT 수집' },
-  { name: 'OAI-SearchBot', label: 'ChatGPT 검색' },
-  { name: 'ClaudeBot', label: 'Claude 수집' },
-  { name: 'PerplexityBot', label: 'Perplexity 검색' },
-  { name: 'Google-Extended', label: 'Gemini 학습' },
-  { name: 'Yeti', label: '네이버 검색·AI탭' },
+  { name: 'OAI-SearchBot', label: 'ChatGPT 검색', role: 'search' },
+  { name: 'Googlebot', label: 'Google 검색·AI 개요', role: 'search' },
+  { name: 'Claude-SearchBot', label: 'Claude 검색', role: 'search' },
+  { name: 'PerplexityBot', label: 'Perplexity 검색', role: 'search' },
+  { name: 'Yeti', label: '네이버 검색', role: 'search' },
+  { name: 'GPTBot', label: 'OpenAI 모델 학습', role: 'training' },
+  { name: 'ClaudeBot', label: 'Anthropic 모델 학습', role: 'training' },
+  { name: 'Google-Extended', label: 'Gemini 학습·근거 사용', role: 'training' },
 ];
+
+// Records saved before bots had roles are read by name.
+export function botsByRole(crawler) {
+  const blocked = new Set(crawler?.blockedBots || []);
+  const list = crawler?.bots?.length
+    ? crawler.bots
+    : [...blocked, ...(crawler?.allowedBots || [])].map((name) => ({ name, allowed: !blocked.has(name) }));
+  const bots = list.map((b) => {
+    const known = AI_BOTS.find((x) => x.name === b.name);
+    return { ...b, label: known?.label || b.label || b.name, role: known?.role || b.role || 'search' };
+  });
+  const search = bots.filter((b) => b.role === 'search');
+  const training = bots.filter((b) => b.role === 'training');
+  return {
+    search,
+    training,
+    blockedSearch: search.filter((b) => !b.allowed),
+    blockedTraining: training.filter((b) => !b.allowed),
+  };
+}
 
 const LOOKS_HTML = /^\s*(?:<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>])/i;
 

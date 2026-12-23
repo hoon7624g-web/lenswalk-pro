@@ -1,17 +1,21 @@
-// WebforAI Fair & Unbiased AI-Readiness Scorecard.
-// 4 strictly symmetric document pillars (25 pts each = 100 pts) measured identically on A and B,
-// plus a separate live server crawler audit (robots.txt 6 AI bots + sitemap.xml; llms.txt shown
-// as informational only because Google explicitly states it ignores llms.txt).
-// Never awards fixed/hypothetical crawler scores to unpublished draft HTML.
+// Document form and structure check: 4 pillars, 25 points each, measured by one set of functions.
+// A is the page as published. A generated B is the HTML file the visitor saves, read back by the
+// same parser. It says how a page is built, not whether an AI answers correctly or cites it.
+// The server's robots.txt and sitemap.xml are reported beside the score, never inside it.
 
 import { runAgentSide } from './agent.js?v=lens6';
 import { suggestQuestions } from './questions.js?v=lens6';
+import { buildPage } from './page.js?v=lens6';
+import { parseDocument } from './parser.js?v=lens6';
+import { auditReadability, extractMachineFacts } from './auditor.js?v=lens6';
+import { botsByRole } from './crawler.js?v=lens6';
+import { MODELS, countModelTokens } from './tokenizer.js?v=lens6';
 
 export const GRADES = [
-  { min: 85, letter: 'A', label: 'AI 준비 완료', tone: 'ok' },
-  { min: 70, letter: 'B', label: '양호 · 일부 보완 권장', tone: 'good' },
+  { min: 85, letter: 'A', label: '형식·구조 양호', tone: 'ok' },
+  { min: 70, letter: 'B', label: '일부 보완 권장', tone: 'good' },
   { min: 50, letter: 'C', label: '개선 필요', tone: 'warn' },
-  { min: 0, letter: 'D', label: 'AI 누락 위험', tone: 'danger' },
+  { min: 0, letter: 'D', label: '형식·구조 미흡', tone: 'danger' },
 ];
 
 export function gradeFor(score) {
@@ -24,12 +28,29 @@ const statusOf25 = (n) => (n >= 20 ? 'pass' : n >= 13 ? 'warn' : 'fail');
 
 const UNANSWERABLE_PROBE = '이곳의 대표자 출생 연도와 임직원 평균 연봉은 얼마인가요?';
 
-// Live server crawler audit (kept separate from unpublished draft HTML scoring).
+// The page a visitor gets from "HTML 저장", measured the way document A is.
+function readPublishedPage(docB, { docA, parsedA, factsA }) {
+  const raw = buildPage(docB);
+  const doc = {
+    url: docB.url,
+    raw,
+    format: 'HTML',
+    size: new TextEncoder().encode(raw).length,
+    checkedAt: docB.checkedAt || '',
+  };
+  const parsed = parseDocument(doc);
+  const facts = extractMachineFacts(parsed);
+  const audit = auditReadability({ docA, parsedA, factsA, docB: doc, parsedB: parsed, factsB: facts });
+  return { doc, parsed, facts, audit };
+}
+
+// Live server crawler audit (kept separate from the document score).
 function evaluateCrawlerGate(doc, isGeneratedB) {
   if (isGeneratedB) {
     return {
       measured: false,
       blockedCount: 0,
+      trainingBlocked: [],
       status: 'draft',
       summary: '미게시 초안 (실제 도메인 배포 시 robots.txt 허용 · sitemap.xml 등록 필요)',
     };
@@ -39,23 +60,32 @@ function evaluateCrawlerGate(doc, isGeneratedB) {
     return {
       measured: false,
       blockedCount: 0,
+      trainingBlocked: [],
       status: 'unmeasured',
-      summary: '예시 문서 (실시간 URL 입력 시 6대 AI 봇 robots.txt · sitemap.xml 자동 점검)',
+      summary: '예시 문서 (실시간 URL 입력 시 AI 검색 봇 robots.txt · sitemap.xml 자동 점검)',
     };
   }
-  const totalBots = Math.max(1, c.bots?.length || 6);
-  const allowed = c.allowedBots?.length ?? totalBots;
-  const blocked = c.blockedBots?.length ?? 0;
+  const { search, blockedSearch, blockedTraining } = botsByRole(c);
+  const blocked = blockedSearch.length;
   const status = blocked > 0 ? 'fail' : c.hasSitemap ? 'pass' : 'warn';
-  const parts = [];
-  if (blocked > 0) {
-    parts.push(`AI 봇 ${blocked}/${totalBots} 차단 (${c.blockedBots.slice(0, 2).join(', ')}${blocked > 2 ? ' 외' : ''})`);
-  } else {
-    parts.push(`AI 봇 ${allowed}/${totalBots} 허용`);
-  }
-  parts.push(c.hasSitemap ? 'sitemap 있음' : 'sitemap 없음');
+  const parts = [
+    blocked > 0
+      ? `AI 검색 봇 ${blocked}/${search.length} 차단 (${blockedSearch.slice(0, 2).map((b) => b.name).join(', ')}${blocked > 2 ? ' 외' : ''})`
+      : `AI 검색 봇 ${search.length}/${search.length} 허용`,
+    c.hasSitemap ? 'sitemap 있음' : 'sitemap 없음',
+  ];
+  if (blockedTraining.length)
+    parts.push(`학습용 봇 ${blockedTraining.map((b) => b.name).join(', ')} 차단 (검색 노출과 별개 · 감점 없음)`);
   parts.push(`참고: llms.txt ${c.hasLlms ? '있음' : '없음'} (배점 제외)`);
-  return { measured: true, blockedCount: blocked, allowedCount: allowed, totalBots, status, summary: parts.join(' · ') };
+  return {
+    measured: true,
+    blockedCount: blocked,
+    allowedCount: search.length - blocked,
+    totalBots: search.length,
+    trainingBlocked: blockedTraining.map((b) => b.name),
+    status,
+    summary: parts.join(' · '),
+  };
 }
 
 function scoreStructure(doc, parsed, facts, audit, isArmB) {
@@ -71,22 +101,18 @@ function scoreStructure(doc, parsed, facts, audit, isArmB) {
   let summary;
   if (doc?.renderedFallback) {
     summary = `초기 HTML 본문 부재 (JS 렌더링 의존) · 본문 비율 ${snrPct}%`;
-  } else if (isArmB && !doc?.supplied) {
-    summary = `본문 비율 ${snrPct}% · 메뉴·푸터 ${doc.removedRows || 0}행 제거 · 첫 핵심 정보 ${firstRow || 1}행`;
   } else {
     summary = `본문 비율 ${snrPct}% · 첫 핵심 정보 ${firstRow ? firstRow + '행' : '미발견'} (전체 ${parsed?.rows?.length || 0}행)`;
   }
   return { score, summary };
 }
 
-function scoreSchema(doc, parsed, audit, isGeneratedB, isArmB) {
+function scoreSchema(doc, parsed, audit, isArmB) {
   const ld = isArmB ? audit?.ldB : audit?.ldA;
   const ldScore = ld?.score ?? 0;
   const t = parsed?.telemetry || {};
-  const hasCanonical = isGeneratedB || /<link[^>]+rel=["']canonical["']/i.test(doc?.raw || '');
-  const metaHits = isGeneratedB
-    ? 4
-    : [Boolean(t.title), Boolean(t.description), Boolean(t.ogTitle), Boolean(hasCanonical || t.hreflangs?.length)].filter(Boolean).length;
+  const hasCanonical = /<link[^>]+rel=["']canonical["']/i.test(doc?.raw || '');
+  const metaHits = [t.title, t.description, t.ogTitle, hasCanonical || t.hreflangs?.length].filter(Boolean).length;
   const score = clamp25((ldScore / 100) * 15 + metaHits * 2.5);
   const types = (t.jsonLdTypes || []).slice(0, 2).join(', ');
   const summary =
@@ -112,9 +138,9 @@ function pickProbeQuestions(docA, docB, preset) {
   return [...new Set([...list, ...fallback])].slice(0, 3);
 }
 
-// Strictly symmetric AEO check: finding evidence earns full credit regardless of menu noise
-// (menu/burial noise is scored strictly once inside Pillar 1: HTML Readability Structure).
-function scoreAeo({ docA, parsedA, docB, parsedB, profile, scenes, preset }) {
+// Counts questions for which the rules return at least one evidence row. Whether that row holds
+// the right answer is not checked here, and the summary says so.
+function scoreAeo({ docA, parsedA, docB, pageB, profile, scenes, preset }) {
   const questions = pickProbeQuestions(docA, docB, preset);
   const samples = [];
   let hitA = 0;
@@ -122,7 +148,7 @@ function scoreAeo({ docA, parsedA, docB, parsedB, profile, scenes, preset }) {
 
   for (const q of questions) {
     const a = runAgentSide({ armIndex: 0, doc: docA, parsed: parsedA, task: q, profile, scenes });
-    const b = runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task: q, profile, scenes });
+    const b = runAgentSide({ armIndex: 1, doc: pageB.doc, parsed: pageB.parsed, task: q, profile, scenes });
     const okA = (a.evidence?.length || 0) > 0;
     const okB = (b.evidence?.length || 0) > 0;
     if (okA) hitA++;
@@ -131,7 +157,7 @@ function scoreAeo({ docA, parsedA, docB, parsedB, profile, scenes, preset }) {
   }
 
   const refA = runAgentSide({ armIndex: 0, doc: docA, parsed: parsedA, task: UNANSWERABLE_PROBE, profile, scenes });
-  const refB = runAgentSide({ armIndex: 1, doc: docB, parsed: parsedB, task: UNANSWERABLE_PROBE, profile, scenes });
+  const refB = runAgentSide({ armIndex: 1, doc: pageB.doc, parsed: pageB.parsed, task: UNANSWERABLE_PROBE, profile, scenes });
   const refusalA = refA.evidence.length === 0;
   const refusalB = refB.evidence.length === 0;
   samples.push({ q: UNANSWERABLE_PROBE, aHit: refusalA, bHit: refusalB, unanswerable: true });
@@ -144,9 +170,9 @@ function scoreAeo({ docA, parsedA, docB, parsedB, profile, scenes, preset }) {
   return {
     aScore,
     bScore,
-    aSummary: `대표 질문 ${hitA}/${questions.length}건 근거 확인 · 미확인 질문 ${refusalA ? '정상 보류' : '오매칭 주의'}`,
+    aSummary: `대표 질문 ${hitA}/${questions.length}건에서 근거 행 반환 · 없는 정보 질문은 ${refusalA ? '정상 보류' : '근거 행을 잘못 반환'}`,
     bSummary:
-      `대표 질문 ${hitB}/${questions.length}건 근거 확인 · 미확인 질문 ${refusalB ? '정상 보류' : '오매칭 주의'}` +
+      `대표 질문 ${hitB}/${questions.length}건에서 근거 행 반환 · 없는 정보 질문은 ${refusalB ? '정상 보류' : '근거 행을 잘못 반환'}` +
       (bExtraCount > 0 && hitB > hitA ? ` (하위·외부 ${bExtraCount}건 통합 포함)` : ''),
     aeoCheck: {
       testedCount: questions.length,
@@ -159,69 +185,49 @@ function scoreAeo({ docA, parsedA, docB, parsedB, profile, scenes, preset }) {
   };
 }
 
-function scoreConsistency({ docA, factsA, docB, factsB, profile }) {
-  const internalConflicts = docB?.internalConflicts || [];
-  const externalConflicts = docB?.conflicts || [];
-  const isGeneratedB = !docB?.supplied;
+const digits = (s) => String(s || '').replace(/\D/g, '');
 
-  const hasExA = factsA?.facts?.some((f) => f.category === 'exception');
-  const hasPolA = factsA?.facts?.some((f) => f.category === 'policy');
-  const hasDateA = Boolean(docA?.checkedAt || factsA?.facts?.some((f) => f.category === 'date'));
-  const phonePtsA = profile?.conflictingFooterPhone ? 1 : profile?.directPhone ? 5 : 4;
-  const exPtsA = hasExA ? 5 : hasPolA ? 3 : 1;
-  const intPtsA = internalConflicts.length === 0 ? 8 : internalConflicts.length === 1 ? 3 : 0;
-  const extPtsA = externalConflicts.length === 0 ? 4 : externalConflicts.length === 1 ? 2 : 1;
-  const provPtsA = hasDateA ? 3 : 1;
-  const aScore = clamp25(phonePtsA + exPtsA + intPtsA + extPtsA + provPtsA);
+// One rule for both sides. A conflict between official pages stays until the owner fixes the
+// source, so showing both values side by side earns nothing.
+function scoreConsistency({ doc, parsed, facts, profile, internalConflicts, externalConflicts }) {
+  const direct = digits(profile?.directPhone);
+  const phones = (facts?.facts || []).filter((f) => f.category === 'phone');
+  const footerPhone = direct
+    ? parsed.rows
+        .filter((r) => r.footer)
+        .flatMap((r) => r.text.match(/(?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}/g) || [])
+        .find((p) => digits(p) !== direct) || null
+    : null;
+  const has = (category) => Boolean(facts?.facts?.some((f) => f.category === category));
+  const hasException = has('exception');
+  const phonePts = footerPhone ? 1 : direct && phones.some((f) => digits(f.value) === direct) ? 5 : 4;
+  const exceptionPts = hasException ? 5 : has('policy') ? 3 : 1;
+  const internalPts = internalConflicts.length === 0 ? 8 : internalConflicts.length === 1 ? 3 : 0;
+  const externalPts = externalConflicts.length === 0 ? 4 : externalConflicts.length === 1 ? 2 : 1;
+  const datePts = doc?.checkedAt || has('date') ? 3 : 1;
 
-  const aNotes = [];
-  if (internalConflicts.length) aNotes.push(`내부 페이지 수치 충돌 ${internalConflicts.length}건`);
-  if (profile?.conflictingFooterPhone) aNotes.push(`하단 대표번호 혼재 (${profile.conflictingFooterPhone})`);
-  if (externalConflicts.length) aNotes.push(`외부 출처 상충 ${externalConflicts.length}건`);
-  if (!aNotes.length) aNotes.push(hasExA ? '마감·예외 규정 확인됨 · 내부 충돌 없음' : '내부 수치 충돌 미발견');
-
-  let bScore;
-  let bSummary;
-  if (isGeneratedB) {
-    const hasExB = Boolean(profile?.exceptions?.length || factsB?.facts?.some((f) => f.category === 'exception'));
-    const phonePtsB = profile?.directPhone ? 5 : 4;
-    const exPtsB = hasExB ? 5 : 3;
-    // B discloses conflicts side-by-side, but still loses points until the site owner fixes the source pages.
-    const intPtsB = internalConflicts.length === 0 ? 8 : internalConflicts.length === 1 ? 5 : 4;
-    const extPtsB = externalConflicts.length === 0 ? 4 : 3;
-    const provPtsB = 3;
-    bScore = clamp25(phonePtsB + exPtsB + intPtsB + extPtsB + provPtsB);
-    bSummary = internalConflicts.length
-      ? `내부 충돌 ${internalConflicts.length}건 출처 대조 표기 (원문 수정 전까지 감점 유지)`
-      : externalConflicts.length
-        ? `외부 상충 ${externalConflicts.length}건 공식 우선 표기 · 행별 출처 연결`
-        : '행별 원문 출처·확인일·단일 연락처 정리 완료';
-  } else {
-    const hasExB = factsB?.facts?.some((f) => f.category === 'exception');
-    const hasPolB = factsB?.facts?.some((f) => f.category === 'policy');
-    const hasDateB = Boolean(docB?.checkedAt || factsB?.facts?.some((f) => f.category === 'date'));
-    bScore = clamp25((profile?.directPhone ? 5 : 4) + (hasExB ? 5 : hasPolB ? 3 : 1) + 8 + 4 + (hasDateB ? 3 : 1));
-    bSummary = hasExB ? '예외·마감 규정 포함 · 충돌 미발견' : '내부 충돌 미발견';
-  }
-
+  const notes = [];
+  if (internalConflicts.length) notes.push(`내부 페이지 수치 충돌 ${internalConflicts.length}건 (원문 수정 전까지 감점)`);
+  if (footerPhone) notes.push(`하단 대표번호 혼재 (${footerPhone})`);
+  if (externalConflicts.length) notes.push(`외부 출처 상충 ${externalConflicts.length}건`);
+  if (!notes.length) notes.push(hasException ? '마감·예외 규정 있음 · 충돌 미발견' : '충돌 미발견');
   return {
-    aScore,
-    bScore,
-    aSummary: aNotes.join(' · '),
-    bSummary,
+    score: clamp25(phonePts + exceptionPts + internalPts + externalPts + datePts),
+    summary: notes.join(' · '),
   };
 }
 
 function buildTopIssues({ docA, parsedA, factsA, profile, audit, aeo, internalConflicts, externalConflicts }) {
   const issues = [];
-  const c = docA?.crawler;
-  if (c?.blockedBots?.length) {
+  const { blockedSearch } = botsByRole(docA?.crawler);
+  if (blockedSearch.length) {
+    const names = blockedSearch.map((b) => b.name).join(', ');
     issues.push({
       severity: 'high',
       pillar: 'AI 크롤러 접근성',
-      title: `robots.txt가 주요 AI 검색 봇 ${c.blockedBots.length}종을 차단 중입니다`,
-      detail: `${c.blockedBots.join(', ')} 접근이 제한되어 ChatGPT·Claude·Perplexity·네이버 AI 검색에서 원문 수집 자체가 막힐 수 있습니다.`,
-      fix: 'robots.txt에서 공개 안내 경로의 AI 검색 봇(OAI-SearchBot, ClaudeBot, PerplexityBot, Yeti 등) 허용 규칙을 추가하세요.',
+      title: `robots.txt가 AI 검색 봇 ${blockedSearch.length}종을 차단 중입니다`,
+      detail: `${names} 접근이 제한되어 ${blockedSearch.map((b) => b.label).join(', ')}에서 이 페이지를 읽지 못할 수 있습니다.`,
+      fix: `robots.txt에서 공개 안내 경로에 ${names} 허용 규칙을 추가하세요.`,
     });
   }
   if (internalConflicts.length) {
@@ -271,8 +277,8 @@ function buildTopIssues({ docA, parsedA, factsA, profile, audit, aeo, internalCo
     const missed = aeo.aeoCheck.testedCount - aeo.aeoCheck.hitA;
     issues.push({
       severity: 'warn',
-      pillar: '질문 답변력',
-      title: `대표 질문 ${aeo.aeoCheck.testedCount}건 중 ${missed}건의 근거가 메인 페이지에 없습니다`,
+      pillar: '질문별 근거 반환',
+      title: `대표 질문 ${aeo.aeoCheck.testedCount}건 중 ${missed}건에서 메인 페이지의 근거 행이 반환되지 않았습니다`,
       detail: '고객이 자주 묻는 핵심 조건이 하위 페이지에 흩어져 있어 메인 페이지만 읽어서는 답할 수 없습니다.',
       fix: '흩어진 공식 하위 페이지의 핵심 조건·요금·FAQ를 한 페이지에 통합 정리해 탐색 누락을 줄이세요.',
     });
@@ -314,17 +320,21 @@ export function computeScorecard({
   const isGeneratedB = !docB?.supplied;
   const internalConflicts = docB?.internalConflicts || [];
   const externalConflicts = docB?.conflicts || [];
+  const pageB = isGeneratedB
+    ? readPublishedPage(docB, { docA, parsedA, factsA })
+    : { doc: docB, parsed: parsedB, facts: factsB, audit };
 
   const crawlerGateA = evaluateCrawlerGate(docA, false);
   const crawlerGateB = evaluateCrawlerGate(docB, isGeneratedB);
   const pStructA = scoreStructure(docA, parsedA, factsA, audit, false);
-  const pStructB = scoreStructure(docB, parsedB, factsB, audit, true);
-  const pSchemaA = scoreSchema(docA, parsedA, audit, false, false);
-  const pSchemaB = scoreSchema(docB, parsedB, audit, isGeneratedB, true);
-  const pAeo = scoreAeo({ docA, parsedA, docB, parsedB, profile, scenes, preset });
-  const pCons = scoreConsistency({ docA, factsA, docB, factsB, profile });
+  const pStructB = scoreStructure(pageB.doc, pageB.parsed, pageB.facts, pageB.audit, true);
+  const pSchemaA = scoreSchema(docA, parsedA, audit, false);
+  const pSchemaB = scoreSchema(pageB.doc, pageB.parsed, pageB.audit, true);
+  const pAeo = scoreAeo({ docA, parsedA, docB, pageB, profile, scenes, preset });
+  const shared = { profile, internalConflicts, externalConflicts };
+  const pConsA = scoreConsistency({ doc: docA, parsed: parsedA, facts: factsA, ...shared });
+  const pConsB = scoreConsistency({ doc: pageB.doc, parsed: pageB.parsed, facts: pageB.facts, ...shared });
 
-  // 4 strictly symmetric document pillars (25 pts each = 100 pts)
   const pillars = [
     {
       id: 'structure',
@@ -352,8 +362,9 @@ export function computeScorecard({
     },
     {
       id: 'aeo',
-      name: '질문 답변력 · AEO',
-      shortName: '답변력 · AEO',
+      name: '질문별 근거 반환 · AEO',
+      shortName: '근거 반환 · AEO',
+      basis: '근거 행이 반환됐는지만 셉니다. 답이 맞는지는 채점하지 않습니다.',
       max: 25,
       aScore: pAeo.aScore,
       bScore: pAeo.bScore,
@@ -367,21 +378,21 @@ export function computeScorecard({
       name: '정보 일관성 · 신뢰도',
       shortName: '일관성 · 신뢰',
       max: 25,
-      aScore: pCons.aScore,
-      bScore: pCons.bScore,
-      aSummary: pCons.aSummary,
-      bSummary: pCons.bSummary,
-      statusA: statusOf25(pCons.aScore),
-      statusB: statusOf25(pCons.bScore),
+      aScore: pConsA.score,
+      bScore: pConsB.score,
+      aSummary: pConsA.summary,
+      bSummary: pConsB.summary,
+      statusA: statusOf25(pConsA.score),
+      statusB: statusOf25(pConsB.score),
     },
   ];
 
   const totalA = pillars.reduce((acc, p) => acc + p.aScore, 0);
   const totalB = pillars.reduce((acc, p) => acc + p.bScore, 0);
-  // If a live site blocks AI crawlers in robots.txt, cap A's grade honestly at D (crawl blocked).
+  // A page that AI search bots may not read is graded D whatever its form. Training bots do not count.
   const blockedGateA = crawlerGateA.measured && crawlerGateA.blockedCount > 0;
   const gradeA = blockedGateA
-    ? { letter: 'D', label: `AI 봇 ${crawlerGateA.blockedCount}종 차단`, tone: 'danger' }
+    ? { letter: 'D', label: `AI 검색 봇 ${crawlerGateA.blockedCount}종 차단`, tone: 'danger' }
     : gradeFor(totalA);
   const gradeB = gradeFor(totalB);
 
@@ -408,6 +419,14 @@ export function computeScorecard({
     crawler: docA?.crawler || null,
     internalConflicts,
     externalConflicts,
+    // What B was measured on: the saved HTML, or the document supplied for comparison.
+    measuredB: {
+      format: pageB.doc.format,
+      size: pageB.doc.size,
+      tokens: countModelTokens(pageB.doc.raw, MODELS[0]),
+      signalPct: Math.round(pageB.parsed.telemetry.htmlSignalPct || 0),
+      rows: pageB.parsed.rows.length,
+    },
     bHasExtraSources: (docB?.external?.length || 0) > 0,
   };
 }

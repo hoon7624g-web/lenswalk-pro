@@ -1,6 +1,7 @@
 // Document B as a web page: standalone, zero-JS wiki-style HTML whose text,
 // KPI summary cards, table of contents, per-row source links and FAQ accordions
-// all work natively without running any script.
+// all work natively without running any script. "For Agent" restyles the same text and shows
+// the one JSON-LD block of the page, so the file never holds its content twice.
 import { hostOf, sameSite } from './external.js?v=lens6';
 
 const esc = (s) =>
@@ -30,10 +31,28 @@ function split(item) {
   return at > 0 && at <= 32 ? [item.text.slice(0, at), item.text.slice(at + 3)] : ['', item.text];
 }
 
+// All meal services go on one card, so lunch hours are never read as the only opening hours.
+// '점심시간 13:00-14:00' is a break, not a service.
+const MEAL_ROW = /^(조식|아침|브런치|점심|중식|런치|저녁|석식|디너)(?!\s*(?:시간|휴게|휴진|휴무))\s*(?:·\s*)?(.*)$/;
+function mealHours(operations) {
+  const rows = [];
+  for (const { text } of operations || []) {
+    const [, meal, rest] = String(text || '').match(MEAL_ROW) || [];
+    const at = rest?.match(/^(.*?)(\d{1,2}:\d{2}\s*[-~–]\s*\d{1,2}:\d{2})/);
+    if (!at) continue;
+    const day = at[1].replace(/[\s|·:]+/g, ' ').trim();
+    const row = { meal, day, hours: at[2].replace(/\s+/g, '') };
+    if (!rows.some((r) => r.meal === row.meal && r.day === row.day && r.hours === row.hours)) rows.push(row);
+  }
+  if (!rows.length) return '';
+  const daily = rows.every((r) => r.day === '매일');
+  return (daily ? '매일 ' : '') + rows.map((r) => [r.meal, daily ? '' : r.day, r.hours].filter(Boolean).join(' ')).join(' · ');
+}
+
 function buildKpis(profile, totalFacts, qaCount, sourceCount, conflictCount) {
   const cards = [];
-  const push = (label, value) => {
-    const v = clip(value, 32);
+  const push = (label, value, max = 32) => {
+    const v = clip(value, max);
     if (v && !cards.some((c) => c.label === label)) cards.push({ label, value: v });
   };
   if (profile.directPhone) push('대표 연락처', profile.directPhone);
@@ -47,7 +66,9 @@ function buildKpis(profile, totalFacts, qaCount, sourceCount, conflictCount) {
   }
   if (profile.price) push('주요 요금', profile.price.replace(/^(?:상품가격|요금|가격)\s*·\s*/, ''));
   if (profile.operations?.[0]?.text && cards.length < 4) {
-    push('운영 안내', profile.operations[0].text.replace(/^(?:점심|저녁)\s*매일\s*/, '매일 ').replaceAll(' | ', ' · '));
+    const meals = mealHours(profile.operations);
+    if (meals) push('운영시간', meals, Infinity);
+    else push('운영 안내', profile.operations[0].text.replaceAll(' | ', ' · '));
   }
   if (qaCount > 0 && cards.length < 4) push('자주 묻는 질문', `${qaCount}문항`);
   push('정리된 사실', `${totalFacts}건 · 출처 ${sourceCount}곳`);
@@ -205,23 +226,6 @@ export function buildPage(docB) {
     )
     .join('');
 
-  const datasetObj = buildDataset(docB);
-  const agentPayload = JSON.stringify(
-    {
-      schema: datasetObj.schema,
-      sourceUrl: datasetObj.sourceUrl,
-      checkedAt: datasetObj.checkedAt,
-      entity: datasetObj.entity,
-      counts: datasetObj.counts,
-      internalConflicts: datasetObj.internalConflicts,
-      conflicts: datasetObj.conflicts,
-      sampleFacts: datasetObj.facts.slice(0, 12),
-      sampleQa: datasetObj.qa.slice(0, 6),
-    },
-    null,
-    2,
-  );
-
   return `<!doctype html>
 <html lang="ko">
 <head>
@@ -234,7 +238,6 @@ export function buildPage(docB) {
 <meta property="og:locale" content="ko_KR">
 <meta property="og:title" content="${esc(profile.name)} · 데이터 위키">
 <meta property="og:description" content="${esc(profile.description || profile.name)}">${canonical}
-<script type="application/ld+json">${JSON.stringify(profile.jsonLd).replaceAll('<', '\\u003c')}</script>
 <style>
 :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--dim:#475569;--muted:#64748b;--line:#e2e8f0;--accent:#0f766e;--accent-soft:#f0fdfa;--accent-line:#99f6e4;--warn:#b91c1c;--warn-bg:#fef2f2;--warn-line:#fecaca}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
@@ -246,7 +249,15 @@ a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 #mode-human:checked ~ .wiki-bar .mode-toggle label[for="mode-human"]{background:var(--ink);color:#fff}
 #mode-agent:checked ~ .wiki-bar .mode-toggle label[for="mode-agent"]{background:var(--accent);color:#fff}
 #mode-human:checked ~ .wiki-wrap .view-agent{display:none}
-#mode-agent:checked ~ .wiki-wrap .view-human{display:none}
+#mode-agent:checked ~ .wiki-wrap{display:flex;flex-direction:column}
+#mode-agent:checked ~ .wiki-wrap .view-agent{order:-1;margin-bottom:16px}
+#mode-agent:checked ~ .wiki-wrap :is(.wiki-hero,.wiki-toc,.notice-box,.row-anchor){display:none}
+#mode-agent:checked ~ .wiki-wrap .wiki-shell{display:block;margin:0}
+#mode-agent:checked ~ .wiki-wrap .wiki-main{gap:0;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:14px;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#mode-agent:checked ~ .wiki-wrap .wiki-main :is(h2,h3,dt,dd,summary,p,.faq-body){font:inherit;color:#1e293b}
+#mode-agent:checked ~ .wiki-wrap .wiki-main :is(h2,h3,dt){font-weight:700}
+#mode-agent:checked ~ .wiki-wrap .wiki-sec{padding:10px 0;border:0;border-radius:0}
+#mode-agent:checked ~ .wiki-wrap .fact-row{padding:3px 0;border:0}
 #mode-agent:checked ~ .wiki-bar .wiki-bar-links{display:none}
 .wiki-bar{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 .wiki-bar-in{max-width:1040px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -268,7 +279,7 @@ a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 .agent-block{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .agent-block-head{padding:11px 16px;background:#f8fafc;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:750;color:var(--ink)}
 .agent-block-head code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--accent)}
-.agent-pre{margin:0;padding:14px 16px;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#1e293b;white-space:pre-wrap;word-break:break-word;max-height:360px;overflow:auto;background:#fff}
+.agent-pre{display:block;margin:0;padding:14px 16px;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#1e293b;white-space:pre-wrap;word-break:break-word;max-height:360px;overflow:auto;background:#fff}
 .wiki-hero{background:linear-gradient(135deg,#f0fdfa 0%,#ffffff 58%,#eff6ff 100%);border:1px solid var(--line);border-radius:16px;padding:24px 24px 20px}
 .hero-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-line)}
@@ -385,7 +396,7 @@ ${sections.map((s) => s.html).join('\n')}
         <span class="badge">Zero-JS · Pure HTML + JSON-LD</span>
       </div>
       <h1>${esc(profile.name)} — Machine-Readable Agent Layer</h1>
-      <p>AI 크롤러·검색 에이전트가 자바스크립트 실행 없이 단일 HTTP 요청으로 바로 파싱할 수 있는 구조화 원문, llms.txt 인덱스, Schema.org JSON-LD, API/MCP용 데이터셋 스키마입니다.</p>
+      <p>자바스크립트 실행 없이 한 번의 요청으로 읽히는 원문입니다. 두 보기는 같은 본문을 다른 모양으로 보여 주며, 내용을 따로 복사해 두지 않습니다. llms.txt와 dataset.json은 별도 파일로 제공합니다.</p>
       <div class="agent-meta-grid">
         <div class="agent-kv"><span>@type</span><strong>${esc(profile.schemaType)}</strong></div>
         <div class="agent-kv"><span>structured_facts</span><strong>${totalFacts} facts / ${qaList.length} QA</strong></div>
@@ -394,20 +405,8 @@ ${sections.map((s) => s.html).join('\n')}
       </div>
     </section>
     <section class="agent-block">
-      <div class="agent-block-head"><span>1. Structured Markdown (원문 행 출처 연결)</span><code>text/markdown</code></div>
-      <pre class="agent-pre">${esc(docB.raw || '')}</pre>
-    </section>
-    <section class="agent-block">
-      <div class="agent-block-head"><span>2. AI Discovery Index</span><code>/llms.txt</code></div>
-      <pre class="agent-pre">${esc(docB.llmsTxt || '')}</pre>
-    </section>
-    <section class="agent-block">
-      <div class="agent-block-head"><span>3. Schema.org Knowledge Graph</span><code>application/ld+json</code></div>
-      <pre class="agent-pre">${esc(profile.jsonLdString || JSON.stringify(profile.jsonLd, null, 2))}</pre>
-    </section>
-    <section class="agent-block">
-      <div class="agent-block-head"><span>4. WebforAI Dataset v1 (API · MCP Payload Preview)</span><code>webforai-dataset/v1</code></div>
-      <pre class="agent-pre">${esc(agentPayload)}</pre>
+      <div class="agent-block-head"><span>Schema.org JSON-LD</span><code>application/ld+json</code></div>
+      <script type="application/ld+json" class="agent-pre">${JSON.stringify(profile.jsonLd).replaceAll('<', '\\u003c')}</script>
     </section>
   </div>
   <footer class="wiki-foot">

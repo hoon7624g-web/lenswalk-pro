@@ -163,12 +163,12 @@
         <div id="lab" hidden></div>
         <section id="welcome" class="simple-hero" aria-labelledby="mainQuestion">
           <div class="front-wrap simple-hero-in">
-            <div class="hero-eyebrow">WebforAI · AI 검색 100점 진단 &amp; 데이터 위키 자동 생성</div>
+            <div class="hero-eyebrow">WebforAI · 문서 형식·구조 점검 &amp; 데이터 위키 자동 생성</div>
             <h1 id="mainQuestion" tabindex="-1">
               우리 웹사이트, AI가 제대로 읽고 있을까?
             </h1>
             <p class="hero-lead">
-              공개 웹사이트 주소만 입력하면 4대 문서 품질 100점과 AI 크롤러 차단 여부를 점검하고, JS 없는 데이터 위키를 즉시 만들어 비교합니다.
+              공개 웹사이트 주소만 입력하면 문서 형식·구조 100점과 AI 검색 봇 차단 여부를 점검하고, JS 없는 데이터 위키를 즉시 만들어 비교합니다.
             </p>
             <form id="heroForm" class="hero-form" novalidate>
               <div class="hero-input-row">
@@ -706,8 +706,15 @@
           가정합니다. 단가와 환율은 예시이며 실제 청구액과 다를 수 있습니다.
         </p>
         <p>
+          <b>문서 형식·구조 점검표</b><br />판독 구조, 구조화 데이터, 질문별 근거 반환, 정보 일관성을 25점씩 채점합니다. B는
+          실제로 저장되는 위키 HTML을 기존 웹과 같은 규칙으로 채점합니다. 질문별 근거 반환(AEO)은 규칙 검색이 근거 행을
+          하나라도 반환했는지만 세며, 답이 맞는지는 채점하지 않습니다. 학습용 봇(GPTBot, ClaudeBot, Google-Extended) 차단은
+          감점하지 않고 안내만 표시합니다.
+        </p>
+        <p>
           <b>판독성 진단</b><br />문서 본문 비율, 정보 위치, 구조화 데이터 등 여덟 항목을 같은 기준으로
-          평가합니다. B 자동 생성 시 함께 만든 JSON-LD와 llms.txt를 포함해 평가합니다. 실제 검색 노출이나
+          평가합니다. B 자동 생성 시에는 저장 HTML이 아니라 위키 텍스트와 함께 만든 JSON-LD, llms.txt를 평가하므로 위
+          점검표의 값과 다릅니다. 실제 검색 노출이나
           답변의 정확도를 보장하지 않습니다.
         </p>
       </div>

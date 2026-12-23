@@ -3,6 +3,7 @@ import { icon } from './icons.js?v=lens6';
 // Pure Pretendard tabular-nums typography, restrained dot indicators, zero AI pill bloat.
 
 import { FACT_CATEGORIES } from '../engine/auditor.js?v=lens6';
+import { botsByRole } from '../engine/crawler.js?v=lens6';
 
 const esc = (s) =>
   String(s ?? '')
@@ -219,6 +220,7 @@ export function renderTokenAndCostSection({ tokens, uiState, onCostChange, onDow
 
 export function renderAuditSection({
   audit,
+  docB,
   preset,
   mode,
   uiState,
@@ -235,7 +237,7 @@ export function renderAuditSection({
   head.className = 'card-head';
   head.innerHTML = `
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-      <h3>판독성 진단 · 8개 항목</h3>
+      <h3>판독성 진단 · 8개 항목${docB.supplied ? '' : ' (B는 위키 텍스트 기준)'}</h3>
       <span class="dot-status ${audit.overallA < 55 ? 'warn' : 'ok'}" style="animation:none"><i></i>기존 홈페이지 ${audit.overallA}점</span>
       <span class="dot-status ${audit.overallB < 55 ? 'warn' : 'ok'}"><i></i>비교 문서 ${audit.overallB}점</span>
     </div>
@@ -261,16 +263,20 @@ export function renderAuditSection({
       `sitemap.xml ${c.hasSitemap ? '확인' : '미발견'}`,
       `llms.txt ${c.hasLlms ? '확인' : '미발견'}`,
     ].join(' · ');
-    const headline = c.blockedBots.length
-      ? `AI 크롤러 차단 감지 (${c.blockedBots.join(', ')})`
-      : 'AI 크롤러 차단 규칙 없음';
-    const botHtml = c.bots
+    const { search, training, blockedSearch, blockedTraining } = botsByRole(c);
+    const headline = blockedSearch.length
+      ? `AI 검색 봇 차단 감지 (${blockedSearch.map((b) => b.name).join(', ')})`
+      : 'AI 검색 봇 차단 규칙 없음';
+    const note = blockedTraining.length
+      ? ` · 학습용 봇 ${blockedTraining.map((b) => b.name).join(', ')} 차단은 검색 노출과 별개이며 감점하지 않습니다.`
+      : '';
+    const botHtml = [...search, ...training]
       .map(
         (b) =>
-          `<span class="bot-chip ${b.allowed ? 'ok' : 'warn'}" title="${esc(b.rule)}">${esc(b.name)} <b>${b.allowed ? '허용' : '차단'}</b></span>`,
+          `<span class="bot-chip ${b.allowed ? 'ok' : b.role === 'training' ? '' : 'warn'}" title="${esc(b.label)} · ${esc(b.rule || '')}">${esc(b.name)} <b>${b.allowed ? '허용' : '차단'}${b.role === 'training' ? ' · 학습용' : ''}</b></span>`,
       )
       .join('');
-    box.innerHTML = `<strong>${esc(headline)}</strong><span>${esc(files)}</span><div class="bot-strip">${botHtml}</div>`;
+    box.innerHTML = `<strong>${esc(headline)}</strong><span>${esc(files + note)}</span><div class="bot-strip">${botHtml}</div>`;
     card.appendChild(box);
   }
 

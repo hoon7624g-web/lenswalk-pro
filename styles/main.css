@@ -7102,6 +7102,15 @@ body.front-page {
   background: #059669;
 }
 
+.sr-score-scope,
+.sr-pillar-basis,
+.sr-crawler-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
 .sr-pillar-notes {
   display: flex;
   justify-content: space-between;

@@ -80,9 +80,24 @@ const SHORT_PATH = (url, title = '', mainUrl = '') => {
 };
 
 const CONFLICT_META_NOTE = /(?:페이지|안내)마다|서로\s*다릅니다|다릅니다|상이합니다|충돌/;
-const TRANSIT_WALK = /([가-힣A-Za-z0-9]{2,10}역)[^.\n,;]{0,36}?(?:도보|걸어서)\s*(?:약\s*)?(\d{1,2})\s*분(?!\s*[~–-]\s*\d)/g;
+const WALK = /(?:도보|걸어서)\s*(?:약\s*)?(\d{1,2})\s*분(?!\s*[~–-]\s*\d)/g;
+// '서울역행' names a direction, not the station the walk starts from.
+const STATION = /[가-힣A-Za-z0-9]{2,10}역(?!행|방면|방향)/g;
 const SCALE_MAN = /(\d{1,2})\s*만\s*(?:(\d{1,2})\s*천)?\s*여?\s*세대/g;
 const SCALE_NUM = /(\d{1,2},\d{3}|\d{4,5})\s*세대/g;
+
+// A route such as '공항철도 → 홍대입구역 → 역삼역 8번 출구 → 도보 10분' names several stations.
+// The walk belongs to the last one before it.
+function walksIn(text) {
+  const out = [];
+  for (const m of text.matchAll(WALK)) {
+    const before = text.slice(Math.max(0, m.index - 46), m.index).split(/[.\n,;]/).pop();
+    const station = (before.match(STATION) || []).pop();
+    const mins = Number(m[1]);
+    if (station && mins && mins <= 90) out.push({ station, mins });
+  }
+  return out;
+}
 
 // Detect numeric and policy conflicts across official same-site pages (e.g., walking minutes
 // between /location and /faq, check-in/out times across subpages, or household scale figures).
@@ -106,30 +121,31 @@ export function detectInternalConflicts(mainItems = [], siteItems = [], mainUrl 
   const out = [];
 
   // 1. Transit station walking minutes (e.g., 역삼역 도보 10분 vs 5분)
+  // One page may give several times for one station, by exit or by route. Pages disagree only
+  // when two of them have no time in common.
   const transitMap = new Map();
   for (const rec of records) {
     if (rec.isQa && CONFLICT_META_NOTE.test(rec.text)) continue;
-    TRANSIT_WALK.lastIndex = 0;
-    for (const m of rec.text.matchAll(TRANSIT_WALK)) {
-      const station = m[1];
-      const mins = Number(m[2]);
-      if (!mins || mins > 90) continue;
-      const bucket = transitMap.get(station) || new Map();
-      const valKey = `${mins}분`;
-      if (!bucket.has(valKey)) {
-        bucket.set(valKey, {
-          value: valKey,
+    for (const { station, mins } of walksIn(rec.text)) {
+      const pages = transitMap.get(station) || new Map();
+      const times = pages.get(rec.url) || new Map();
+      if (!times.has(mins)) {
+        times.set(mins, {
+          value: `${mins}분`,
           num: mins,
           label: SHORT_PATH(rec.url, rec.title, mainUrl),
           url: rec.url,
           text: rec.text,
         });
       }
-      transitMap.set(station, bucket);
+      pages.set(rec.url, times);
+      transitMap.set(station, pages);
     }
   }
-  for (const [station, map] of transitMap) {
-    const vals = [...map.values()].sort((a, b) => b.num - a.num);
+  for (const [station, pages] of transitMap) {
+    const lists = [...pages.values()];
+    const apart = lists.filter((x) => lists.some((y) => y !== x && ![...x.keys()].some((mins) => y.has(mins))));
+    const vals = [...new Map(apart.flatMap((times) => [...times]).reverse()).values()].sort((a, b) => b.num - a.num);
     if (vals.length >= 2) {
       out.push({
         scope: 'internal',
