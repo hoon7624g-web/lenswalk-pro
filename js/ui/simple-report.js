@@ -84,8 +84,8 @@ function renderScoreStage(state, callbacks) {
   head.className = 'sr-stage-head';
   head.innerHTML = `
     <div>
-      <span class="sr-kicker">STEP 1 · WebforAI 5대 기준 100점 진단</span>
-      <h3>AI 검색 친화성 성적표</h3>
+      <span class="sr-kicker">STEP 1 · WebforAI 4대 문서 품질 100점 + AI 크롤러 별도 점검</span>
+      <h3>AI 판독성 성적표 (A/B 동일 기준)</h3>
     </div>
     <button type="button" class="sr-link-btn" data-act="guide">측정 기준 보기</button>
   `;
@@ -161,6 +161,34 @@ function renderScoreStage(state, callbacks) {
   }
   sec.appendChild(pillarsWrap);
 
+  // Separate Server Crawler Gate (never awards fake points to unpublished draft B or unmeasured presets)
+  const gate = scorecard.crawlerGate;
+  if (gate) {
+    const gateBox = document.createElement('div');
+    gateBox.className = `sr-gate-row st-${gate.a.status}`;
+    gateBox.innerHTML = `
+      <div class="sr-gate-top">
+        <strong>서버 크롤러 접근성 (별도 점검 · 문서 100점과 분리)</strong>
+        <span class="sr-gate-pill st-${gate.a.status}">${
+          gate.a.status === 'fail'
+            ? `기존 웹 차단 감지 (${gate.a.blockedCount}종)`
+            : gate.a.status === 'pass'
+              ? '기존 웹 수집 허용'
+              : gate.a.status === 'warn'
+                ? '일부 보완 필요'
+                : '실시간 URL 입력 시 점검'
+        }</span>
+      </div>
+      <div class="sr-pillar-notes">
+        <span class="sr-note-a"></span>
+        <span class="sr-note-b"></span>
+      </div>
+    `;
+    gateBox.querySelector('.sr-note-a').textContent = '기존 웹: ' + gate.a.summary;
+    gateBox.querySelector('.sr-note-b').textContent = (docB.supplied ? '비교 웹: ' : '위키 B: ') + gate.b.summary;
+    sec.appendChild(gateBox);
+  }
+
   // Live 6-Bot robots.txt Strip (whenever live crawler data was probed)
   if (scorecard.crawler) {
     const c = scorecard.crawler;
@@ -184,15 +212,16 @@ function renderScoreStage(state, callbacks) {
       chip.textContent = `${bot.name} ${bot.allowed ? '허용' : '차단'}`;
       chips.appendChild(chip);
     }
-    for (const [label, ok] of [
-      ['sitemap.xml', c.hasSitemap],
-      ['llms.txt', c.hasLlms],
-    ]) {
-      const chip = document.createElement('span');
-      chip.className = `sr-bot-chip aux ${ok ? 'ok' : 'muted'}`;
-      chip.textContent = `${label} ${ok ? '있음' : '없음'}`;
-      chips.appendChild(chip);
-    }
+    const smChip = document.createElement('span');
+    smChip.className = `sr-bot-chip aux ${c.hasSitemap ? 'ok' : 'muted'}`;
+    smChip.textContent = `sitemap.xml ${c.hasSitemap ? '있음' : '없음'}`;
+    chips.appendChild(smChip);
+
+    const llmsChip = document.createElement('span');
+    llmsChip.className = 'sr-bot-chip aux muted';
+    llmsChip.title = 'Google 공식 안내에 따라 llms.txt는 검색 배점에서 제외하며 참고 정보로만 표시합니다.';
+    llmsChip.textContent = `llms.txt ${c.hasLlms ? '있음' : '없음'} (참고 · 배점 제외)`;
+    chips.appendChild(llmsChip);
     sec.appendChild(strip);
   }
 
@@ -611,25 +640,29 @@ function renderPreIndexStage(state, callbacks) {
 
   const ansN = Math.max(1, preIndex.answerableCount);
   const unN = preIndex.unanswerableCount;
+  const topicN = preIndex.topicCount || 10;
+  const varN = preIndex.variantCount || 10;
   const hitPctA = Math.round((preIndex.scores[0] / ansN) * 100);
   const hitPctB = Math.round((preIndex.scores[1] / ansN) * 100);
   const top1PctA = Math.round((preIndex.top1[0] / ansN) * 100);
   const top1PctB = Math.round((preIndex.top1[1] / ansN) * 100);
   const curLimit = preIndex.limit || 0;
+  const { bWins = 0, ties = 0, aWins = 0 } = preIndex.breakdown || {};
+  const hasExtra = (preIndex.bExtraCount || 0) > 0;
 
   const head = document.createElement('div');
   head.className = 'sr-stage-head';
   head.innerHTML = `
     <div>
-      <span class="sr-kicker">STEP 3 · 색인 전 다문항 A/B 예비 실험 (Pre-Index Proof)</span>
-      <h3>검색 색인 전에 ${preIndex.totalCount}문항 자동 A/B 검증으로 효과를 미리 확인합니다</h3>
+      <span class="sr-kicker">STEP 3 · 규칙 기반 사전 검증 (Pre-Index Rule Check)</span>
+      <h3>핵심 주제 ${topicN}개 × ${varN}가지 표현 (${ansN}조합) + 답 없는 질문 ${unN}건 대조</h3>
     </div>
     <div class="sr-bench-controls">
-      <div class="sr-tab-switch" role="group" aria-label="예비 실험 판독 범위">
+      <div class="sr-tab-switch" role="group" aria-label="사전 검증 판독 범위">
         <button type="button" data-limit="0" class="${curLimit === 0 ? 'active' : ''}" aria-pressed="${curLimit === 0}">문서 전체</button>
         <button type="button" data-limit="20" class="${curLimit === 20 ? 'active' : ''}" aria-pressed="${curLimit === 20}">상위 20구절</button>
       </div>
-      <button type="button" class="sr-link-btn" data-act="open-lab">전체 ${preIndex.totalCount}문항 상세 보기 →</button>
+      <button type="button" class="sr-link-btn" data-act="open-lab">AI 실험실에서 상세 보기 →</button>
     </div>
   `;
   for (const b of head.querySelectorAll('[data-limit]')) {
@@ -638,19 +671,29 @@ function renderPreIndexStage(state, callbacks) {
   head.querySelector('[data-act="open-lab"]').onclick = () => callbacks.onOpenLab?.();
   sec.appendChild(head);
 
+  // Explicit comparison condition disclosure (Aggregation vs Same-Content Formatting)
+  const condBox = document.createElement('div');
+  condBox.className = `sr-cond-box ${hasExtra ? 'is-extra' : 'is-same'}`;
+  condBox.innerHTML = hasExtra
+    ? `<strong>비교 조건 안내 (정보 통합 포함):</strong> 기존 웹(A)은 메인 1페이지만, 위키(B)는 공식 하위 페이지·외부 출처 <strong>${preIndex.bExtraCount}건</strong>을 합친 상태입니다. 아래 정답 수 차이는 '형식 변환'만이 아니라 <strong>'흩어진 정보를 한곳에 모은 효과'</strong>가 크게 반영된 결과입니다.`
+    : `<strong>비교 조건 안내 (동일 본문 비교):</strong> 기존 웹(A)과 위키(B)의 본문 정보량이 동일합니다. 문서 전체를 읽으면 규칙 기반 정답 수가 동점으로 나올 수 있으며, 구조화 차이는 <strong>'상위 20구절 제한'·문서 경량화·토큰 절감</strong>에서 주로 나타납니다.`;
+  sec.appendChild(condBox);
+
   // 4 Quantitative Pre-Index Metric Cards
   const kpis = document.createElement('div');
   kpis.className = 'sr-bench-kpis tnum';
+  const sameHit = preIndex.scores[0] === preIndex.scores[1];
+  const sameTop1 = preIndex.top1[0] === preIndex.top1[1];
   kpis.innerHTML = `
     <div class="sr-bench-kpi">
-      <span>답변 근거 확인 (${ansN}문항)</span>
-      <strong><em class="is-a">${preIndex.scores[0]}</em> → <em class="is-b">${preIndex.scores[1]}건</em></strong>
-      <small>기존 ${hitPctA}% → 위키 ${hitPctB}% (${preIndex.scores[1] - preIndex.scores[0] >= 0 ? '+' : ''}${preIndex.scores[1] - preIndex.scores[0]}건)</small>
+      <span>답변 근거 확인 (${topicN}주제 · ${ansN}조합)</span>
+      <strong><em class="${sameHit ? 'is-ok-neutral' : 'is-a'}">${preIndex.scores[0]}</em> → <em class="is-b">${preIndex.scores[1]}건</em></strong>
+      <small>기본 주제 ${preIndex.topicScores?.[0] ?? '-'}/${topicN} → ${preIndex.topicScores?.[1] ?? '-'}/${topicN} · ${hitPctA}% → ${hitPctB}%</small>
     </div>
     <div class="sr-bench-kpi">
       <span>1위 근거 적중률 (Top-1)</span>
-      <strong><em class="is-a">${preIndex.top1[0]}</em> → <em class="is-b">${preIndex.top1[1]}건</em></strong>
-      <small>기존 ${top1PctA}% → 위키 ${top1PctB}% (첫 검색 정밀도)</small>
+      <strong><em class="${sameTop1 ? 'is-ok-neutral' : 'is-a'}">${preIndex.top1[0]}</em> → <em class="is-b">${preIndex.top1[1]}건</em></strong>
+      <small>기존 ${top1PctA}% → 위키 ${top1PctB}% (자체 검색 규칙 기준)</small>
     </div>
     <div class="sr-bench-kpi">
       <span>답 없는 질문 정상 보류</span>
@@ -665,11 +708,17 @@ function renderPreIndexStage(state, callbacks) {
   `;
   sec.appendChild(kpis);
 
-  // Representative A-miss -> B-hit proof items (clickable into STEP 2!)
+  // Unbiased representative cases with full outcome distribution (bWins / ties / aWins)
   if (preIndex.highlights.length) {
     const listWrap = document.createElement('div');
     listWrap.className = 'sr-bench-cases';
-    listWrap.innerHTML = `<div class="sr-sub-title">예비 실험 대표 대조 사례 (클릭하면 STEP 2에서 바로 답변을 비교합니다)</div><div class="sr-case-list"></div>`;
+    listWrap.innerHTML = `
+      <div class="sr-cases-head">
+        <span class="sr-sub-title" style="margin:0">기본 ${topicN}개 주제 대조 결과 (클릭 시 STEP 2에서 바로 확인)</span>
+        <span class="sr-dist-pill tnum">위키 우세 ${bWins} · 동점 ${ties} · 기존 우세 ${aWins}</span>
+      </div>
+      <div class="sr-case-list"></div>
+    `;
     const list = listWrap.querySelector('.sr-case-list');
     const stLabel = (st, top1) => (st === 'hit' ? (top1 ? '1위 근거 확인' : '근거 확인') : st === 'part' ? '부분 확인' : '근거 누락');
     for (const h of preIndex.highlights) {
@@ -682,6 +731,7 @@ function renderPreIndexStage(state, callbacks) {
           <em class="sr-case-pill ${h.aStatus === 'hit' ? 'ok' : 'miss'}">기존: ${stLabel(h.aStatus, h.aTop1)}</em>
           <span aria-hidden="true">→</span>
           <em class="sr-case-pill ${h.bStatus === 'hit' ? 'ok' : 'miss'}">위키: ${stLabel(h.bStatus, h.bTop1)}</em>
+          ${h.outcome === 'tie' ? '<em class="sr-case-pill tie">동점</em>' : ''}
         </span>
       `;
       btn.querySelector('.sr-case-q').textContent = h.question;
@@ -691,16 +741,22 @@ function renderPreIndexStage(state, callbacks) {
     sec.appendChild(listWrap);
   }
 
-  // Honest Pre-Index Scope Box
+  // Grounded External Evidence & What NOT to Claim
   const scopeNote = document.createElement('div');
   scopeNote.className = 'sr-scope-note';
   scopeNote.innerHTML = `
-    <strong>색인 전 예비 실험의 의미와 한계</strong>
-    <p>구글·네이버·AI 검색의 실제 색인 시점과 노출 순위는 각 플랫폼 정책에 따라 달라 보장할 수 없습니다. 본 예비 실험은 실제 색인 전에 <strong>"AI 크롤러가 이 문서를 읽었을 때 기존 웹보다 얼마나 정확하고 빠르게 근거를 추출하는지"</strong>를 동일 검색 규칙으로 사전 검증한 실증 지표입니다.</p>
+    <strong>이 수치의 해석 기준 및 외부 공식 근거</strong>
+    <ul>
+      <li><strong>사전 규칙 검증의 한계:</strong> 위 결과는 Lenswalk 자체 검색 규칙의 측정값이며, 실제 상용 AI(ChatGPT·Claude·Gemini)의 답변 정확도나 검색 색인 보장을 뜻하지 않습니다.</li>
+      <li><strong>JS 없는 본문 근거:</strong> 주요 AI 크롤러 다수가 자바스크립트를 실행하지 않는다는 조사 결과가 있습니다 (<a href="https://vercel.com/blog/the-rise-of-the-ai-crawler" target="_blank" rel="noopener noreferrer">Vercel AI 크롤러 조사, 2024 ↗</a>).</li>
+      <li><strong>출처·수치 명시 근거:</strong> 인용·통계 정보를 보강할 때 생성형 검색 가시성이 높아진다는 연구 보고가 있습니다 (<a href="https://arxiv.org/abs/2311.09735" target="_blank" rel="noopener noreferrer">GEO 논문 arXiv:2311.09735 ↗</a> · 분야별 편차 존재).</li>
+      <li><strong>주의할 주장 (Google 공식 안내):</strong> <a href="https://developers.google.com/search/docs/appearance/ai-features" target="_blank" rel="noopener noreferrer">Google AI 기능 안내 ↗</a>는 AI용 별도 파일이나 <code>llms.txt</code>가 불필요(<code>llms.txt</code> 무시)하다고 밝힙니다. 따라서 <code>For Agent</code> 뷰와 <code>llms.txt</code>는 구조 시연·에이전트 연동 보조 도구이며, 검색 노출 증가 근거로 주장하지 않습니다.</li>
+      <li><strong>색인 후 실측 방법:</strong> 배포 후 실제 AI 검색 노출·클릭은 사이트 소유자 권한으로 <a href="https://developers.google.com/search/blog/2026/12/search-generative-ai-insights" target="_blank" rel="noopener noreferrer">Google Search Console AI 보고서 ↗</a>에서 확인할 수 있습니다.</li>
+    </ul>
   `;
   sec.appendChild(scopeNote);
 
-  // 5 Design Principles (Why this structure is Born-to-be-AI)
+  // 5 Design Principles (grounded without overclaiming)
   const snrA = Math.round(parsedA?.telemetry?.htmlSignalPct || 0);
   const snrB = Math.round(parsedB?.telemetry?.htmlSignalPct || 0);
   const intCount = scorecard?.internalConflicts?.length || 0;
@@ -709,11 +765,11 @@ function renderPreIndexStage(state, callbacks) {
   const rationale = document.createElement('div');
   rationale.className = 'sr-rationale';
   rationale.innerHTML = `
-    <div class="sr-sub-title">왜 이 구조가 AI 판독에 유리한가 · 5대 설계 원리</div>
+    <div class="sr-sub-title">적용된 5가지 정리 원칙</div>
     <div class="sr-principle-grid">
       <div class="sr-principle">
         <b>01 잡음 제거 · 본문 집중</b>
-        <p>메뉴·푸터 ${docB.removedRows || 0}행을 제거해 본문 비율을 ${snrA}% → ${snrB}%로 끌어올렸습니다.</p>
+        <p>메뉴·푸터 ${docB.removedRows || 0}행을 제거해 본문 비율을 ${snrA}% → ${snrB}%로 정리했습니다.</p>
       </div>
       <div class="sr-principle">
         <b>02 항목 원자화 · 조건 분리</b>
@@ -721,15 +777,15 @@ function renderPreIndexStage(state, callbacks) {
       </div>
       <div class="sr-principle">
         <b>03 상충 수치 투명 표기</b>
-        <p>내부 충돌 ${intCount}건·외부 상충 ${extCount}건을 감추지 않고 출처 대조·공식 우선 원칙으로 표기했습니다.</p>
+        <p>내부 충돌 ${intCount}건·외부 상충 ${extCount}건을 감추지 않고 출처 대조·공식 우선으로 표기했습니다.</p>
       </div>
       <div class="sr-principle">
-        <b>04 For Human / For Agent</b>
-        <p>JavaScript 없는 순수 HTML 안에 사람 보기와 에이전트용 JSON-LD · llms.txt · dataset.json을 함께 담았습니다.</p>
+        <b>04 JS 없는 순수 HTML</b>
+        <p>자바스크립트 없이 본문을 바로 읽히게 하고, 시연·연동용 For Human / For Agent 전환을 제공합니다.</p>
       </div>
       <div class="sr-principle">
         <b>05 미확인 질문 보류 원칙</b>
-        <p>문서에 없는 질문(${unN}건 시험)은 억지 답변 대신 보류해 고객 오안내 위험을 차단합니다.</p>
+        <p>문서에 없는 질문(${unN}건 시험)은 억지 답변 대신 보류해 오안내 위험을 줄입니다.</p>
       </div>
     </div>
   `;
@@ -751,10 +807,10 @@ function renderActionStage(state, callbacks) {
       </div>
     </div>
     <ol class="sr-process-strip">
-      <li><span>01</span><strong>100점 사전 진단</strong><small>AI 봇 차단·내부 수치 충돌·JSON-LD 자동 진단</small></li>
-      <li><span>02</span><strong>AI 위키 · API 자동 구축</strong><small>For Human / For Agent 세컨드 홈페이지 생성</small></li>
-      <li><span>03</span><strong>색인 전 100문항 검증</strong><small>A/B 예비 실험으로 근거 확인·보류율 사전 실증</small></li>
-      <li><span>04</span><strong>배포 · 주기적 자동 갱신</strong><small>원문 변경 감지 및 출처·FAQ 정기 업데이트</small></li>
+      <li><span>01</span><strong>100점 사전 진단</strong><small>AI 봇 차단·내부 수치 충돌·판독 구조 자동 진단</small></li>
+      <li><span>02</span><strong>AI 위키 · API 자동 구축</strong><small>JS 없는 순수 HTML + JSON-LD 세컨드 홈페이지</small></li>
+      <li><span>03</span><strong>사전 A/B 비교 검증</strong><small>규칙 기반 대조 + 실제 AI 3조건 비교로 근거 확인</small></li>
+      <li><span>04</span><strong>배포 · Search Console 추적</strong><small>원문 변경 갱신 및 색인 후 AI 노출·클릭 실측</small></li>
     </ol>
     <div class="sr-cta-row">
       ${
