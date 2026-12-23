@@ -8,7 +8,7 @@
 import { byteLength, parseDocument } from './parser.js?v=lens6';
 import { weekdaysIn } from './clock.js?v=lens6';
 import { buildPassages, footerFacts, splitCompositeFact } from './passages.js?v=lens6';
-import { cite, hostOf, mentions, pickFacts, sameSite } from './external.js?v=lens6';
+import { cite, detectInternalConflicts, hostOf, mentions, pickFacts, sameSite } from './external.js?v=lens6';
 
 const LABEL_MAP = {
   location: '위치',
@@ -88,6 +88,9 @@ function detectEntityType(allText, url, title = '') {
   if (/패키지|항공권|료칸|여행|특별약관|출발확정|tour|travel|package/i.test(allText)) {
     return { schemaType: 'TouristTrip', categoryKo: '여행 · 관광 패키지' };
   }
+  if (/분양|견본주택|모델하우스|총\s*세대수|일반분양|입주자\s*모집|아파트\s*단지/i.test(allText)) {
+    return { schemaType: 'ApartmentComplex', categoryKo: '주거 · 분양 단지' };
+  }
   if (/박물관|관광|관람시간|통합입장권|휴관|museum|attraction/i.test(allText)) {
     return { schemaType: 'TouristAttraction', categoryKo: '문화관광 · 박물관' };
   }
@@ -119,7 +122,7 @@ function otherNames(parsed, name) {
   return names.slice(0, 5);
 }
 
-const PHONE = /((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/;
+const PHONE = /((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}|1[568]\d\d[-.\s]\d{4})/;
 
 const bare = (s) => s.toLowerCase().replace(/\s+/g, '');
 const isNamedContact = (text, name) => PHONE.test(text) && bare(text).includes(bare(name));
@@ -156,7 +159,7 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
   const namedLine = slots.find((l) => isNamedContact(l.text, cleanName));
   const directPhoneMatch =
     fullCore.match(
-      /(?:직통\s*문의|문의전화|대표전화|상담문의|전화번호)\s*·?\s*((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4})/i,
+      /(?:직통\s*문의|문의전화|대표전화|상담문의|분양문의|전화번호)\s*·?\s*((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}|1[568]\d\d[-.\s]\d{4})/i,
     ) || (namedLine?.text || fullCore).match(PHONE);
   const capacityLine = findSlot(/(?:수용 규모|좌석|정원|최소 출발)\s*·|\d+\s*석/i);
   const priceLine = findSlot(/(?:상품가격|요금|통합입장권|가격)\s*·|[\d,]+\s*원/i);
@@ -451,6 +454,7 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
   };
   const site = external.filter((e) => e.source.same);
   const siteQuestions = site.filter((e) => e.qa);
+  const internalConflicts = trim ? detectInternalConflicts(compact, site, source.url) : [];
   addQuestions(profile, siteQuestions);
 
   const GROUPS = { 1: '## 핵심 정보', 2: '## 이용 조건과 질문', 3: '## 본문 안내' };
@@ -509,6 +513,7 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
     entries: compact,
     external,
     conflicts: external.filter((e) => e.conflict),
+    internalConflicts,
     checkedAt: source.checkedAt || '',
     sourceRows: rows,
     removedRows: removedNavFooter + dupRemoved,

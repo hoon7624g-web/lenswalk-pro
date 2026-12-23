@@ -141,9 +141,7 @@
             ><img width="35" height="35" src="./assets/logo.svg?v=lens6" alt="" />Lenswalk</a
           >
           <nav id="frontNav" aria-label="주요 메뉴">
-            <button data-tour>비교 체험</button>
-            <button data-lab id="labLink">AI 실험실</button>
-            <button data-how>분석 방법</button>
+            <button data-tour>예시 체험</button>
             <a href="#faq">자주 묻는 질문</a>
           </nav>
           <div class="topline-end">
@@ -163,116 +161,103 @@
       </header>
       <main id="front">
         <div id="lab" hidden></div>
-        <section id="welcome" aria-labelledby="mainQuestion">
-          <div class="hero-center">
-            <div class="optic" aria-hidden="true">
-              <canvas id="iris" width="640" height="400"></canvas>
-            </div>
+        <section id="welcome" class="simple-hero" aria-labelledby="mainQuestion">
+          <div class="front-wrap simple-hero-in">
+            <div class="hero-eyebrow">WebforAI · AI 검색 100점 진단 &amp; 데이터 위키 자동 생성</div>
             <h1 id="mainQuestion" tabindex="-1">
-              <span>AI는 우리 웹사이트를</span> <span>어떻게 읽을까요?</span>
+              우리 웹사이트, AI가 제대로 읽고 있을까?
             </h1>
-            <div class="hero-actions">
-              <button class="action main-action" data-start>
-                내 사이트 분석하기<i data-icon="arrow-right" data-size="20"></i>
-              </button>
-              <button class="demo-float" data-tour>
-                8초 비교 체험<i data-icon="chevron-right" data-size="16"></i>
-              </button>
-            </div>
-          </div>
-          <figure id="showreel" aria-label="홍연 웹사이트의 AI 판독 비교 영상">
-            <video
-              id="film"
-              muted
-              loop
-              playsinline
-              controls
-              preload="metadata"
-              poster="./assets/overview.jpg"
-              aria-label="홍연의 저녁 입장 마감 시각을 찾는 두 가지 과정, 18초 무음 영상"
-              aria-describedby="filmSummary"
-            >
-              <source src="./assets/overview.mp4" type="video/mp4" />
-              <source src="./assets/overview.webm" type="video/webm" />
-            </video>
-            <figcaption id="filmSummary" class="film-description">
-              조선 팰리스 홍연 사이트에서 저녁 8시 45분에 입장할 수 있는지 확인합니다. 입장 마감은 8시
-              30분으로, 15분 늦어 입장할 수 없습니다. 기존 웹 12.8초와 AI 최적화 웹 0.31초는 시뮬레이션
-              추정치입니다.
-            </figcaption>
-            <div class="film-tools" hidden>
-              <button id="filmToggle" aria-label="영상 재생" data-icon="play" data-size="17"></button>
-              <span id="filmTime">0:00</span>
-              <input
-                type="range"
-                id="filmSeek"
-                min="0"
-                max="18"
-                step=".01"
-                value="0"
-                aria-label="영상 재생 위치"
-              />
-              <span>0:18</span>
-              <button
-                id="filmExpand"
-                data-icon="maximize"
-                data-size="18"
-                aria-label="영상 전체 화면"
-              ></button>
-            </div>
-          </figure>
-        </section>
-        <section id="demo" aria-labelledby="demoTitle">
-          <div class="front-wrap">
-            <div class="tour-heading">
-              <h2 id="demoTitle">AI가 답을 찾는 과정</h2>
-              <p id="tourLead">같은 질문으로 기존 웹과 AI 최적화 웹을 비교해 보세요.</p>
-            </div>
-            <div class="tour-tabs" id="tourTabs" role="group" aria-label="예시 선택"></div>
-            <div class="tour-player" id="player">
-              <div class="tour-query">
-                <h3 id="tourQuestion" tabindex="-1"></h3>
-                <button id="tourPlay" class="action mini-action"></button>
-              </div>
-              <div class="tour-track" aria-hidden="true"><div id="tourTime"></div></div>
-              <div class="tour-grid">
-                <section class="tour-side" id="leftWeb">
-                  <div class="tour-label">
-                    <h4>기존 웹</h4>
-                    <span></span>
-                  </div>
-                  <div class="tour-window"></div>
-                  <div class="tour-data"><strong></strong><span></span></div>
-                </section>
-                <section class="tour-side" id="rightWeb">
-                  <div class="tour-label">
-                    <h4>AI 최적화 웹</h4>
-                    <span></span>
-                  </div>
-                  <div class="tour-window"></div>
-                  <div class="tour-data"><strong></strong><span></span></div>
-                </section>
-              </div>
-              <div class="tour-bottom">
-                <div class="tour-conclusion">
-                  <p id="tourAnswer" aria-live="polite"></p>
-                  <span id="tourNote">탐색 시간과 토큰은 시뮬레이션 추정치입니다.</span>
+            <p class="hero-lead">
+              공개 웹사이트 주소만 입력하면 5대 기준 100점 성적표로 AI 검색 친화성을 진단하고, AI 전용 데이터 위키를 즉시 만들어 비교합니다.
+            </p>
+            <form id="heroForm" class="hero-form" novalidate>
+              <div class="hero-input-row">
+                <div class="hero-url-box" data-icon="globe" data-size="20">
+                  <input
+                    id="heroUrl"
+                    type="text"
+                    inputmode="url"
+                    aria-label="진단할 웹사이트 주소"
+                    placeholder="https://example.com 주소를 입력하세요"
+                    maxlength="4096"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
                 </div>
-                <button id="tourDetails">
-                  상세 분석 보기 <i data-icon="arrow-right" data-size="16"></i>
+                <button type="submit" id="heroSubmit" class="action hero-submit">
+                  무료 AI 진단 &amp; 위키 생성<i data-icon="arrow-right" data-size="18"></i>
                 </button>
               </div>
-            </div>
-            <div class="tour-end">
-              <button class="action" data-lab>
-                가상 고객 실험하기<i data-icon="users" data-size="17"></i>
-              </button>
-              <button data-start class="action">
-                다른 페이지 분석하기<i data-icon="arrow-right" data-size="17"></i>
-              </button>
-            </div>
+              <div class="hero-presets" role="group" aria-label="바로 체험 예시">
+                <span class="hero-presets-label">바로 체험</span>
+                <div id="heroPresetChips" class="hero-preset-chips"></div>
+              </div>
+              <details id="heroAdvanced" class="hero-adv">
+                <summary>고급 설정 <span>하위 페이지 수집 · AI 웹 검색 · 두 주소 비교</span></summary>
+                <div class="hero-adv-body">
+                  <label class="hero-check">
+                    <input type="checkbox" id="heroSubpages" checked />
+                    <span>같은 사이트 안내 하위 페이지 함께 읽기 <small>최대 3곳 · 자동 탐색 · 페이지 간 수치 충돌 점검</small></span>
+                  </label>
+                  <div class="hero-research-wrap">
+                    <label class="hero-check">
+                      <input type="checkbox" id="heroResearch" />
+                      <span>AI 웹 검색으로 외부 정보·질문 보강 <small>Claude Haiku 5.5 · 약 30초 · 선택</small></span>
+                    </label>
+                    <p id="heroServerNote" class="hero-adv-note" hidden>
+                      업체 이름, 주소, 정리한 본문 일부를 서버를 거쳐 Anthropic에 보냅니다. Claude Haiku 5.5가 웹을 검색하며 최대 2분 걸립니다.
+                    </p>
+                    <div id="heroKeyRow" class="hero-adv-field" hidden>
+                      <input
+                        id="heroKey"
+                        type="password"
+                        aria-label="Anthropic API 키"
+                        placeholder="Anthropic API 키 입력 (저장되지 않음)"
+                        autocomplete="new-password"
+                        spellcheck="false"
+                      />
+                    </div>
+                  </div>
+                  <div class="hero-adv-grid">
+                    <label class="hero-adv-field">
+                      <span>비교할 B 주소 직접 지정 <small>선택 · 비우면 AI 위키 자동 생성</small></span>
+                      <input
+                        id="heroPair"
+                        type="text"
+                        inputmode="url"
+                        placeholder="https://example.com/wiki"
+                        maxlength="4096"
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                    </label>
+                    <label class="hero-adv-field">
+                      <span>참고할 공개 페이지 직접 넣기 <small>한 줄에 하나, 최대 3개</small></span>
+                      <textarea
+                        id="heroSources"
+                        rows="2"
+                        maxlength="6000"
+                        placeholder="https://example.com/faq"
+                        autocomplete="off"
+                        spellcheck="false"
+                      ></textarea>
+                    </label>
+                  </div>
+                </div>
+              </details>
+              <div id="heroStatus" class="hero-status" role="status" hidden>
+                <span id="heroStatusText"></span>
+                <button type="button" id="heroCancel">수집 중단</button>
+              </div>
+              <div id="heroError" class="hero-error" role="alert" hidden></div>
+            </form>
+            <p class="hero-privacy">
+              로그인 없이 볼 수 있는 공개 주소만 입력하세요 · 원본 사이트는 변경되지 않습니다 ·
+              <button type="button" class="hero-inline-link" data-how>측정 기준 보기</button>
+            </p>
           </div>
         </section>
+        <section id="simpleResult" aria-labelledby="simpleResultTitle"></section>
         <section id="faq" aria-labelledby="faqTitle">
           <h2 id="faqTitle">자주 묻는 질문</h2>
           <details name="questions">
@@ -308,10 +293,10 @@
             </p>
           </details>
           <details name="questions">
-            <summary>분석 결과를 공유할 수 있나요?</summary>
+            <summary>분석 결과를 저장하거나 공유할 수 있나요?</summary>
             <p>
-              비교 화면에서 ‘상세 분석 보기’를 누른 뒤, 상단의 ‘리포트’에서 PDF로 인쇄하거나 JSON 파일을
-              저장할 수 있습니다.
+              진단 결과 화면에서 ‘진단 리포트 PDF 저장’이나 ‘AI 위키 HTML 저장’을 바로 누를 수 있고, 개발자용
+              dataset.json · llms.txt · JSON-LD 파일도 함께 내려받을 수 있습니다.
             </p>
           </details>
         </section>
@@ -322,7 +307,9 @@
             ><img src="./assets/logo.svg?v=lens6" alt="" width="27" height="27" />Lenswalk</a
           >
           <span>WebforAI · (주)AI오투오</span>
-          <button id="toolsLink">분석 도구 열기 <i data-icon="arrow-up-right" data-size="15"></i></button>
+          <button id="toolsLink">전문가 분석 도구 <i data-icon="arrow-up-right" data-size="15"></i></button>
+          <button data-lab id="labLink">AI 실험실</button>
+          <button data-how>측정 기준</button>
           <button data-contact>진단 문의</button>
         </div>
       </footer>

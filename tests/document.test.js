@@ -7,7 +7,8 @@ import { parseDocument } from '../js/engine/parser.js?v=lens6';
 import { optimizeForWebforAI } from '../js/engine/optimizer.js?v=lens6';
 import { runAgentSide } from '../js/engine/agent.js?v=lens6';
 import { buildDataset, buildPage } from '../js/engine/page.js?v=lens6';
-import { mentions } from '../js/engine/external.js?v=lens6';
+import { detectInternalConflicts, mentions } from '../js/engine/external.js?v=lens6';
+import { computeScorecard, gradeFor } from '../js/engine/scorecard.js?v=lens6';
 import { discoverSubpages, pagesFromFindings, sourceList } from '../js/engine/gather.js?v=lens6';
 import { readFindings, research } from '../js/engine/research.js?v=lens6';
 import { describeQuestionPipeline, suggestQuestions } from '../js/engine/questions.js?v=lens6';
@@ -487,4 +488,117 @@ test('parseRobotsTxt and probeSiteCrawlers audit AI bots and reject HTML soft-40
 test('tokenizer model lineup uses Claude Haiku 5.5 and modern models', () => {
   assert.ok(TOKEN_MODELS.some((m) => m.name.includes('Haiku 5.5')));
   assert.ok(!TOKEN_MODELS.some((m) => /Sonnet|GPT-4 Turbo/i.test(m.name)));
+});
+
+test('detectInternalConflicts catches intra-site transit, scale, hours, and policy conflicts without false positives', () => {
+  // 1. Josun Palace real subpage transit conflicts (location.do vs faq.do)
+  const palace = page('# 조선 팰리스\n- 주소 · 서울시 강남구 테헤란로 231\n- 전화 · 02-727-7200', {
+    url: 'https://jpg.josunhotel.com/main.do',
+    checkedAt: '2026-12-22',
+    external: preparedPages('https://jpg.josunhotel.com/main.do'),
+  });
+  const { docB: palaceB } = optimizeForWebforAI(palace, parseDocument(palace));
+  assert.equal(palaceB.internalConflicts.length, 2);
+  assert.ok(palaceB.internalConflicts.some((c) => c.subject === '역삼역 도보 시간' && /10분/.test(c.summary) && /5분/.test(c.summary)));
+  assert.ok(palaceB.internalConflicts.some((c) => c.subject === '선릉역 도보 시간' && /15분/.test(c.summary) && /7분/.test(c.summary)));
+  assert.match(buildPage(palaceB), /내부 페이지 수치 충돌 2건/);
+  assert.equal(buildDataset(palaceB).counts.internalConflicts, 2);
+
+  // 2. Apartment pre-sale Q&A district scale mismatch without colliding with complex or general-sale totals
+  const aptConflicts = detectInternalConflicts(
+    [
+      { text: '총 세대수 · 3,404세대 (일반분양 2,334세대)', label: '' },
+      { text: '점심 · 11:30-14:30 / 저녁 · 17:30-21:30', label: '' },
+    ],
+    [
+      {
+        text: 'Q2. 도마·변동지구는 약 2만 2천 세대, 존치지역 포함 약 3만 2천 세대 규모입니다.',
+        source: { url: 'https://apt.example.kr/qa', title: '공식 Q&A', same: true },
+      },
+      {
+        text: 'Q9. 도마·변동지구 약 2만 8천 세대 규모의 미니신도시입니다.',
+        source: { url: 'https://apt.example.kr/qa', title: '공식 Q&A', same: true },
+      },
+    ],
+    'https://apt.example.kr/',
+  );
+  assert.equal(aptConflicts.length, 1);
+  assert.equal(aptConflicts[0].kind, 'scale');
+  assert.equal(aptConflicts[0].subject, '사업지구 계획 세대수');
+  assert.match(aptConflicts[0].summary, /22,000세대.*28,000세대/);
+
+  // 3. Cross-subpage check-in & parking policy contradictions (while ignoring late-checkout surcharge rows)
+  const resortConflicts = detectInternalConflicts(
+    [
+      { text: '체크인 · 15:00부터', label: '' },
+      { text: '레이트 체크아웃 추가 요금 · 18:00 이후 100%', label: '' },
+      { text: '주차 · 투숙객 주차장 무료', label: '' },
+    ],
+    [
+      {
+        text: '체크인 · 16:00 이후 입실 가능합니다.',
+        source: { url: 'https://resort.example.kr/faq', title: 'FAQ', same: true },
+      },
+      {
+        text: '주차장 이용은 투숙객 유료로 운영됩니다.',
+        source: { url: 'https://resort.example.kr/faq', title: 'FAQ', same: true },
+      },
+    ],
+    'https://resort.example.kr/',
+  );
+  assert.ok(resortConflicts.some((c) => c.kind === 'hours' && c.subject === '체크인 시각'));
+  assert.ok(resortConflicts.some((c) => c.kind === 'policy' && c.subject === '주차 요금 정책'));
+});
+
+test('computeScorecard produces 5-pillar 100pt grades, penalizes blocked bots and conflicts, and scores B higher', () => {
+  const blocked = parseRobotsTxt('User-agent: *\nDisallow: /', '/TricenXi');
+  const docA = page(
+    '# 트리센자이더샵힐스테이트\n- 위치 · 대전광역시 서구 변동 9-4번지 일원\n- 총 세대수 · 3,404세대 (일반분양 2,334세대)\n- 분양문의 · 1833-2527',
+    {
+      url: 'https://xi.co.kr/TricenXi',
+      size: 52000,
+      crawler: { ...blocked, hasLlms: false, hasSitemap: false },
+      external: [
+        {
+          url: 'https://xi.co.kr/tricenxi/qa',
+          title: '공식 Q&A',
+          checkedAt: '2026-12-22',
+          text: '도마·변동지구 규모 안내',
+          passages: [
+            { text: 'Q2. 도마·변동지구는 약 2만 2천 세대, 존치지역 포함 약 3만 2천 세대 규모입니다.', rank: 2 },
+            { text: 'Q9. 도마·변동지구 약 2만 8천 세대 규모의 미니신도시입니다.', rank: 2 },
+          ],
+        },
+      ],
+    },
+  );
+  const parsedA = parseDocument(docA);
+  const factsA = extractMachineFacts(parsedA);
+  const { docB, parsedB, profile } = optimizeForWebforAI(docA, parsedA);
+  const factsB = extractMachineFacts(parsedB);
+  const audit = auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB });
+  const sc = computeScorecard({ docA, parsedA, factsA, docB, parsedB, factsB, profile, audit });
+
+  assert.equal(sc.pillars.length, 5);
+  assert.equal(
+    sc.pillars.reduce((s, p) => s + p.max, 0),
+    100,
+  );
+  assert.equal(
+    sc.pillars.reduce((s, p) => s + p.aScore, 0),
+    sc.totalA,
+  );
+  assert.equal(
+    sc.pillars.reduce((s, p) => s + p.bScore, 0),
+    sc.totalB,
+  );
+  assert.equal(sc.pillars.find((p) => p.id === 'crawler').aScore, 0);
+  assert.equal(sc.internalConflicts.length, 1);
+  assert.ok(sc.totalB > sc.totalA);
+  assert.equal(gradeFor(90).letter, 'A');
+  assert.equal(gradeFor(75).letter, 'B');
+  assert.equal(gradeFor(55).letter, 'C');
+  assert.equal(gradeFor(30).letter, 'D');
+  assert.ok(sc.topIssues.some((i) => /robots\.txt/.test(i.title)));
+  assert.ok(sc.topIssues.some((i) => /수치 충돌/.test(i.title)));
 });
