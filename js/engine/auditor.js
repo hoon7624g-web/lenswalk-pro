@@ -86,12 +86,12 @@ function inspectJsonLdCompleteness(telemetry) {
     };
   }
   const hasPrimary = nodes.some((n) =>
-    /Restaurant|Hotel|MedicalClinic|Dentist|TouristTrip|TouristAttraction|LocalBusiness|Product|Organization/i.test(
+    /Restaurant|Hotel|ApartmentComplex|MedicalClinic|Dentist|TouristTrip|TouristAttraction|LocalBusiness|Product|Organization/i.test(
       String(n['@type']),
     ),
   );
   const primaryEntity = nodes.find((n) =>
-    /Restaurant|Hotel|Resort|LodgingBusiness|MedicalClinic|Dentist|TouristTrip|TouristAttraction|LocalBusiness|Product/i.test(
+    /Restaurant|Hotel|Resort|LodgingBusiness|ApartmentComplex|MedicalClinic|Dentist|TouristTrip|TouristAttraction|LocalBusiness|Product/i.test(
       String(n['@type']),
     ),
   );

@@ -27,7 +27,7 @@ const CONFLICT_TOPICS = [
 function detectConflict(text, ownLines, ownPhones, profile, source) {
   if (source.same) return null;
   if (profile.directPhone && phonesIn(text).some((n) => !ownPhones.has(n))) {
-    return { kind: 'phone', note: '기존 페이지에 없는 번호' };
+    return { scope: 'external', kind: 'phone', note: '기존 페이지에 없는 번호' };
   }
   const normExt = to24h(text);
   const extClocks = [...new Set(normExt.match(CLOCKS) || [])];
@@ -40,13 +40,13 @@ function detectConflict(text, ownLines, ownPhones, profile, source) {
     if (topic.kind.includes('hours') && extClocks.length) {
       const ownClocks = new Set(ownJoined.match(CLOCKS) || []);
       if (ownClocks.size && extClocks.some((c) => !ownClocks.has(c))) {
-        return { kind: 'hours', note: '공식 페이지 시간과 상충 · 공식 우선' };
+        return { scope: 'external', kind: 'hours', note: '공식 페이지 시간과 상충 · 공식 우선' };
       }
     }
     if (topic.kind.includes('price') && extPrices.length) {
       const ownPrices = new Set((ownJoined.match(PRICES) || []).map((v) => v.replace(/\s+/g, '')));
       if (ownPrices.size && extPrices.some((v) => !ownPrices.has(v))) {
-        return { kind: 'price', note: '공식 페이지 요금과 상충 · 공식 우선' };
+        return { scope: 'external', kind: 'price', note: '공식 페이지 요금과 상충 · 공식 우선' };
       }
     }
     if (topic.kind.includes('policy')) {
@@ -55,17 +55,224 @@ function detectConflict(text, ownLines, ownPhones, profile, source) {
       const ownAllow = /가능|허용|무료/.test(ownJoined) && !ownDeny;
       const extAllow = /가능|허용|무료/.test(text) && !extDeny;
       if ((ownDeny && extAllow) || (ownAllow && extDeny)) {
-        return { kind: 'policy', note: '공식 페이지 규정과 상충 · 공식 우선' };
+        return { scope: 'external', kind: 'policy', note: '공식 페이지 규정과 상충 · 공식 우선' };
       }
       if (/무료/.test(ownJoined) && /유료/.test(text)) {
-        return { kind: 'policy', note: '공식 페이지 규정과 상충 · 공식 우선' };
+        return { scope: 'external', kind: 'policy', note: '공식 페이지 규정과 상충 · 공식 우선' };
       }
       if (/유료/.test(ownJoined) && /무료/.test(text)) {
-        return { kind: 'policy', note: '공식 페이지 규정과 상충 · 공식 우선' };
+        return { scope: 'external', kind: 'policy', note: '공식 페이지 규정과 상충 · 공식 우선' };
       }
     }
   }
   return null;
+}
+
+const SHORT_PATH = (url, title = '', mainUrl = '') => {
+  if (title) return title;
+  if (url && url === mainUrl) return '메인 페이지';
+  try {
+    const p = new URL(url).pathname;
+    return p && p !== '/' ? p : hostOf(url) || '공식 페이지';
+  } catch {
+    return url || '공식 페이지';
+  }
+};
+
+const CONFLICT_META_NOTE = /(?:페이지|안내)마다|서로\s*다릅니다|다릅니다|상이합니다|충돌/;
+const TRANSIT_WALK = /([가-힣A-Za-z0-9]{2,10}역)[^.\n,;]{0,36}?(?:도보|걸어서)\s*(?:약\s*)?(\d{1,2})\s*분(?!\s*[~–-]\s*\d)/g;
+const SCALE_MAN = /(\d{1,2})\s*만\s*(?:(\d{1,2})\s*천)?\s*여?\s*세대/g;
+const SCALE_NUM = /(\d{1,2},\d{3}|\d{4,5})\s*세대/g;
+
+// Detect numeric and policy conflicts across official same-site pages (e.g., walking minutes
+// between /location and /faq, check-in/out times across subpages, or household scale figures).
+export function detectInternalConflicts(mainItems = [], siteItems = [], mainUrl = '') {
+  const records = [];
+  for (const item of mainItems) {
+    const text = item.qa ? `${item.qa.q} ${item.qa.a}` : (item.label ? item.label + ' · ' : '') + item.text;
+    records.push({ text, url: mainUrl, title: '메인 페이지', isQa: Boolean(item.qa) });
+  }
+  for (const item of siteItems) {
+    if (!item.source?.same) continue;
+    const text = item.qa ? `${item.qa.q} ${item.qa.a}` : (item.label ? item.label + ' · ' : '') + item.text;
+    records.push({
+      text,
+      url: item.source.url || mainUrl,
+      title: item.source.title || '',
+      isQa: Boolean(item.qa),
+    });
+  }
+
+  const out = [];
+
+  // 1. Transit station walking minutes (e.g., 역삼역 도보 10분 vs 5분)
+  const transitMap = new Map();
+  for (const rec of records) {
+    if (rec.isQa && CONFLICT_META_NOTE.test(rec.text)) continue;
+    TRANSIT_WALK.lastIndex = 0;
+    for (const m of rec.text.matchAll(TRANSIT_WALK)) {
+      const station = m[1];
+      const mins = Number(m[2]);
+      if (!mins || mins > 90) continue;
+      const bucket = transitMap.get(station) || new Map();
+      const valKey = `${mins}분`;
+      if (!bucket.has(valKey)) {
+        bucket.set(valKey, {
+          value: valKey,
+          num: mins,
+          label: SHORT_PATH(rec.url, rec.title, mainUrl),
+          url: rec.url,
+          text: rec.text,
+        });
+      }
+      transitMap.set(station, bucket);
+    }
+  }
+  for (const [station, map] of transitMap) {
+    const vals = [...map.values()].sort((a, b) => b.num - a.num);
+    if (vals.length >= 2) {
+      out.push({
+        scope: 'internal',
+        kind: 'transit',
+        subject: `${station} 도보 시간`,
+        note: '같은 사이트 페이지 간 수치 충돌',
+        summary: `${station} 도보 시간: ${vals.map((v) => `${v.label} (${v.value})`).join(' vs ')}`,
+        values: vals.map(({ value, label, url, text }) => ({ value, label, url, text })),
+      });
+    }
+  }
+
+  // 2. Check-in / Check-out standard hours across different official URLs
+  for (const [key, label, re] of [
+    ['checkin', '체크인 시각', /(?:체크인|입실)\s*[:·]?\s*(?:오전\s*|오후\s*)?(\d{1,2}:\d{2}|\d{1,2}\s*시(?:\s*\d{1,2}분)?)/],
+    ['checkout', '체크아웃 시각', /(?:체크아웃|퇴실)\s*[:·]?\s*(?:오전\s*|오후\s*)?(\d{1,2}:\d{2}|\d{1,2}\s*시(?:\s*\d{1,2}분)?)/],
+  ]) {
+    const seen = new Map();
+    for (const rec of records) {
+      if (rec.isQa && CONFLICT_META_NOTE.test(rec.text)) continue;
+      if (/연장|레이트|얼리|추가\s*요금|패키지|프로모션/.test(rec.text)) continue;
+      const norm = to24h(rec.text);
+      const m = norm.match(re);
+      if (!m) continue;
+      const clock = (to24h(m[1]).match(CLOCKS) || [])[0];
+      if (!clock) continue;
+      if (!seen.has(clock)) {
+        seen.set(clock, { value: clock, label: SHORT_PATH(rec.url, rec.title, mainUrl), url: rec.url, text: rec.text });
+      }
+    }
+    const vals = [...seen.values()];
+    const distinctUrls = new Set(vals.map((v) => v.url));
+    if (vals.length >= 2 && distinctUrls.size >= 2) {
+      out.push({
+        scope: 'internal',
+        kind: 'hours',
+        subject: label,
+        note: '같은 사이트 페이지 간 운영 시각 충돌',
+        summary: `${label}: ${vals.map((v) => `${v.label} (${v.value})`).join(' vs ')}`,
+        values: vals,
+      });
+    }
+  }
+
+  // 3. Household / district scale counts (e.g., 도마·변동지구 약 2만 2천 세대 vs 약 2만 8천 세대)
+  const scaleBuckets = new Map();
+  const addScale = (bucketName, num, display, rec) => {
+    const map = scaleBuckets.get(bucketName) || new Map();
+    if (!map.has(num)) {
+      map.set(num, { value: display, num, label: SHORT_PATH(rec.url, rec.title, mainUrl), url: rec.url, text: rec.text });
+    }
+    scaleBuckets.set(bucketName, map);
+  };
+  const classifyScale = (before) => {
+    if (/존치|포함\s*약?$/.test(before)) return null;
+    if (/일반\s*분양/.test(before)) return '일반분양 세대수';
+    if (/지구|구역|뉴타운|재정비|신도시/.test(before)) return '사업지구 계획 세대수';
+    if (/(?:총|전체|단지)\s*세대|총\s*$/.test(before)) return '단지 총 세대수';
+    return null;
+  };
+  for (const rec of records) {
+    if (CONFLICT_META_NOTE.test(rec.text)) continue;
+    SCALE_MAN.lastIndex = 0;
+    for (const m of rec.text.matchAll(SCALE_MAN)) {
+      const before = rec.text.slice(Math.max(0, m.index - 32), m.index);
+      const bucket = classifyScale(before);
+      if (!bucket) continue;
+      const num = Number(m[1]) * 10000 + Number(m[2] || 0) * 1000;
+      addScale(bucket, num, num.toLocaleString('ko-KR') + '세대', rec);
+    }
+    SCALE_NUM.lastIndex = 0;
+    for (const m of rec.text.matchAll(SCALE_NUM)) {
+      const before = rec.text.slice(Math.max(0, m.index - 28), m.index);
+      const bucket = classifyScale(before);
+      if (!bucket) continue;
+      const num = Number(m[1].replace(/,/g, ''));
+      if (num < 100) continue;
+      addScale(bucket, num, num.toLocaleString('ko-KR') + '세대', rec);
+    }
+  }
+  for (const [bucket, map] of scaleBuckets) {
+    const vals = [...map.values()].sort((a, b) => a.num - b.num);
+    if (vals.length >= 2) {
+      const spread = (vals.at(-1).num - vals[0].num) / Math.max(1, vals[0].num);
+      if (spread >= 0.05) {
+        out.push({
+          scope: 'internal',
+          kind: 'scale',
+          subject: bucket,
+          note: '같은 사이트 내 규모 수치 불일치',
+          summary: `${bucket}: ${vals.map((v) => `${v.value} (${v.label})`).join(' vs ')}`,
+          values: vals.map(({ value, label, url, text }) => ({ value, label, url, text })),
+        });
+      }
+    }
+  }
+
+  // 4. Policy contradiction across different official URLs (parking free vs paid, pet allow vs deny)
+  for (const [subject, topicRe, skipRe, posRe, negRe, posLabel, negLabel] of [
+    [
+      '주차 요금 정책',
+      /주차(?:장|요금|비)?/,
+      /발렛|외부|초과|시간당|추가|방문객|식당|레스토랑|델리/,
+      /무료/,
+      /유료/,
+      '무료',
+      '유료',
+    ],
+    [
+      '반려동물 정책',
+      /반려동물|반려견|애완/,
+      /안내견|보조견|전용\s*객실|가능한\s*객실/,
+      /가능|허용/,
+      /불가|금지/,
+      '동반 가능',
+      '동반 불가',
+    ],
+  ]) {
+    let pos = null;
+    let neg = null;
+    for (const rec of records) {
+      if (rec.isQa && CONFLICT_META_NOTE.test(rec.text)) continue;
+      if (!topicRe.test(rec.text) || skipRe.test(rec.text)) continue;
+      const hasPos = posRe.test(rec.text);
+      const hasNeg = negRe.test(rec.text);
+      if (hasPos && !hasNeg && !pos)
+        pos = { value: posLabel, label: SHORT_PATH(rec.url, rec.title, mainUrl), url: rec.url, text: rec.text };
+      if (hasNeg && !hasPos && !neg)
+        neg = { value: negLabel, label: SHORT_PATH(rec.url, rec.title, mainUrl), url: rec.url, text: rec.text };
+    }
+    if (pos && neg && pos.url !== neg.url) {
+      out.push({
+        scope: 'internal',
+        kind: 'policy',
+        subject,
+        note: '같은 사이트 페이지 간 규정 충돌',
+        summary: `${subject}: ${pos.label} (${pos.value}) vs ${neg.label} (${neg.value})`,
+        values: [pos, neg],
+      });
+    }
+  }
+
+  return out;
 }
 
 export const hostOf = (url) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, '') : '');

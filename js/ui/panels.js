@@ -227,6 +227,21 @@ function renderWebforAITabs({
       sheet.appendChild(faq);
     }
 
+    if (docB.internalConflicts?.length && !docB.supplied) {
+      const box = document.createElement('div');
+      box.className = 'faq-clean conflict-clean';
+      box.innerHTML = `<div class="faq-clean-label">같은 사이트 내부 수치 충돌 감지 (${docB.internalConflicts.length}건 · 원문 정비 필요)</div>`;
+      for (const c of docB.internalConflicts.slice(0, 6)) {
+        const item = document.createElement('div');
+        item.className = 'faq-row';
+        item.innerHTML = `<div class="fq conflict-q"></div><div class="fa"></div>`;
+        item.querySelector('.fq').textContent = `${c.subject} · ${c.note}`;
+        item.querySelector('.fa').textContent = c.values.map((v) => `${v.label}: ${v.value}`).join('  vs  ');
+        box.appendChild(item);
+      }
+      sheet.appendChild(box);
+    }
+
     if (docB.conflicts?.length && !docB.supplied) {
       const box = document.createElement('div');
       box.className = 'faq-clean conflict-clean';

@@ -11,8 +11,10 @@ import { buildDataset, buildPage } from './engine/page.js?v=lens6';
 import { describeQuestionPipeline, ORIGINS, suggestQuestions } from './engine/questions.js?v=lens6';
 import { analyzeTokens } from './engine/tokenizer.js?v=lens6';
 import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens6';
+import { computeScorecard } from './engine/scorecard.js?v=lens6';
 import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens6';
 import { renderDualPanels } from './ui/panels.js?v=lens6';
+import { renderSimpleReport } from './ui/simple-report.js?v=lens6';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -26,10 +28,7 @@ import { DemoDirector } from './ui/demo.js?v=lens6';
 const $ = (id) => document.getElementById(id);
 
 import { icon, mountIcons } from './ui/icons.js?v=lens6';
-import { iris } from './ui/iris.js?v=lens6';
-import { mountFilm } from './ui/film.js?v=lens6';
 import { createLab } from './ui/lab.js?v=lens6';
-import { createTour } from './ui/tour.js?v=lens6';
 import { createWalkthrough, walkthroughFor } from './ui/walkthrough.js?v=lens6';
 const MODE_META = {
   cockpit: [
@@ -66,7 +65,7 @@ function readInitialMode() {
 
 const state = {
   mode: readInitialMode(),
-  presetId: 'hongyuan',
+  presetId: 'palace',
   isLive: false,
   docA: null,
   parsedA: null,
@@ -79,9 +78,16 @@ const state = {
   profile: null,
   tokens: null,
   audit: null,
+  scorecard: null,
   scenes: null,
+  liveNotes: [],
   batchResults: null,
   abortCtrl: null,
+  simpleUi: {
+    bTab: 'wiki',
+    codeKind: 'jsonld',
+    sceneIdx: 0,
+  },
   uiState: {
     bTab: 'card',
     sceneIndex: 0,
@@ -215,6 +221,18 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
 
   const tokens = analyzeTokens({ docA, parsedA, docB, parsedB, agentA, agentB, task, scenes });
   const audit = auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB, profile });
+  const scorecard = computeScorecard({
+    docA,
+    parsedA,
+    factsA,
+    docB,
+    parsedB,
+    factsB,
+    profile,
+    audit,
+    scenes,
+    preset,
+  });
 
   Object.assign(state, {
     docA,
@@ -228,6 +246,7 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     profile,
     tokens,
     audit,
+    scorecard,
     scenes,
     batchResults: null,
   });
@@ -241,8 +260,10 @@ function loadPreset(presetId) {
   $('fetchNotice').hidden = true;
   state.presetId = preset.id;
   state.isLive = false;
+  state.liveNotes = [];
   state.captureIssue = null;
   state.documentOnly = false;
+  state.simpleUi = { bTab: 'wiki', codeKind: 'jsonld', sceneIdx: 0 };
   state.uiState.sceneIndex = 0;
   state.uiState.itemIndex = -1;
   state.uiState.factCategory = '';
@@ -898,6 +919,8 @@ function renderPanelsAndAnalytics(panelsOnly = false, holdB = false) {
 }
 
 function renderAll() {
+  renderHeroPresets();
+  if (!$('publicView').hidden && $('lab').hidden) renderSimpleView();
   if ($('detailView').hidden) return;
   renderDemoBanner();
   renderPanelsAndAnalytics(false);
@@ -1024,7 +1047,13 @@ $('exportAllBtn').onclick = () => {
       burialB: state.factsB.firstCoreFactRow,
       auditScoreA: state.audit.overallA,
       auditScoreB: state.audit.overallB,
+      scorecardA: state.scorecard?.totalA ?? null,
+      scorecardB: state.scorecard?.totalB ?? null,
+      gradeA: state.scorecard?.gradeA?.letter ?? null,
+      gradeB: state.scorecard?.gradeB?.letter ?? null,
+      internalConflicts: state.docB.internalConflicts || [],
     },
+    scorecard: state.scorecard,
     tokens: state.tokens.perModel,
     monthlyCostEstimate: {
       visits: state.uiState.monthlyVisits,
@@ -1091,39 +1120,101 @@ function applyDocument(docA, suppliedDocB, task, shot) {
   renderQuickQuestions(null);
   renderAll();
 }
-// Landing page and report routes share the current document in memory only.
-const tour = createTour(
-  state,
-  PRESETS,
-  runExample,
-  () => openDetail('cockpit', true, true),
-  retryTourCapture,
-);
-async function retryTourCapture() {
-  if (state.abortCtrl) return;
-  tour.pause();
-  const ctrl = new AbortController();
-  state.abortCtrl = ctrl;
-  try {
-    const shot = await captureWebsite(state.docA.url, ctrl.signal);
-    ctrl.signal.throwIfAborted();
-    if (!shot.scenes) throw new Error(shot.error || '화면 캡처를 지원하지 않는 문서입니다.');
-    state.captureIssue = null;
-    state.scenes = shot.scenes;
-    state.batchResults = null;
-    rerunQuestionOnly(state.agentA.task);
-    launchTour(false, true);
-  } finally {
-    if (state.abortCtrl === ctrl) state.abortCtrl = null;
+// Curated 4 one-click presets shown directly below the hero URL input
+const HERO_PRESETS = [
+  ['palace', 'bed-double', '조선 팰리스 서울 강남'],
+  ['hongyuan', 'utensils', '더 그레이트 홍연'],
+  ['dental', 'stethoscope', '서울탑플란트치과'],
+  ['gunsan', 'landmark', '군산 근대역사박물관'],
+];
+
+function renderHeroPresets() {
+  const wrap = $('heroPresetChips');
+  if (!wrap) return;
+  wrap.replaceChildren();
+  for (const [id, sym, label] of HERO_PRESETS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'hero-preset-chip' + (!state.isLive && state.presetId === id ? ' active' : '');
+    btn.innerHTML = icon(sym, 14) + label;
+    btn.setAttribute('aria-pressed', String(!state.isLive && state.presetId === id));
+    btn.onclick = () => runExample(id, true, true);
+    wrap.appendChild(btn);
   }
 }
+
+function renderSimpleView() {
+  const mount = $('simpleResult');
+  if (!mount || !state.docA || !state.docB || !state.scorecard) return;
+  const preset = !state.isLive ? PRESETS.find((p) => p.id === state.presetId) || null : null;
+  const host = hostOf(state.docA.url) || 'site';
+  const node = renderSimpleReport(state, preset, {
+    onAskQuestion: (q) => rerunQuestionOnly(q),
+    onBTabChange: (tab) => {
+      state.simpleUi.bTab = tab;
+      renderSimpleView();
+    },
+    onCodeKindChange: (kind) => {
+      state.simpleUi.codeKind = kind;
+      renderSimpleView();
+    },
+    onSceneChange: (idx) => {
+      state.simpleUi.sceneIdx = Math.max(0, Math.min((state.scenes?.length || 1) - 1, idx));
+      renderSimpleView();
+    },
+    onCaptureLive: async () => {
+      if (state.abortCtrl) return;
+      const ctrl = new AbortController();
+      state.abortCtrl = ctrl;
+      try {
+        const shot = await captureWebsite(state.docA.url, ctrl.signal);
+        ctrl.signal.throwIfAborted();
+        if (!shot.scenes) throw new Error(shot.error || '화면 캡처를 지원하지 않는 문서입니다.');
+        state.captureIssue = null;
+        state.scenes = shot.scenes;
+        state.simpleUi.sceneIdx = 0;
+        rerunQuestionOnly(state.agentA.task);
+      } catch (e) {
+        if (!ctrl.signal.aborted) showHeroError(e.message);
+      } finally {
+        if (state.abortCtrl === ctrl) state.abortCtrl = null;
+      }
+    },
+    onInspect: (armIndex, rowId, view) => openInspector(armIndex, rowId, view),
+    onDownloadHtml: () =>
+      downloadText('webforai-' + host + '.html', buildPage(state.docB), 'text/html;charset=utf-8'),
+    onDownloadDataset: () =>
+      downloadText(
+        'webforai-' + host + '-dataset.json',
+        JSON.stringify(buildDataset(state.docB), null, 2),
+        'application/json;charset=utf-8',
+      ),
+    onDownloadLlms: () => downloadText('llms-' + host + '.txt', state.docB.llmsTxt || '', 'text/plain;charset=utf-8'),
+    onDownloadJsonLd: () =>
+      downloadText('schema-' + host + '.jsonld', state.docB.jsonLdString || '', 'application/ld+json;charset=utf-8'),
+    onDownloadFullJson: () => $('exportAllBtn').click(),
+    onDownloadRaw: (file, text) => downloadText(file, text, 'text/plain;charset=utf-8'),
+    onPrint: () => window.print(),
+    onOpenContact: () => $('contactModal').showModal(),
+    onOpenExpert: () => openDetail('cockpit', true, true),
+    onOpenLab: () => openLab(true, 'tests'),
+    onOpenGuide: () => $('guideModal').showModal(),
+  });
+  mount.replaceChildren(node);
+}
+
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const entry = $('entry');
 let pending = null;
-let routeTimer;
+let heroPending = null;
+
 function scrollToView(node) {
-  node.scrollIntoView({ block: 'start', behavior: reduced.matches ? 'instant' : 'smooth' });
+  if (!node) return;
+  const header = document.querySelector('.topline')?.offsetHeight || 0;
+  const y = node.getBoundingClientRect().top + window.scrollY - header - 12;
+  window.scrollTo({ top: Math.max(0, y), behavior: reduced.matches ? 'instant' : 'smooth' });
 }
+
 function moveTo(hash = '', mode = '') {
   const url = new URL(location.href);
   if (mode) url.searchParams.set('mode', mode);
@@ -1137,25 +1228,25 @@ function moveTo(hash = '', mode = '') {
     }
   }
 }
+
 function showPage(detail, live = false) {
   if (!$('lab').hidden) lab.close();
-  $('labLink').removeAttribute('aria-current');
-  $('demo').hidden = false;
-  clearTimeout(routeTimer);
+  $('labLink')?.removeAttribute('aria-current');
   state.abortCtrl?.abort();
   document.body.classList.remove('theater');
   demoDirector.stop();
-  tour.stop();
   closeFrontNav();
   closeMenus();
   $('publicView').hidden = detail;
   $('detailView').hidden = !detail;
   document.body.classList.toggle('front-page', !detail);
   document.body.classList.toggle('live-page', !detail && live);
-  $('welcome').hidden = live;
-  $('faq').hidden = live;
-  if (!detail) document.title = live ? '내 사이트 분석 결과 · Lenswalk' : 'Lenswalk · AI 웹 판독 비교';
+  $('welcome').hidden = false;
+  $('simpleResult').hidden = false;
+  $('faq').hidden = false;
+  if (!detail) document.title = live ? 'AI 검색 진단 결과 · Lenswalk' : 'Lenswalk · AI 검색 진단 & 데이터 위키';
 }
+
 function showEditor(open) {
   $('analyzeForm').hidden = !open;
   $('editQuery').setAttribute('aria-expanded', open);
@@ -1163,6 +1254,7 @@ function showEditor(open) {
     icon(open ? 'chevron-down' : 'sliders-horizontal', 15) + (open ? '입력창 접기' : '분석 조건 수정');
 }
 $('editQuery').onclick = () => showEditor($('analyzeForm').hidden);
+
 function openDetail(mode, write = true, fromResult = false) {
   if (write) moveTo('', mode);
   showPage(true);
@@ -1171,52 +1263,26 @@ function openDetail(mode, write = true, fromResult = false) {
   window.scrollTo({ top: 0, behavior: 'instant' });
   $('modeHeading').focus({ preventScroll: true });
 }
-function launchTour(scroll, autoplay) {
-  tour.prepare();
-  const focus = $('tourQuestion');
-  focus.focus({ preventScroll: true });
-  if (scroll) {
-    const box = $('player').getBoundingClientRect();
-    const section = $('demo').getBoundingClientRect();
-    const header = document.querySelector('.topline').offsetHeight;
-    const top = Math.max(
-      section.top - header,
-      Math.min(box.top - header - 12, box.bottom - innerHeight + 58),
-    );
-    window.scrollBy({ top, behavior: reduced.matches ? 'instant' : 'smooth' });
-  }
-  if (autoplay) {
-    routeTimer = setTimeout(
-      () => {
-        if (
-          !entry.open &&
-          !$('publicView').hidden &&
-          !document.querySelector('dialog[open]') &&
-          $('player').dataset.state === 'idle' &&
-          $('player').getBoundingClientRect().top < innerHeight
-        )
-          tour.play();
-      },
-      scroll && !reduced.matches ? 510 : 40,
-    );
-  }
-}
-function runExample(id = 'hongyuan', autoplay = true, write = true) {
+
+function runExample(id = 'palace', scroll = true, write = true) {
   if (write) moveTo('#demo/' + id);
   showPage(false);
   loadPreset(id);
-  launchTour(true, autoplay);
+  if (scroll) scrollToView($('simpleResult'));
 }
+
 function showLanding(target = '') {
   showPage(false);
-  if (state.isLive || !state.docA) loadPreset('hongyuan');
-  tour.prepare();
+  if (!state.docA) loadPreset('palace');
+  else renderAll();
   if (target === '#faq') scrollToView($('faq'));
+  else if (target === '#result' && state.isLive) scrollToView($('simpleResult'));
   else {
     window.scrollTo({ top: 0, behavior: 'instant' });
     $('mainQuestion').focus({ preventScroll: true });
   }
 }
+
 function navigate() {
   if (entry.open) entry.close();
   const mode = new URLSearchParams(location.search).get('mode');
@@ -1225,13 +1291,15 @@ function navigate() {
   else if (Object.hasOwn(MODE_META, mode)) openDetail(mode, false);
   else if (location.hash === '#result' && state.isLive) {
     showPage(false, true);
-    launchTour(true, false);
+    renderAll();
+    scrollToView($('simpleResult'));
   } else if (location.hash.startsWith('#demo/')) {
     const id = location.hash.slice(6);
-    runExample(id, !reduced.matches && !navigator.connection?.saveData, false);
-  } else if (location.hash === '#demo') runExample(state.presetId || 'hongyuan', false, false);
+    runExample(id, true, false);
+  } else if (location.hash === '#demo') runExample(state.presetId || 'palace', true, false);
   else showLanding(location.hash);
 }
+
 function closeFrontNav() {
   $('mobileMenu').setAttribute('aria-expanded', 'false');
   $('frontNav').classList.remove('open');
@@ -1255,33 +1323,28 @@ document.querySelectorAll('[data-home], .site-header .brand').forEach(
       showLanding();
     }),
 );
-document.querySelectorAll('[data-tour]').forEach((b) => (b.onclick = () => runExample()));
+document.querySelectorAll('[data-tour]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      if (!$('lab').hidden) showPage(false);
+      if (!state.docA) loadPreset('palace');
+      scrollToView($('simpleResult'));
+    }),
+);
 $('frontNav').querySelector('a').onclick = (e) => {
   e.preventDefault();
   moveTo('#faq');
-  if (state.isLive || !$('lab').hidden) showLanding('#faq');
+  if (!$('lab').hidden) showLanding('#faq');
   else scrollToView($('faq'));
 };
-document.querySelectorAll('[data-how]').forEach(
-  (b) =>
-    (b.onclick = () => {
-      tour.pause();
-      $('guideModal').showModal();
-    }),
-);
-document.querySelectorAll('[data-contact]').forEach(
-  (b) =>
-    (b.onclick = () => {
-      tour.pause();
-      $('contactModal').showModal();
-    }),
-);
+document.querySelectorAll('[data-how]').forEach((b) => (b.onclick = () => $('guideModal').showModal()));
+document.querySelectorAll('[data-contact]').forEach((b) => (b.onclick = () => $('contactModal').showModal()));
 $('toolsLink').onclick = () => openDetail('cockpit');
 $('detailHome').onclick = () => {
   moveTo(state.isLive ? '#result' : '#demo');
   showPage(false, state.isLive);
-  launchTour(true, false);
-  tour.finish();
+  renderAll();
+  scrollToView($('simpleResult'));
 };
 $('moreMetrics').onclick = () => {
   const open = $('moreMetrics').getAttribute('aria-expanded') !== 'true';
@@ -1290,12 +1353,24 @@ $('moreMetrics').onclick = () => {
   $('extraMetrics').classList.toggle('collapsed', !open);
 };
 
+function openEntryDialog() {
+  state.abortCtrl?.abort();
+  $('entryError').hidden = true;
+  draft = null;
+  if (!state.isLive && !$('entryUrl').value) $('entryTask').value = '';
+  showStage();
+  serverSearch ??= serverReady(serverBase());
+  syncResearchOption();
+  entry.showModal();
+  $('entryUrl').focus();
+}
+
 const lab = createLab({
   state,
   presets: PRESETS,
   pick: loadPreset,
   download: downloadText,
-  submitUrl: () => document.querySelector('[data-start]').click(),
+  submitUrl: () => openEntryDialog(),
   back: (task, source) => {
     if (source && source.doc !== state.docA) {
       if (source.preset) loadPreset(source.preset);
@@ -1304,20 +1379,123 @@ const lab = createLab({
     if (task) rerunQuestionOnly(task);
     moveTo(state.isLive ? '#result' : '#demo');
     showPage(false, state.isLive);
-    launchTour(true, true);
+    renderAll();
+    scrollToView($('simpleResult'));
   },
 });
+
 function openLab(write = true, target = 'tests', caseInput) {
   if (write) moveTo(target === 'models' ? '#models' : '#lab');
   showPage(false);
-  $('welcome').hidden = $('demo').hidden = $('faq').hidden = true;
-  $('labLink').setAttribute('aria-current', 'page');
+  $('welcome').hidden = $('simpleResult').hidden = $('faq').hidden = true;
+  $('labLink')?.setAttribute('aria-current', 'page');
   document.title = 'AI 고객 실험실 · Lenswalk';
   lab.open(target, caseInput);
 }
 document
   .querySelectorAll('[data-lab]')
   .forEach((b) => (b.onclick = () => openLab(true, b.dataset.lab || 'tests')));
+
+// ─── Inline Hero Form (Zero-Modal 1-Click Diagnosis & AI Wiki Generation) ───
+function showHeroError(msg) {
+  $('heroError').textContent = msg || '';
+  $('heroError').hidden = !msg;
+}
+function showHeroStatus(msg) {
+  $('heroStatusText').textContent = msg || '';
+  $('heroStatus').hidden = !msg;
+}
+function setHeroBusy(active) {
+  for (const id of ['heroUrl', 'heroPair', 'heroSources', 'heroSubpages', 'heroResearch', 'heroKey']) {
+    if ($(id)) $(id).disabled = active;
+  }
+  $('heroSubmit').disabled = active;
+  $('heroSubmit').innerHTML = active
+    ? '진단 및 위키 생성 중…'
+    : '무료 AI 진단 &amp; 위키 생성' + icon('arrow-right', 18);
+  if (!active) showHeroStatus('');
+}
+
+let serverSearch;
+async function syncHeroResearchOption() {
+  const on = $('heroResearch').checked;
+  if (!on) {
+    $('heroServerNote').hidden = $('heroKeyRow').hidden = true;
+    $('heroKey').required = false;
+    return;
+  }
+  const ready = await (serverSearch ??= serverReady(serverBase()));
+  const stillOn = $('heroResearch').checked;
+  $('heroServerNote').hidden = !stillOn || !ready;
+  $('heroKeyRow').hidden = !stillOn || ready;
+  $('heroKey').required = stillOn && !ready;
+}
+$('heroResearch').onchange = syncHeroResearchOption;
+$('heroCancel').onclick = () => heroPending?.abort();
+
+$('heroForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (heroPending) return;
+  showHeroError('');
+  let url, other = '', urls = [];
+  try {
+    url = normalizePublicUrl($('heroUrl').value);
+    const pairRaw = $('heroPair').value.trim();
+    if (pairRaw) other = normalizePublicUrl(pairRaw);
+    if (!other) urls = sourceList($('heroSources').value, url);
+  } catch (err) {
+    showHeroError(err.message);
+    $('heroUrl').focus();
+    return;
+  }
+  const ctrl = new AbortController();
+  heroPending = ctrl;
+  setHeroBusy(true);
+  const progress = (msg) => {
+    if (heroPending === ctrl) showHeroStatus(msg);
+  };
+  try {
+    progress('공개 페이지를 읽고 AI 크롤러 설정(robots.txt)을 점검하고 있습니다…');
+    const { first, second, shot } = await collectComparison(url, other, ctrl.signal, progress);
+    const notes = second
+      ? []
+      : await addExternal(first, urls, ctrl.signal, progress, {
+          subpages: $('heroSubpages').checked,
+          doResearch: $('heroResearch').checked,
+          key: $('heroKey').value,
+        });
+    ctrl.signal.throwIfAborted();
+
+    // Pick best representative first question automatically
+    const previewDocB = second ? null : optimizeForWebforAI(first, parseDocument(first)).docB;
+    const autoQuestions = previewDocB ? suggestQuestions(previewDocB, first.proposed) : [];
+    const defaultQ = autoQuestions[0]?.q || '이 페이지의 핵심 운영 정보와 주의사항을 근거와 함께 요약해 주세요.';
+
+    state.liveNotes = notes;
+    state.simpleUi = { bTab: 'wiki', codeKind: 'jsonld', sceneIdx: 0 };
+    applyDocument(first, second, defaultQ, shot);
+    $('bUrlInput').value = second?.url || '';
+    $('bUrlRow').hidden = !second;
+    $('togglePairBtn').textContent = second ? '− B 주소 닫기' : '+ B 주소 지정';
+    $('togglePairBtn').setAttribute('aria-expanded', String(!!second));
+    $('heroKey').value = '';
+    $('heroUrl').value = url;
+    moveTo('#result');
+    showPage(false, true);
+    renderAll();
+    scrollToView($('simpleResult'));
+  } catch (err) {
+    if (heroPending !== ctrl) return;
+    showHeroError(ctrl.signal.aborted ? '수집을 중단했습니다.' : err.message);
+  } finally {
+    if (heroPending === ctrl) {
+      heroPending = null;
+      setHeroBusy(false);
+    }
+  }
+};
+
+// ─── Lab Entry Dialog (preserved cleanly for #lab custom-site tests) ───
 function updateCriteria() {
   const needed = !$('lab').hidden && !!$('entryTask').value.trim();
   $('labCriteria').hidden = !needed;
@@ -1333,8 +1511,7 @@ function updateCriteria() {
 }
 $('entryTask').addEventListener('input', updateCriteria);
 $('lxReference').addEventListener('input', updateCriteria);
-// The dialog makes document B first and asks for a question once it is ready. Comparing two
-// addresses, or adding a site to the lab, still takes the address and the question together.
+
 let draft = null;
 function entryStage() {
   if (!$('lab').hidden || !$('entrySecond').hidden) return 'direct';
@@ -1374,12 +1551,12 @@ function showDraft({ first, notes }) {
   const own = docB.entries.length;
   const site = docB.external.filter((e) => e.source.same).length;
   const hosts = [...new Set(docB.external.filter((e) => !e.source.same).map((e) => hostOf(e.source.url)))];
-  const conflicts = (docB.conflicts || []).length;
+  const conflicts = (docB.conflicts || []).length + (docB.internalConflicts || []).length;
   $('madeSummary').textContent =
     '기존 페이지 정보 ' + own + '개' +
     (site ? '  ·  같은 사이트의 다른 페이지 ' + site + '개' : '') +
     (hosts.length ? '  ·  외부 정보 ' + (docB.external.length - site) + '개 (' + hosts.join(', ') + ')' : '') +
-    (conflicts ? '  ·  상충 ' + conflicts + '건 (공식 우선)' : '');
+    (conflicts ? '  ·  충돌 ' + conflicts + '건 감지' : '');
   $('madeNotes').replaceChildren(
     ...notes.map((note) => Object.assign(document.createElement('li'), { textContent: note })),
   );
@@ -1441,8 +1618,7 @@ $('madeBack').onclick = () => {
   showStage();
   $('entryUrl').focus();
 };
-// The visitor's own key is asked for only when the server cannot search with its key.
-let serverSearch;
+
 async function syncResearchOption() {
   const on = $('entryResearch').checked;
   if (!on) {
@@ -1457,8 +1633,12 @@ async function syncResearchOption() {
   $('entryKey').required = stillOn && !ready;
 }
 $('entryResearch').onchange = syncResearchOption;
-// Outside information is an addition. If it cannot be read, the page is still made.
-async function addExternal(first, urls, signal, progress) {
+
+async function addExternal(first, urls, signal, progress, opts = null) {
+  const useSubpages = opts ? opts.subpages : Boolean($('entrySubpages')?.checked);
+  const useResearch = opts ? opts.doResearch : Boolean($('entryResearch')?.checked);
+  const apiKey = opts ? opts.key : $('entryKey').value;
+
   const parsed = parseDocument(first);
   const { docB } = optimizeForWebforAI(first, parsed);
   const { pages, skipped } = await readSources(urls, docB.profile, signal, progress);
@@ -1467,7 +1647,7 @@ async function addExternal(first, urls, signal, progress) {
   if (ready) {
     pages.unshift(...ready);
     notes.unshift(ready[0].checkedAt + '에 미리 조사한 공식 하위 페이지와 외부 출처 ' + ready.length + '곳의 정보를 더했습니다.');
-  } else if ($('entrySubpages')?.checked && first.format === 'HTML') {
+  } else if (useSubpages && first.format === 'HTML') {
     const manualSet = new Set(urls);
     const foundLinks = discoverSubpages(first.raw, first.url, 3)
       .map((x) => x.url)
@@ -1480,12 +1660,12 @@ async function addExternal(first, urls, signal, progress) {
       }
     }
   }
-  if ($('entryResearch').checked) {
+  if (useResearch) {
     try {
       const request = { name: docB.profile.name, url: first.url, known: docB.raw, signal, progress };
       const found = (await (serverSearch ??= serverReady(serverBase())))
         ? await researchOnServer({ ...request, base: serverBase() })
-        : await research({ ...request, key: $('entryKey').value });
+        : await research({ ...request, key: apiKey });
       pages.push(...pagesFromFindings(found.facts));
       first.proposed = found.questions;
       if (!found.facts.length) notes.push('AI 웹 검색에서 출처가 있는 새 정보를 찾지 못했습니다.');
@@ -1497,27 +1677,12 @@ async function addExternal(first, urls, signal, progress) {
   if (pages.length) first.external = pages;
   return notes;
 }
-document.querySelectorAll('[data-start]').forEach(
-  (b) =>
-    (b.onclick = () => {
-      tour.pause();
-      state.abortCtrl?.abort();
-      $('entryError').hidden = true;
-      draft = null;
-      if (!state.isLive && !$('entryUrl').value) $('entryTask').value = '';
-      showStage();
-      serverSearch ??= serverReady(serverBase());
-      syncResearchOption();
-      entry.showModal();
-      $('entryUrl').focus();
-    }),
-);
+
 $('closeEntry').onclick = () => entry.close();
 entry.onclose = () => {
   pending?.abort();
   pending = draft = null;
   entryBusy(false);
-  // The key is kept only while the dialog is open.
   $('entryKey').value = '';
   $('madePage').removeAttribute('srcdoc');
 };
@@ -1566,7 +1731,9 @@ $('entryForm').onsubmit = async (e) => {
         return;
       }
     }
-    const { first, pair, shot } = made;
+    const { first, pair, shot, notes = [] } = made;
+    state.liveNotes = notes;
+    state.simpleUi = { bTab: 'wiki', codeKind: 'jsonld', sceneIdx: 0 };
     applyDocument(first, pair, task, shot);
     $('bUrlInput').value = pair?.url || '';
     $('bUrlRow').hidden = !pair;
@@ -1594,8 +1761,8 @@ $('entryForm').onsubmit = async (e) => {
     }
     moveTo('#result');
     showPage(false, true);
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    launchTour(false, true);
+    renderAll();
+    scrollToView($('simpleResult'));
   } catch (error) {
     if (ctrl !== pending) return;
     $('entryError').textContent = ctrl.signal.aborted ? '수집을 중단했습니다.' : error.message;
@@ -1607,10 +1774,9 @@ $('entryForm').onsubmit = async (e) => {
     }
   }
 };
+
 window.addEventListener('popstate', navigate);
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 mountIcons();
-iris($('iris'));
-mountFilm();
-loadPreset('hongyuan');
+loadPreset('palace');
 navigate();

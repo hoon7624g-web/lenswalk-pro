@@ -118,7 +118,7 @@ function bySource(items, name, counter) {
 }
 
 export function buildPage(docB) {
-  const { profile, entries = [], external = [], conflicts = [], url, checkedAt } = docB;
+  const { profile, entries = [], external = [], conflicts = [], internalConflicts = [], url, checkedAt } = docB;
   const site = external.filter((e) => e.source.same);
   const outside = external.filter((e) => !e.source.same);
   const plain = (rank) => entries.filter((e) => e.rank === rank && !e.qa);
@@ -133,7 +133,7 @@ export function buildPage(docB) {
   const outsideFacts = outside.filter((e) => !e.qa);
   const uniqueSources = new Set([url, ...external.map((e) => e.source?.url)].filter(Boolean));
   const totalFacts = coreFacts.length + ruleFacts.length + bodyFacts.length + siteFacts.length + outsideFacts.length;
-  const kpis = buildKpis(profile, totalFacts, qaList.length, uniqueSources.size, conflicts.length);
+  const kpis = buildKpis(profile, totalFacts, qaList.length, uniqueSources.size, conflicts.length + internalConflicts.length);
 
   const sections = [];
   const addSection = (id, title, count, body, lead = '', navTitle = title) => {
@@ -163,11 +163,16 @@ export function buildPage(docB) {
   }
   addSection('rules', '이용 조건 및 주의 규정', ruleFacts.length, facts(ruleFacts, ownSource, counter));
   addSection('faq', '자주 묻는 질문', qaList.length, answers(qaList, 6));
+  const internalBanner = internalConflicts.length
+    ? `<div class="conflict-box"><strong>같은 사이트 페이지 간 수치·규정 충돌 ${internalConflicts.length}건이 감지되었습니다.</strong> AI가 어느 쪽을 답할지 혼동할 수 있으므로 공식 원문 통일이 필요합니다.<ul style="margin:6px 0 0;padding-left:18px">${internalConflicts
+        .map((c) => `<li><strong>${esc(c.subject)}</strong>: ${esc(c.values.map((v) => `${v.label}(${v.value})`).join(' vs '))}</li>`)
+        .join('')}</ul></div>\n`
+    : '';
   addSection(
     'site',
     '같은 사이트의 다른 페이지 정보',
     siteFacts.length,
-    bySource(siteFacts, pageLink, counter),
+    internalBanner + bySource(siteFacts, pageLink, counter),
     '동일 도메인의 공식 하위 페이지에서 수집한 추가 정보입니다.',
     '하위 페이지 정보',
   );
@@ -298,6 +303,7 @@ h3{margin:18px 0 6px;font-size:15px;color:var(--ink)}
     <div class="hero-badges">
       <span class="badge">AI 구조화 데이터 위키</span>
       <span class="badge muted">${esc(profile.categoryKo)}</span>
+      ${internalConflicts.length ? `<span class="badge warn">내부 페이지 수치 충돌 ${internalConflicts.length}건</span>` : ''}
       ${conflicts.length ? `<span class="badge warn">외부 출처 상충 ${conflicts.length}건 · 공식 우선</span>` : ''}
     </div>
     <h1>${esc(profile.name)}</h1>
@@ -336,7 +342,7 @@ ${sections.map((s) => s.html).join('\n')}
 
 // Machine-readable structured JSON dataset for AI crawlers and knowledge bases.
 export function buildDataset(docB) {
-  const { profile, entries = [], external = [], conflicts = [], url, checkedAt } = docB;
+  const { profile, entries = [], external = [], conflicts = [], internalConflicts = [], url, checkedAt } = docB;
   const site = external.filter((e) => e.source.same);
   const outside = external.filter((e) => !e.source.same);
   const mapFact = (e, origin) => ({
@@ -380,6 +386,7 @@ export function buildDataset(docB) {
       externalFacts: outside.filter((e) => !e.qa).length,
       qa: [...entries, ...external].filter((e) => e.qa).length,
       conflicts: conflicts.length,
+      internalConflicts: internalConflicts.length,
     },
     facts: entries.filter((e) => !e.qa).map((e) => mapFact(e, 'official_page')),
     sameSiteFacts: site.filter((e) => !e.qa).map((e) => mapFact(e, 'same_site')),
@@ -390,12 +397,22 @@ export function buildDataset(docB) {
       ...outside.filter((e) => e.qa).map((e) => mapQa(e, 'external')),
     ],
     conflicts: conflicts.map((c) => ({
+      scope: 'external',
       kind: c.conflict.kind,
       reason: c.conflict.note,
       externalText: c.text,
       sourceUrl: c.source?.url || null,
       checkedAt: c.source?.checkedAt || null,
       resolution: 'official_priority',
+    })),
+    internalConflicts: internalConflicts.map((c) => ({
+      scope: 'internal',
+      kind: c.kind,
+      subject: c.subject,
+      reason: c.note,
+      summary: c.summary,
+      values: c.values.map(({ value, label, url: srcUrl }) => ({ value, label, sourceUrl: srcUrl })),
+      resolution: 'owner_review_required',
     })),
     jsonLd: profile.jsonLd,
   };
