@@ -192,8 +192,11 @@
                 <span class="hero-presets-label">바로 체험</span>
                 <div id="heroPresetChips" class="hero-preset-chips"></div>
               </div>
+              <div class="hero-links">
+              <button type="button" id="heroVideoTrigger">18초 소개 영상</button>
+              <button type="button" data-how>측정 기준</button>
               <details id="heroAdvanced" class="hero-adv">
-                <summary>고급 설정 <span>하위 페이지 수집 · AI 웹 검색 · 두 주소 비교</span></summary>
+                <summary>고급 설정</summary>
                 <div class="hero-adv-body">
                   <label class="hero-check">
                     <input type="checkbox" id="heroSubpages" checked />
@@ -245,27 +248,13 @@
                   </div>
                 </div>
               </details>
+              </div>
               <div id="heroStatus" class="hero-status" role="status" hidden>
                 <span id="heroStatusText"></span>
                 <button type="button" id="heroCancel">수집 중단</button>
               </div>
               <div id="heroError" class="hero-error" role="alert" hidden></div>
             </form>
-            <p class="hero-privacy">
-              로그인 없이 볼 수 있는 공개 주소만 입력하세요 · 원본 사이트는 변경되지 않습니다 ·
-              <button type="button" class="hero-inline-link" data-how>측정 기준 보기</button>
-            </p>
-            <button type="button" id="heroVideoTrigger" class="hero-video-card" aria-label="18초 소개 영상 재생">
-              <span class="hero-video-thumb">
-                <img src="./assets/overview.jpg" alt="홍연 웹사이트 AI 판독 비교 영상 썸네일" width="128" height="72" />
-                <span class="hero-video-play" aria-hidden="true"><i data-icon="play" data-size="16"></i></span>
-              </span>
-              <span class="hero-video-copy">
-                <strong>18초 소개 영상 · 기존 웹 vs AI 최적화 웹 판독 비교</strong>
-                <small>홍연 저녁 8시 45분 입장 가능 여부를 찾는 실제 탐색 과정과 시간·토큰 차이를 한눈에 확인하세요.</small>
-              </span>
-              <span class="hero-video-cta">영상 보기 <i data-icon="arrow-up-right" data-size="15"></i></span>
-            </button>
           </div>
         </section>
         <section id="simpleResult" aria-labelledby="simpleResultTitle"></section>

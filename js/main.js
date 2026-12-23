@@ -81,14 +81,11 @@ const state = {
   audit: null,
   scorecard: null,
   preIndex: null,
-  preIndexLimit: 0,
   scenes: null,
   liveNotes: [],
   batchResults: null,
   abortCtrl: null,
   simpleUi: {
-    bTab: 'wiki',
-    codeKind: 'jsonld',
     sceneIdx: 0,
   },
   uiState: {
@@ -242,7 +239,7 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     docB,
     presetId: preset?.id || null,
     isLive: !preset,
-    limit: state.preIndexLimit || 0,
+    limit: 0,
   });
 
   Object.assign(state, {
@@ -276,7 +273,7 @@ function loadPreset(presetId) {
   state.liveNotes = [];
   state.captureIssue = null;
   state.documentOnly = false;
-  state.simpleUi = { bTab: 'wiki', codeKind: 'jsonld', sceneIdx: 0 };
+  state.simpleUi = { sceneIdx: 0 };
   state.uiState.sceneIndex = 0;
   state.uiState.itemIndex = -1;
   state.uiState.factCategory = '';
@@ -1038,6 +1035,16 @@ $('printBtn').onclick = () => {
   demoDirector.stop();
   window.print();
 };
+// 접어 둔 근거까지 인쇄와 PDF에 담고, 끝나면 원래대로 접는다.
+let openedForPrint = [];
+window.addEventListener('beforeprint', () => {
+  openedForPrint = [...document.querySelectorAll('#simpleResult details:not([open])')];
+  for (const d of openedForPrint) d.open = true;
+});
+window.addEventListener('afterprint', () => {
+  for (const d of openedForPrint) d.open = false;
+  openedForPrint = [];
+});
 $('exportAllBtn').onclick = () => {
   if (!state.docA) return;
   const payload = {
@@ -1297,14 +1304,6 @@ function renderSimpleView() {
   const host = hostOf(state.docA.url) || 'site';
   const node = renderSimpleReport(state, preset, {
     onAskQuestion: (q) => rerunQuestionOnly(q),
-    onBTabChange: (tab) => {
-      state.simpleUi.bTab = tab;
-      renderSimpleView();
-    },
-    onCodeKindChange: (kind) => {
-      state.simpleUi.codeKind = kind;
-      renderSimpleView();
-    },
     onSceneChange: (idx) => {
       state.simpleUi.sceneIdx = Math.max(0, Math.min((state.scenes?.length || 1) - 1, idx));
       renderSimpleView();
@@ -1324,22 +1323,6 @@ function renderSimpleView() {
         return true;
       }
       return false;
-    },
-    onBenchmarkLimitChange: (limit) => {
-      state.preIndexLimit = limit;
-      state.preIndex = runPreIndexBenchmark({
-        docA: state.docA,
-        parsedA: state.parsedA,
-        docB: state.docB,
-        presetId: state.isLive ? null : state.presetId,
-        isLive: state.isLive,
-        limit,
-      });
-      renderSimpleView();
-    },
-    onJumpToQuestion: (q) => {
-      rerunQuestionOnly(q);
-      scrollToView($('stageCompare'));
     },
     onCaptureLive: async () => {
       if (state.abortCtrl) return;
@@ -1372,7 +1355,6 @@ function renderSimpleView() {
     onDownloadJsonLd: () =>
       downloadText('schema-' + host + '.jsonld', state.docB.jsonLdString || '', 'application/ld+json;charset=utf-8'),
     onDownloadFullJson: () => $('exportAllBtn').click(),
-    onDownloadRaw: (file, text) => downloadText(file, text, 'text/plain;charset=utf-8'),
     onPrint: () => window.print(),
     onOpenContact: () => $('contactModal').showModal(),
     onOpenExpert: () => openDetail('cockpit', true, true),
@@ -1669,7 +1651,7 @@ $('heroForm').onsubmit = async (e) => {
     const defaultQ = autoQuestions[0]?.q || '이 페이지의 핵심 운영 정보와 주의사항을 근거와 함께 요약해 주세요.';
 
     state.liveNotes = notes;
-    state.simpleUi = { bTab: 'wiki', codeKind: 'jsonld', sceneIdx: 0 };
+    state.simpleUi = { sceneIdx: 0 };
     applyDocument(first, second, defaultQ, shot);
     $('bUrlInput').value = second?.url || '';
     $('bUrlRow').hidden = !second;
@@ -1930,7 +1912,7 @@ $('entryForm').onsubmit = async (e) => {
     }
     const { first, pair, shot, notes = [] } = made;
     state.liveNotes = notes;
-    state.simpleUi = { bTab: 'wiki', codeKind: 'jsonld', sceneIdx: 0 };
+    state.simpleUi = { sceneIdx: 0 };
     applyDocument(first, pair, task, shot);
     $('bUrlInput').value = pair?.url || '';
     $('bUrlRow').hidden = !pair;
