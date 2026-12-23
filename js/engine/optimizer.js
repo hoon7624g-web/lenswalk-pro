@@ -8,7 +8,7 @@
 import { byteLength, parseDocument } from './parser.js?v=lens6';
 import { weekdaysIn } from './clock.js?v=lens6';
 import { buildPassages, footerFacts, splitCompositeFact } from './passages.js?v=lens6';
-import { cite, detectInternalConflicts, hostOf, mentions, pickFacts, sameSite } from './external.js?v=lens6';
+import { alsoOn, cite, createSiteFacts, detectInternalConflicts, hostOf, mentions, pickFacts, sameSite } from './external.js?v=lens6';
 
 const LABEL_MAP = {
   location: '위치',
@@ -146,7 +146,10 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
   );
 
   // Extract structured slots with exact lineage IDs
-  const slots = structuredLines.filter((l) => l.kind !== '질문' && l.text.length <= 240);
+  // Values limited to a term, such as year-end prices, never stand in for the usual ones.
+  const short = structuredLines.filter((l) => l.kind !== '질문' && l.text.length <= 240);
+  const slots = [...short.filter((l) => !l.term), ...short.filter((l) => l.term)];
+  const withTerm = (l) => (l.term && l.label ? l.label + ' · ' : '') + l.text;
   const findSlot = (re) => slots.find((l) => re.test(l.text));
 
   const locationLine =
@@ -213,7 +216,7 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
     faqs.push({
       q: `${cleanName}의 운영·마감 시간은 어떻게 되나요?`,
       a: operations
-        .map((o) => o.text)
+        .map(withTerm)
         .slice(0, 3)
         .join(' / '),
       sourceIds: dinnerLine.ids,
@@ -258,7 +261,7 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
       openingHours.push({
         '@type': 'OpeningHoursSpecification',
         ...(days.length ? { dayOfWeek: days.map((d) => DAY_NAMES[d]) } : null),
-        description: op.text,
+        description: withTerm(op),
         opens: tm[1],
         closes: tm[2],
       });
@@ -331,14 +334,19 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
 }
 
 // source.external holds other pages, { url, title, checkedAt, text, passages }.
-function gatherExternal(source, profile, ownText) {
+function gatherExternal(source, profile, ownText, entries) {
   const out = [];
+  const site = createSiteFacts(entries, ownText, profile.name);
   for (const page of source.external || []) {
     const same = sameSite(page.url, source.url);
     if (!page.passages?.length || (!same && !mentions(page.text, profile))) continue;
-    const said = ownText + '\n' + out.map((e) => e.text).join('\n');
     const { url, title, checkedAt } = page;
-    out.push(...pickFacts(page.passages, said, profile, { url, title, checkedAt, ...(same && { same }) }));
+    if (same) {
+      out.push(...site.add(page.passages, { url, title, checkedAt, same }));
+      continue;
+    }
+    const said = ownText + '\n' + out.map((e) => e.text).join('\n');
+    out.push(...pickFacts(page.passages, said, profile, { url, title, checkedAt }));
   }
   return out;
 }
@@ -371,7 +379,7 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
   const titleRow = usable.find((r) => r.kind === '제목') || rows[0];
 
   // Stage 2: Build passages that carry their own name, value and conditions.
-  const seen = new Set();
+  const seen = new Map();
   const compact = [];
   const passages = trim
     ? buildPassages(usable, options.labels === false ? (r) => r.text : normalizeRowText, titleRow)
@@ -387,9 +395,18 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
         }));
   for (const item of passages) {
     if (options.labels === false) item.label = '';
-    const key = item.text.toLowerCase().replace(/\s+/g, '');
-    if (!key || (trim && seen.has(key))) continue;
-    seen.add(key);
+    // The same hours under two headings are two facts, so a value is a repeat only under one name.
+    // A full sentence is shown once, and it names the other headings it stands under.
+    const text = item.text.toLowerCase().replace(/\s+/g, '');
+    const sentence = !item.term && (/[?？]$/.test(text) || (text.length >= 40 && /[가-힣](?:다|요|오)[.!]/.test(text)));
+    const key = (item.rank < 3 && !sentence ? item.label.replace(/\s+/g, '') + '·' : '') + text;
+    const first = trim && seen.get(key);
+    if (!text) continue;
+    if (first) {
+      if (item.head && item.head !== first.head && !first.on?.includes(item.head)) first.on = [...(first.on || []), item.head];
+      continue;
+    }
+    seen.set(key, item);
     compact.push(item);
   }
 
@@ -441,7 +458,7 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
     );
   const named = (item) => (item.label && !item.text.startsWith(item.label) ? item.label + ' · ' : '') + item.text;
   const rawExternal = trim
-    ? gatherExternal(source, profile, compact.map(named).join('\n') + '\n' + parsedA.fullText)
+    ? gatherExternal(source, profile, compact.map(named).join('\n') + '\n' + parsedA.fullText, compact)
     : [];
   const external =
     trim && options.labels !== false
@@ -450,7 +467,8 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
   const sources = [];
   const pushExternal = (item, name) => {
     sources[mdLines.length] = item.source;
-    push('- ' + named(item) + (item.note ? ' (' + item.note + ')' : '') + ' (' + name + ': ' + cite(item.source) + ')', []);
+    const page = item.source.name ? item.source.name + ' ' : '';
+    push('- ' + named(item) + (item.note ? ' (' + item.note + ')' : '') + ' (' + name + ': ' + page + cite(item.source) + ')' + alsoOn(item), []);
   };
   const site = external.filter((e) => e.source.same);
   const siteQuestions = site.filter((e) => e.qa);
@@ -473,7 +491,7 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
       if (item.rank === 3 && waiting) pushSite();
       push(GROUPS[(rank = item.rank)], null);
     }
-    push('- ' + named(item), item.ids);
+    push('- ' + named(item) + alsoOn(item), item.ids);
   }
   if (waiting) pushSite();
   if (trim) push('- 출처 · ' + source.url + (source.checkedAt ? ' (확인일 ' + source.checkedAt + ')' : ''), top);

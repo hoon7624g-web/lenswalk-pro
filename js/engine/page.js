@@ -2,7 +2,7 @@
 // KPI summary cards, table of contents, per-row source links and FAQ accordions
 // all work natively without running any script. "For Agent" restyles the same text and shows
 // the one JSON-LD block of the page, so the file never holds its content twice.
-import { hostOf, sameSite } from './external.js?v=lens6';
+import { hostOf, pagesToo, sameSite } from './external.js?v=lens6';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -66,7 +66,8 @@ function buildKpis(profile, totalFacts, qaCount, sourceCount, conflictCount) {
   }
   if (profile.price) push('주요 요금', profile.price.replace(/^(?:상품가격|요금|가격)\s*·\s*/, ''));
   if (profile.operations?.[0]?.text && cards.length < 4) {
-    const meals = mealHours(profile.operations);
+    const usual = profile.operations.filter((o) => !o.term);
+    const meals = mealHours(usual.length ? usual : profile.operations);
     if (meals) push('운영시간', meals, Infinity);
     else push('운영 안내', profile.operations[0].text.replaceAll(' | ', ' · '));
   }
@@ -88,7 +89,9 @@ function facts(items, defaultSource, counter) {
       const anchor = `<a class="row-anchor" href="#${id}" target="_self" aria-label="항목 링크">#</a>`;
       return `<div class="fact-row${item.conflict ? ' is-conflict' : ''}" id="${id}">${
         name ? `<dt>${esc(name)}</dt>` : '<dt class="empty">안내</dt>'
-      }<dd class="fact-val">${esc(value)}${badge}</dd><dd class="fact-src">${srcLink}${anchor}</dd></div>`;
+      }<dd class="fact-val">${esc(value)}${badge}${
+        item.on?.length ? ` <small class="also">같은 안내: ${esc(pagesToo(item))}</small>` : ''
+      }</dd><dd class="fact-src">${srcLink}${anchor}</dd></div>`;
     })
     .join('\n');
   return body ? `<dl class="fact-list">\n${body}\n</dl>` : '';
@@ -127,6 +130,7 @@ function bySource(items, name, counter) {
           label: e.label,
           text: e.text + (e.note ? ' (' + e.note + ')' : ''),
           conflict: e.conflict || null,
+          on: e.on,
           source: { url: src.url, same: src.same, label: src.same ? src.title || shortPath(src.url) : hostOf(src.url) },
         }));
       const qaItems = list.filter((e) => e.qa);
@@ -317,6 +321,7 @@ h3{margin:18px 0 6px;font-size:15px;color:var(--ink)}
 .src-chip{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;font-size:11.5px;font-weight:600;color:var(--dim);background:var(--bg);border:1px solid var(--line);max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .src-chip:hover{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft);text-decoration:none}
 .row-anchor{font-size:12px;color:var(--muted);padding:0 3px}.row-anchor:hover{color:var(--accent)}
+.also{color:var(--muted);font-size:12.5px}
 .conflict{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:5px;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn);font-size:11.5px;font-weight:700}
 .notice-box{margin-top:14px;padding:11px 14px;border-radius:10px;background:#f1f5f9;border:1px solid var(--line);font-size:13px;color:var(--dim)}
 .conflict-box{margin:12px 0;padding:11px 14px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-line);font-size:13px;color:var(--warn)}
@@ -429,6 +434,7 @@ export function buildDataset(docB) {
     label: e.label || null,
     type: e.type || null,
     text: e.text,
+    ...(e.on?.length && { alsoOnPages: e.on }),
     origin,
     status: e.conflict ? 'conflict' : 'verified',
     policy: e.conflict ? 'official_priority' : 'primary',
