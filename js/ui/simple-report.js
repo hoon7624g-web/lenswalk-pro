@@ -1,10 +1,11 @@
 // Unified 3-Stage Single-Scroll Diagnosis & AI Wiki Report View.
-// Stage 1: WebforAI 5-Pillar 100-Point Scorecard + Live 6-Bot robots.txt + Top Issues & Intra-Site Conflicts
+// Stage 1: document form and structure check (4 pillars, 100 points) + live robots.txt check + top issues & intra-site conflicts
 // Stage 2: Interactive Q&A Bar + Side-by-Side Comparison (A Existing Web vs B 2-Tab AI Wiki / Developer Code)
 // Stage 3: 3 Clean CTAs (HTML Save, PDF Print, WebforAI Inquiry) + Developer Export & Expert Links
 
 import { icon, mountIcons } from './icons.js?v=lens6';
 import { hostOf, originOf } from '../engine/external.js?v=lens6';
+import { botsByRole } from '../engine/crawler.js?v=lens6';
 import { buildDataset, buildPage } from '../engine/page.js?v=lens6';
 import { describeQuestionPipeline, suggestQuestions } from '../engine/questions.js?v=lens6';
 
@@ -75,22 +76,30 @@ function renderScoreStage(state, callbacks) {
   sec.id = 'stageScore';
 
   const sizeA = docA.realLiveBytes || docA.size;
-  const sizeB = docB.size;
+  // Size and tokens of B are those of the scored document, the saved HTML for a generated wiki.
+  const sizeB = scorecard.measuredB.size;
   const tokA = tokens?.primary?.aRaw || 0;
-  const tokB = tokens?.primary?.bRaw || 0;
-  const tokDiff = tokens?.primary?.rawReductionPct ?? 0;
+  const tokB = scorecard.measuredB.tokens;
+  const tokDiff = tokA ? Math.round(((tokA - tokB) / tokA) * 1000) / 10 : 0;
 
   const head = document.createElement('div');
   head.className = 'sr-stage-head';
   head.innerHTML = `
     <div>
-      <span class="sr-kicker">STEP 1 · WebforAI 4대 문서 품질 100점 + AI 크롤러 별도 점검</span>
-      <h3>AI 판독성 성적표 (A/B 동일 기준)</h3>
+      <span class="sr-kicker">STEP 1 · 문서 형식·구조 점검 100점 + AI 검색 봇 접근 별도 점검</span>
+      <h3>문서 형식·구조 점검표 (A/B 동일 기준)</h3>
     </div>
     <button type="button" class="sr-link-btn" data-act="guide">측정 기준 보기</button>
   `;
   head.querySelector('[data-act="guide"]').onclick = () => callbacks.onOpenGuide?.();
   sec.appendChild(head);
+
+  const scope = document.createElement('p');
+  scope.className = 'sr-score-scope';
+  scope.textContent =
+    '이 점수는 문서를 기계가 읽기 쉬운 형식과 구조로 만들었는지 봅니다. AI 답변의 정확도나 검색 노출을 뜻하지 않습니다. ' +
+    (docB.supplied ? 'B는 입력한 비교 문서를 채점합니다.' : 'B는 실제로 저장되는 위키 HTML을 기존 웹과 같은 규칙으로 채점합니다.');
+  sec.appendChild(scope);
 
   // Score hero: A vs B
   const hero = document.createElement('div');
@@ -123,12 +132,12 @@ function renderScoreStage(state, callbacks) {
         <span class="sr-grade-letter tone-${scorecard.gradeB.tone}">${scorecard.gradeB.letter}</span>
         <div class="sr-score-num tnum"><strong>${scorecard.totalB}</strong><span>/ 100점</span></div>
       </div>
-      <p class="sr-grade-meta tnum">문서 ${fmtKB(sizeB)} · 예상 입력 ${fmtInt(tokB)} 토큰${!docB.supplied ? ' · 자동 생성' : ''}</p>
+      <p class="sr-grade-meta tnum">${docB.supplied ? '문서' : '저장 HTML'} ${fmtKB(sizeB)} · 예상 입력 ${fmtInt(tokB)} 토큰${!docB.supplied ? ' · 자동 생성' : ''}</p>
     </div>
   `;
   sec.appendChild(hero);
 
-  // 5-Pillar Horizontal Comparison Bars
+  // Horizontal comparison bars, one per pillar
   const pillarsWrap = document.createElement('div');
   pillarsWrap.className = 'sr-pillars';
   for (const p of scorecard.pillars) {
@@ -155,6 +164,12 @@ function renderScoreStage(state, callbacks) {
       </div>
     `;
     row.querySelector('.sr-pillar-name').textContent = p.name;
+    if (p.basis) {
+      const basis = document.createElement('p');
+      basis.className = 'sr-pillar-basis';
+      basis.textContent = p.basis;
+      row.querySelector('.sr-pillar-top').after(basis);
+    }
     row.querySelector('.sr-note-a').textContent = '기존: ' + p.aSummary;
     row.querySelector('.sr-note-b').textContent = (docB.supplied ? '비교: ' : '위키: ') + p.bSummary;
     pillarsWrap.appendChild(row);
@@ -168,12 +183,12 @@ function renderScoreStage(state, callbacks) {
     gateBox.className = `sr-gate-row st-${gate.a.status}`;
     gateBox.innerHTML = `
       <div class="sr-gate-top">
-        <strong>서버 크롤러 접근성 (별도 점검 · 문서 100점과 분리)</strong>
+        <strong>AI 검색 봇 접근 (별도 점검 · 문서 100점과 분리)</strong>
         <span class="sr-gate-pill st-${gate.a.status}">${
           gate.a.status === 'fail'
-            ? `기존 웹 차단 감지 (${gate.a.blockedCount}종)`
+            ? `AI 검색 봇 차단 (${gate.a.blockedCount}종)`
             : gate.a.status === 'pass'
-              ? '기존 웹 수집 허용'
+              ? 'AI 검색 봇 허용'
               : gate.a.status === 'warn'
                 ? '일부 보완 필요'
                 : '실시간 URL 입력 시 점검'
@@ -189,27 +204,28 @@ function renderScoreStage(state, callbacks) {
     sec.appendChild(gateBox);
   }
 
-  // Live 6-Bot robots.txt Strip (whenever live crawler data was probed)
+  // Live robots.txt strip, search bots first (whenever live crawler data was probed)
   if (scorecard.crawler) {
     const c = scorecard.crawler;
     const strip = document.createElement('div');
     strip.className = 'sr-crawler-box';
-    const blockedCount = c.blockedBots?.length || 0;
+    const { search, training, blockedSearch, blockedTraining } = botsByRole(c);
     strip.innerHTML = `
       <div class="sr-crawler-head">
         <strong>실시간 AI 크롤러 접근 점검 (${hostOf(docA.url)})</strong>
-        <span class="sr-crawler-state ${blockedCount ? 'is-bad' : 'is-ok'}">${
-          blockedCount ? `AI 봇 ${blockedCount}종 차단` : '주요 AI 봇 6종 허용'
+        <span class="sr-crawler-state ${blockedSearch.length ? 'is-bad' : 'is-ok'}">${
+          blockedSearch.length ? `AI 검색 봇 ${blockedSearch.length}종 차단` : `AI 검색 봇 ${search.length}종 허용`
         }</span>
       </div>
       <div class="sr-bot-chips"></div>
     `;
     const chips = strip.querySelector('.sr-bot-chips');
-    for (const bot of c.bots || []) {
+    for (const bot of [...search, ...training]) {
+      const forTraining = bot.role === 'training';
       const chip = document.createElement('span');
-      chip.className = `sr-bot-chip ${bot.allowed ? 'ok' : 'bad'}`;
-      chip.title = `${bot.label} · ${bot.rule}`;
-      chip.textContent = `${bot.name} ${bot.allowed ? '허용' : '차단'}`;
+      chip.className = `sr-bot-chip ${bot.allowed ? 'ok' : forTraining ? 'muted' : 'bad'}`;
+      chip.title = [bot.label, bot.rule].filter(Boolean).join(' · ');
+      chip.textContent = `${bot.name} ${bot.allowed ? '허용' : '차단'}${forTraining ? ' (학습용)' : ''}`;
       chips.appendChild(chip);
     }
     const smChip = document.createElement('span');
@@ -222,6 +238,12 @@ function renderScoreStage(state, callbacks) {
     llmsChip.title = 'Google 공식 안내에 따라 llms.txt는 검색 배점에서 제외하며 참고 정보로만 표시합니다.';
     llmsChip.textContent = `llms.txt ${c.hasLlms ? '있음' : '없음'} (참고 · 배점 제외)`;
     chips.appendChild(llmsChip);
+    if (blockedTraining.length) {
+      const note = document.createElement('p');
+      note.className = 'sr-crawler-note';
+      note.textContent = `안내 · ${blockedTraining.map((b) => b.name).join(', ')}은 모델 학습 등에 쓰이는 봇입니다. 이 봇만 차단해도 AI 검색 수집과는 별개이므로 감점하지 않습니다.`;
+      strip.appendChild(note);
+    }
     sec.appendChild(strip);
   }
 
@@ -758,7 +780,7 @@ function renderPreIndexStage(state, callbacks) {
 
   // 5 Design Principles (grounded without overclaiming)
   const snrA = Math.round(parsedA?.telemetry?.htmlSignalPct || 0);
-  const snrB = Math.round(parsedB?.telemetry?.htmlSignalPct || 0);
+  const snrB = scorecard?.measuredB?.signalPct ?? Math.round(parsedB?.telemetry?.htmlSignalPct || 0);
   const intCount = scorecard?.internalConflicts?.length || 0;
   const extCount = scorecard?.externalConflicts?.length || 0;
 
@@ -807,7 +829,7 @@ function renderActionStage(state, callbacks) {
       </div>
     </div>
     <ol class="sr-process-strip">
-      <li><span>01</span><strong>100점 사전 진단</strong><small>AI 봇 차단·내부 수치 충돌·판독 구조 자동 진단</small></li>
+      <li><span>01</span><strong>문서 형식·구조 사전 점검</strong><small>AI 검색 봇 차단·내부 수치 충돌·판독 구조 자동 점검</small></li>
       <li><span>02</span><strong>AI 위키 · API 자동 구축</strong><small>JS 없는 순수 HTML + JSON-LD 세컨드 홈페이지</small></li>
       <li><span>03</span><strong>사전 A/B 비교 검증</strong><small>규칙 기반 대조 + 실제 AI 3조건 비교로 근거 확인</small></li>
       <li><span>04</span><strong>배포 · Search Console 추적</strong><small>원문 변경 갱신 및 색인 후 AI 노출·클릭 실측</small></li>
@@ -823,7 +845,7 @@ function renderActionStage(state, callbacks) {
       }
       <button type="button" class="sr-cta sr-cta-outline" data-act="pdf">
         ${icon('file-text', 18)}
-        <span><strong>진단 리포트 PDF 저장</strong><small>100점 성적표 · 개선 포인트 인쇄</small></span>
+        <span><strong>진단 리포트 PDF 저장</strong><small>형식·구조 점검표 · 개선 포인트 인쇄</small></span>
       </button>
       <button type="button" class="sr-cta sr-cta-accent" data-act="contact">
         ${icon('arrow-up-right', 18)}
@@ -846,7 +868,7 @@ function renderActionStage(state, callbacks) {
       </div>
     </div>
     <p class="sr-footnote">
-      본 100점 성적표는 공개 HTML·robots.txt·JSON-LD·규칙 기반 질문 검색 결과를 바탕으로 자동 산출되며, 실제 AI 검색 플랫폼의 노출 순위를 보장하지 않습니다. 입력 토큰은 추정치입니다.
+      본 형식·구조 점검표는 공개 HTML·JSON-LD·규칙 기반 질문 검색 결과를 바탕으로 자동 산출됩니다. AEO 항목은 근거 행이 반환됐는지만 세며 정답 여부는 채점하지 않습니다. 실제 AI 검색 플랫폼의 답변 정확도나 노출 순위를 보장하지 않습니다. 입력 토큰은 추정치입니다.
     </p>
   `;
 

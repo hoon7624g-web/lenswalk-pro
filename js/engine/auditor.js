@@ -1,5 +1,6 @@
 // 10-Category Machine Readability Fact Extractor + 8-Axis Technical AI-Readiness Audit.
 // Strictly deterministic & grounded in actual parsed HTML/Markdown telemetry.
+import { botsByRole } from './crawler.js?v=lens6';
 
 export const FACT_CATEGORIES = [
   {
@@ -152,9 +153,13 @@ export function auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB 
     ].filter(Boolean);
     let crawlerScore = Math.round((Math.min(3, aux.length) * 100) / 3);
     let crawlerVal = aux.join(' · ') || '미발견';
-    if (doc.crawler?.blockedBots?.length) {
-      crawlerScore = Math.max(0, crawlerScore - doc.crawler.blockedBots.length * 20);
-      crawlerVal = `AI 봇 차단 (${doc.crawler.blockedBots.slice(0, 3).join(', ')}${doc.crawler.blockedBots.length > 3 ? ' 외' : ''})`;
+    // Only bots that feed search cost points. A training opt-out is the owner's choice.
+    const { blockedSearch, blockedTraining } = botsByRole(doc.crawler);
+    if (blockedSearch.length) {
+      crawlerScore = Math.max(0, crawlerScore - blockedSearch.length * 20);
+      crawlerVal = `AI 검색 봇 차단 (${blockedSearch.slice(0, 3).map((b) => b.name).join(', ')}${blockedSearch.length > 3 ? ' 외' : ''})`;
+    } else if (blockedTraining.length) {
+      crawlerVal += ` (학습용 봇 ${blockedTraining.length}종 차단 · 감점 없음)`;
     }
     const depth = first ? Math.round((first / t.totalRows) * 100) : 100;
     return {
@@ -194,7 +199,7 @@ export function auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB 
     [
       'crawler_aux',
       'AI 크롤러·보조 파일',
-      '대상 사이트의 robots.txt AI 봇 차단 여부와 sitemap.xml·JSON-LD·llms.txt 구비 여부를 확인합니다. B의 자동 생성 파일은 게시 전 초안입니다.',
+      '대상 사이트의 robots.txt가 AI 검색 봇을 막는지와 sitemap.xml·JSON-LD·llms.txt 구비 여부를 확인합니다. 학습용 봇 차단은 감점하지 않습니다. B의 자동 생성 파일은 게시 전 초안입니다.',
     ],
   ].map(([id, name, note]) => ({
     id,
