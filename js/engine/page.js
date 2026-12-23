@@ -205,6 +205,23 @@ export function buildPage(docB) {
     )
     .join('');
 
+  const datasetObj = buildDataset(docB);
+  const agentPayload = JSON.stringify(
+    {
+      schema: datasetObj.schema,
+      sourceUrl: datasetObj.sourceUrl,
+      checkedAt: datasetObj.checkedAt,
+      entity: datasetObj.entity,
+      counts: datasetObj.counts,
+      internalConflicts: datasetObj.internalConflicts,
+      conflicts: datasetObj.conflicts,
+      sampleFacts: datasetObj.facts.slice(0, 12),
+      sampleQa: datasetObj.qa.slice(0, 6),
+    },
+    null,
+    2,
+  );
+
   return `<!doctype html>
 <html lang="ko">
 <head>
@@ -223,13 +240,35 @@ export function buildPage(docB) {
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.mode-radio{position:absolute;opacity:0;pointer-events:none}
+.mode-toggle{display:inline-flex;padding:2px;border-radius:999px;background:#f1f5f9;border:1px solid var(--line);gap:2px}
+.mode-toggle label{cursor:pointer;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;color:var(--dim);user-select:none;white-space:nowrap;transition:all .15s}
+#mode-human:checked ~ .wiki-bar .mode-toggle label[for="mode-human"]{background:var(--ink);color:#fff}
+#mode-agent:checked ~ .wiki-bar .mode-toggle label[for="mode-agent"]{background:var(--accent);color:#fff}
+#mode-human:checked ~ .wiki-wrap .view-agent{display:none}
+#mode-agent:checked ~ .wiki-wrap .view-human{display:none}
+#mode-agent:checked ~ .wiki-bar .wiki-bar-links{display:none}
 .wiki-bar{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-.wiki-bar-in{max-width:1040px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.wiki-bar-in{max-width:1040px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .wiki-brand{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:14px;color:var(--ink)}
 .wiki-dot{width:10px;height:10px;border-radius:3px;background:var(--accent)}
+.wiki-bar-end{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .wiki-bar-links{display:flex;gap:12px;font-size:13px;color:var(--dim);flex-wrap:wrap}
 .wiki-bar-links a{color:var(--dim);font-weight:600}.wiki-bar-links a:hover{color:var(--accent)}
 .wiki-wrap{max-width:1040px;margin:0 auto;padding:20px 20px 44px}
+.view-agent{display:grid;gap:16px}
+.agent-banner{background:#0f172a;color:#f8fafc;border-radius:16px;padding:20px 22px;display:grid;gap:8px}
+.agent-banner .badge{background:rgba(20,184,166,.18);color:#5eead4;border-color:rgba(94,234,212,.35)}
+.agent-banner h1{color:#fff;font-size:22px}
+.agent-banner p{margin:0;font-size:13.5px;color:#cbd5e1}
+.agent-meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:6px}
+.agent-kv{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:9px 11px}
+.agent-kv span{display:block;font-size:11px;color:#94a3b8}
+.agent-kv strong{display:block;font-size:13.5px;color:#fff;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin-top:2px}
+.agent-block{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.agent-block-head{padding:11px 16px;background:#f8fafc;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:750;color:var(--ink)}
+.agent-block-head code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--accent)}
+.agent-pre{margin:0;padding:14px 16px;font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#1e293b;white-space:pre-wrap;word-break:break-word;max-height:360px;overflow:auto;background:#fff}
 .wiki-hero{background:linear-gradient(135deg,#f0fdfa 0%,#ffffff 58%,#eff6ff 100%);border:1px solid var(--line);border-radius:16px;padding:24px 24px 20px}
 .hero-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-line)}
@@ -292,13 +331,22 @@ h3{margin:18px 0 6px;font-size:15px;color:var(--ink)}
 </style>
 </head>
 <body>
+<input class="mode-radio" type="radio" name="view-mode" id="mode-human" checked>
+<input class="mode-radio" type="radio" name="view-mode" id="mode-agent">
 <header class="wiki-bar">
   <div class="wiki-bar-in">
     <span class="wiki-brand"><span class="wiki-dot" aria-hidden="true"></span>${esc(clip(profile.name, 26))} 데이터 위키</span>
-    <nav class="wiki-bar-links" aria-label="빠른 이동">${sections.slice(0, 4).map((s) => `<a href="#${s.id}" target="_self">${esc(s.navTitle)}</a>`).join('')}</nav>
+    <div class="wiki-bar-end">
+      <nav class="wiki-bar-links" aria-label="빠른 이동">${sections.slice(0, 4).map((s) => `<a href="#${s.id}" target="_self">${esc(s.navTitle)}</a>`).join('')}</nav>
+      <div class="mode-toggle" role="group" aria-label="사람 보기 / 에이전트 보기 전환">
+        <label for="mode-human">For Human</label>
+        <label for="mode-agent">For Agent</label>
+      </div>
+    </div>
   </div>
 </header>
 <div class="wiki-wrap">
+  <div class="view-human">
   <section class="wiki-hero">
     <div class="hero-badges">
       <span class="badge">AI 구조화 데이터 위키</span>
@@ -329,8 +377,41 @@ h3{margin:18px 0 6px;font-size:15px;color:var(--ink)}
 ${sections.map((s) => s.html).join('\n')}
     </main>
   </div>
+  </div>
+  <div class="view-agent" aria-label="AI 에이전트 기계 판독 전용 레이어">
+    <section class="agent-banner">
+      <div class="hero-badges">
+        <span class="badge">For Agent · Born-to-be-AI</span>
+        <span class="badge">Zero-JS · Pure HTML + JSON-LD</span>
+      </div>
+      <h1>${esc(profile.name)} — Machine-Readable Agent Layer</h1>
+      <p>AI 크롤러·검색 에이전트가 자바스크립트 실행 없이 단일 HTTP 요청으로 바로 파싱할 수 있는 구조화 원문, llms.txt 인덱스, Schema.org JSON-LD, API/MCP용 데이터셋 스키마입니다.</p>
+      <div class="agent-meta-grid">
+        <div class="agent-kv"><span>@type</span><strong>${esc(profile.schemaType)}</strong></div>
+        <div class="agent-kv"><span>structured_facts</span><strong>${totalFacts} facts / ${qaList.length} QA</strong></div>
+        <div class="agent-kv"><span>internal_conflicts</span><strong>${internalConflicts.length} detected</strong></div>
+        <div class="agent-kv"><span>external_conflicts</span><strong>${conflicts.length} (official_priority)</strong></div>
+      </div>
+    </section>
+    <section class="agent-block">
+      <div class="agent-block-head"><span>1. Structured Markdown (원문 행 출처 연결)</span><code>text/markdown</code></div>
+      <pre class="agent-pre">${esc(docB.raw || '')}</pre>
+    </section>
+    <section class="agent-block">
+      <div class="agent-block-head"><span>2. AI Discovery Index</span><code>/llms.txt</code></div>
+      <pre class="agent-pre">${esc(docB.llmsTxt || '')}</pre>
+    </section>
+    <section class="agent-block">
+      <div class="agent-block-head"><span>3. Schema.org Knowledge Graph</span><code>application/ld+json</code></div>
+      <pre class="agent-pre">${esc(profile.jsonLdString || JSON.stringify(profile.jsonLd, null, 2))}</pre>
+    </section>
+    <section class="agent-block">
+      <div class="agent-block-head"><span>4. WebforAI Dataset v1 (API · MCP Payload Preview)</span><code>webforai-dataset/v1</code></div>
+      <pre class="agent-pre">${esc(agentPayload)}</pre>
+    </section>
+  </div>
   <footer class="wiki-foot">
-    <div><strong>${esc(profile.name)}</strong> · WebforAI 구조화 데이터 위키 (JavaScript 없음 · 순수 HTML + JSON-LD)</div>
+    <div><strong>${esc(profile.name)}</strong> · WebforAI 구조화 데이터 위키 (For Human / For Agent · JavaScript 없음 · 순수 HTML + JSON-LD)</div>
     <div>공식 원문 ${link(url)}${checkedAt ? ' · 확인일 <time datetime="' + esc(checkedAt) + '">' + esc(checkedAt) + '</time>' : ''} · 정리 사실 ${totalFacts}건 · 참조 출처 ${uniqueSources.size}곳</div>
     <div>본 문서는 공개 웹페이지 정보를 바탕으로 자동 정리한 안내 자료입니다. 최신 조건·예약·계약 사항은 공식 채널에서 확인하세요.</div>
   </footer>
