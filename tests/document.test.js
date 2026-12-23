@@ -551,7 +551,7 @@ test('detectInternalConflicts catches intra-site transit, scale, hours, and poli
   assert.ok(resortConflicts.some((c) => c.kind === 'policy' && c.subject === '주차 요금 정책'));
 });
 
-test('computeScorecard produces 5-pillar 100pt grades, penalizes blocked bots and conflicts, and scores B higher', () => {
+test('computeScorecard uses 4 symmetric document pillars, separates server crawler gate, and never fakes draft B scores', () => {
   const blocked = parseRobotsTxt('User-agent: *\nDisallow: /', '/TricenXi');
   const docA = page(
     '# 트리센자이더샵힐스테이트\n- 위치 · 대전광역시 서구 변동 9-4번지 일원\n- 총 세대수 · 3,404세대 (일반분양 2,334세대)\n- 분양문의 · 1833-2527',
@@ -580,7 +580,7 @@ test('computeScorecard produces 5-pillar 100pt grades, penalizes blocked bots an
   const audit = auditReadability({ docA, parsedA, factsA, docB, parsedB, factsB });
   const sc = computeScorecard({ docA, parsedA, factsA, docB, parsedB, factsB, profile, audit });
 
-  assert.equal(sc.pillars.length, 5);
+  assert.equal(sc.pillars.length, 4);
   assert.equal(
     sc.pillars.reduce((s, p) => s + p.max, 0),
     100,
@@ -593,7 +593,12 @@ test('computeScorecard produces 5-pillar 100pt grades, penalizes blocked bots an
     sc.pillars.reduce((s, p) => s + p.bScore, 0),
     sc.totalB,
   );
-  assert.equal(sc.pillars.find((p) => p.id === 'crawler').aScore, 0);
+  // Crawler gate is measured separately; blocked live bots cap A at D, draft B is never awarded a fake score.
+  assert.equal(sc.blockedGateA, true);
+  assert.equal(sc.gradeA.letter, 'D');
+  assert.equal(sc.crawlerGate.a.blockedCount, 6);
+  assert.equal(sc.crawlerGate.b.measured, false);
+  assert.equal(sc.crawlerGate.b.status, 'draft');
   assert.equal(sc.internalConflicts.length, 1);
   assert.ok(sc.totalB > sc.totalA);
   assert.equal(gradeFor(90).letter, 'A');
@@ -602,9 +607,20 @@ test('computeScorecard produces 5-pillar 100pt grades, penalizes blocked bots an
   assert.equal(gradeFor(30).letter, 'D');
   assert.ok(sc.topIssues.some((i) => /robots\.txt/.test(i.title)));
   assert.ok(sc.topIssues.some((i) => /수치 충돌/.test(i.title)));
+
+  // Same-content AEO fairness invariant: identical answers on A and B must tie on AEO without menu double-counting.
+  const sameDoc = page(HOTEL);
+  const pSameA = parseDocument(sameDoc);
+  const fSameA = extractMachineFacts(pSameA);
+  const { docB: sameB, parsedB: pSameB, profile: profSame } = optimizeForWebforAI(sameDoc, pSameA);
+  const fSameB = extractMachineFacts(pSameB);
+  const audSame = auditReadability({ docA: sameDoc, parsedA: pSameA, factsA: fSameA, docB: sameB, parsedB: pSameB, factsB: fSameB });
+  const scSame = computeScorecard({ docA: sameDoc, parsedA: pSameA, factsA: fSameA, docB: sameB, parsedB: pSameB, factsB: fSameB, profile: profSame, audit: audSame });
+  const aeoSame = scSame.pillars.find((p) => p.id === 'aeo');
+  assert.equal(aeoSame.aScore, aeoSame.bScore);
 });
 
-test('buildPage embeds zero-JS For Human / For Agent toggle and runPreIndexBenchmark proves B lift', () => {
+test('buildPage embeds zero-JS For Human / For Agent toggle and runPreIndexBenchmark reports honest topic breakdown', () => {
   const palace = page('# 조선 팰리스\n- 주소 · 서울시 강남구 테헤란로 231\n- 전화 · 02-727-7200', {
     url: 'https://jpg.josunhotel.com/main.do',
     checkedAt: '2026-12-22',
@@ -621,8 +637,12 @@ test('buildPage embeds zero-JS For Human / For Agent toggle and runPreIndexBench
   assert.match(html, /Machine-Readable Agent Layer/);
 
   const bench = runPreIndexBenchmark({ docA: palace, parsedA, docB, presetId: 'palace', isLive: false, limit: 0 });
+  assert.equal(bench.topicCount, 10);
+  assert.equal(bench.variantCount, 10);
   assert.equal(bench.answerableCount, 100);
   assert.equal(bench.unanswerableCount, 4);
+  assert.equal(bench.breakdown.bWins + bench.breakdown.ties + bench.breakdown.aWins, 10);
+  assert.ok(bench.bExtraCount > 0);
   assert.ok(bench.scores[1] > bench.scores[0]);
   assert.equal(bench.refusal[1], 4);
   assert.ok(bench.highlights.length >= 1);

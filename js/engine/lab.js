@@ -295,9 +295,10 @@ export function suggest(source, results) {
 }
 
 // Automated Pre-Index A/B Benchmark for the main diagnosis report:
-// Runs the deterministic multi-question suite (100 answerable + 4 unanswerable for presets,
-// or auto-derived questions + unanswerable probes for any live URL) so clients see concrete
-// before/after retrieval proof BEFORE search-engine indexing completes.
+// Runs the deterministic multi-topic suite (10 core topics x 10 persona phrasings = 100 combinations
+// + 4 unanswerable probes for presets; auto-derived topics + probes for any live URL).
+// Reports exact topic breakdown (bWins / ties / aWins) and whether B includes extra subpages/external
+// sources so aggregation lift is never confused with formatting-only lift.
 export function runPreIndexBenchmark({ docA, parsedA, docB, presetId = null, isLive = false, limit = 0 }) {
   const source = {
     doc: docA,
@@ -309,29 +310,49 @@ export function runPreIndexBenchmark({ docA, parsedA, docB, presetId = null, isL
   const settings = { ...defaults, limit, supplied: Boolean(docB?.supplied) };
   const run = experiment(source, settings, cases);
 
-  // Pick up to 4 distinct base topics where B improved over A (or B hit top-1)
   const seenTopics = new Set();
   const baseCases = run.results.filter((r) => !r.unanswerable && r.role === '첫 방문객');
-  const improved = [];
-  const fallbackHits = [];
+  const topicRows = [];
+  let bWins = 0;
+  let ties = 0;
+  let aWins = 0;
+  let topicHitA = 0;
+  let topicHitB = 0;
+
   for (const r of baseCases) {
     if (seenTopics.has(r.topic)) continue;
     seenTopics.add(r.topic);
-    const entry = {
+    const aOk = r.a.status === 'hit';
+    const bOk = r.b.status === 'hit';
+    if (aOk) topicHitA++;
+    if (bOk) topicHitB++;
+    const outcome = bOk && !aOk ? 'b_win' : aOk && !bOk ? 'a_win' : 'tie';
+    if (outcome === 'b_win') bWins++;
+    else if (outcome === 'a_win') aWins++;
+    else ties++;
+    topicRows.push({
       question: r.question,
       aStatus: r.a.status,
       bStatus: r.b.status,
       aTop1: r.a.top1,
       bTop1: r.b.top1,
+      outcome,
       bSnippet: r.b.evidence?.[0]?.text || '',
-    };
-    if ((r.a.status !== 'hit' && r.b.status === 'hit') || (!r.a.top1 && r.b.top1)) {
-      improved.push(entry);
-    } else if (r.b.status === 'hit') {
-      fallbackHits.push(entry);
-    }
+    });
   }
-  const highlights = [...improved, ...fallbackHits].slice(0, 4);
+
+  // Unbiased sample selection: show representative rows across actual outcomes (never hide ties or A wins).
+  const bWinRows = topicRows.filter((x) => x.outcome === 'b_win');
+  const aWinRows = topicRows.filter((x) => x.outcome === 'a_win');
+  const tieRows = topicRows.filter((x) => x.outcome === 'tie');
+  const highlights = [
+    ...bWinRows.slice(0, 2),
+    ...aWinRows.slice(0, 1),
+    ...tieRows.slice(0, 2),
+    ...bWinRows.slice(2),
+    ...tieRows.slice(2),
+  ].slice(0, 4);
+
   const refusalSamples = run.results
     .filter((r) => r.unanswerable)
     .slice(0, 2)
@@ -341,11 +362,19 @@ export function runPreIndexBenchmark({ docA, parsedA, docB, presetId = null, isL
       bRefused: r.b.status === 'refuse',
     }));
 
+  const topicCount = topicRows.length;
+  const variantCount = topicCount > 0 ? Math.max(1, Math.round(run.answerableCount / topicCount)) : 1;
+
   return {
     limit,
+    topicCount,
+    variantCount,
     answerableCount: run.answerableCount,
     unanswerableCount: run.unanswerableCount,
     totalCount: run.answerableCount + run.unanswerableCount,
+    topicScores: [topicHitA, topicHitB],
+    breakdown: { bWins, ties, aWins },
+    bExtraCount: docB?.external?.length || 0,
     scores: run.scores,
     top1: run.top1,
     refusal: run.refusal,
