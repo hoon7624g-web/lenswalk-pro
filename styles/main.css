@@ -5428,8 +5428,7 @@ body:has(#showreel.film-large) #front {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
-  margin-top: 14px;
-  padding-top: 14px;
+  padding: 16px 30px 20px;
   border-top: 1px solid var(--line);
 }
 .lx-six-item {
@@ -5906,6 +5905,7 @@ body:has(#showreel.film-large) #front {
     font-size: 13px;
   }
   .lx-take,
+  .lx-six,
   .lx-detail,
   .lx-inspect-top {
     padding: 16px;
