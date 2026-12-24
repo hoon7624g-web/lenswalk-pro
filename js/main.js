@@ -1170,8 +1170,27 @@ function renderHeroPresets() {
 let simpleMovie = null;
 const simpleDirector = new DemoDirector(tickSimpleDemo);
 
+// 기존 웹 미리보기의 화면과 아래 문구를 같은 번호로 맞춘다.
+function showSimpleScene(index) {
+  const total = state.scenes?.length || 0;
+  if (!total) return null;
+  const idx = Math.max(0, Math.min(total - 1, index || 0));
+  const scene = state.scenes[idx];
+  const img = $('srShotImgA');
+  if (img && img.getAttribute('src') !== scene.image) {
+    img.src = scene.image;
+    img.alt = scene.title || `화면 ${idx + 1}`;
+  }
+  const cnt = $('srShotCounter');
+  if (cnt) cnt.textContent = `화면 ${idx + 1} / ${total}`;
+  return scene;
+}
+
 function stopSimpleDemo() {
-  if (simpleDirector.active) simpleDirector.stop();
+  if (simpleDirector.active) {
+    simpleDirector.stop();
+    showSimpleScene(state.simpleUi?.sceneIdx);
+  }
   if (simpleMovie) {
     simpleMovie.pause();
     simpleMovie = null;
@@ -1266,14 +1285,7 @@ function tickSimpleDemo(ds) {
     const cnt = $('srShotCounter');
     if (cnt) cnt.textContent = done ? '실제 화면 시연 완료' : '실제 화면 시연 재생 중';
   } else if (state.scenes?.length) {
-    const scene = state.scenes[Math.min(state.scenes.length - 1, ds.sceneIndex)];
-    const img = $('srShotImgA');
-    if (img && scene && img.getAttribute('src') !== scene.image) {
-      img.src = scene.image;
-      img.alt = scene.title || `화면 ${ds.sceneIndex + 1}`;
-    }
-    const cnt = $('srShotCounter');
-    if (cnt) cnt.textContent = `화면 캡처 ${ds.sceneIndex + 1} / ${state.scenes.length}`;
+    const scene = showSimpleScene(ds.sceneIndex);
     const box = $('srShotBoxA');
     const item = scene?.items?.[ds.itemIndex];
     if (box) {
