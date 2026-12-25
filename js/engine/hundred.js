@@ -58,6 +58,10 @@ function cutUp(text) {
   return out;
 }
 
+// The text comes from any page a visitor types in. No honest line is this long, and the time a rule
+// takes grows with the length of the line, so the rest is not read.
+const LONGEST = 5000;
+
 // Lines of a document in the shape both sides share.
 function linesOf(parsed) {
   const out = [];
@@ -65,7 +69,8 @@ function linesOf(parsed) {
   let since = 0;
   for (const row of parsed.rows) {
     // "@graph.1.checkinTime · 15:00": the last name of the path is the one that means something.
-    const plain = row.zone === 'ldjson' ? row.text.replace(/^(?:\S*\.)?([A-Za-z]\w*)(?:\.\d+)*(?= · )/, '$1') : row.text;
+    const whole = row.text.slice(0, LONGEST);
+    const plain = row.zone === 'ldjson' ? whole.replace(/^(?:\S*\.)?([A-Za-z]\w*)(?:\.\d+)*(?= · )/, '$1') : whole;
     const text = plain.replace(NOTE, '').trim();
     if (!text || ABOUT_ITSELF.test(text) || LEGAL.test(text) || isKeywords(text)) continue;
     if (row.kind === '제목') {

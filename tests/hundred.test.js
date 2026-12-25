@@ -79,6 +79,20 @@ test('lines the wiki joined are read apart, so distance counts the same on both 
   assert.deepEqual([price.a, price.b], [null, null]);
 });
 
+// The page is whatever address a visitor types in, so no text on it may freeze the browser.
+test('long runs of letters, digits and marks are read in time', () => {
+  assert.match(answer('<main><p>강원도 바다시 해변동 파도로 12</p></main>', '주소가 어떻게 되나요?'), /파도로 12/);
+  const runs = ['구', '시도군구', '구 ', '동로길', '1', '1,', '1:', '10:00 ', '월·', '- ', '.', '(', ' / ', 'A. ', '? ', 'a, '];
+  const body = '<main>' + runs.map((s) => '<p>' + s.repeat(Math.ceil(20000 / s.length)) + '</p>').join('') + '</main>';
+  const [parsedA, parsedB] = [parse(body), parse(body)];
+  for (const kind of Object.keys(KINDS)) {
+    const start = performance.now();
+    askHundred({ parsedA, parsedB, docB: {}, profile: { name: '바다호텔' }, kind });
+    const ms = performance.now() - start;
+    assert.ok(ms < 5000, kind + ' ' + Math.round(ms) + 'ms');
+  }
+});
+
 test('the counts add up and an answer from another page names it', () => {
   // Another page of the same site, in the shape the reader leaves it.
   const sub = { ...page('<main><h1>이용 안내</h1><h2>체크인</h2><p>15:00부터</p></main>', '이용 안내 | 바다호텔'), url: url + 'policy' };
