@@ -4,6 +4,7 @@ import { fetchLiveDocument, normalizePublicUrl } from './fetcher.js?v=lens6';
 import { parseDocument } from './parser.js?v=lens6';
 import { optimizeForWebforAI } from './optimizer.js?v=lens6';
 import { hostOf, mentions, sameSite } from './external.js?v=lens6';
+import { visibleLines } from './making.js?v=lens6';
 
 export const MAX_SOURCES = 3;
 export const MAX_SUBPAGES = 3;
@@ -57,7 +58,7 @@ export function discoverSubpages(html, baseUrl, limit = MAX_SUBPAGES) {
     if (key === baseKey || SKIP_SUBPAGE_EXT.test(resolved.pathname) || SKIP_SUBPAGE_PATH.test(resolved.pathname + resolved.search)) {
       continue;
     }
-    const label = m[4].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const label = m[4].replace(/<[^>]+>|&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
     if (label && SKIP_SUBPAGE_TEXT.test(label)) continue;
     let pathAndQuery = resolved.pathname + ' ' + resolved.search;
     try {
@@ -110,7 +111,8 @@ export async function readSources(urls, profile, signal, progress, label = '외�
         continue;
       }
       const passages = optimizeForWebforAI(doc, parsed).docB.entries;
-      pages.push({ url, title: parsed.telemetry.title || hostOf(url), checkedAt: today(), text, passages });
+      const lines = visibleLines(parsed.rows);
+      pages.push({ url, title: parsed.telemetry.title || hostOf(url), checkedAt: today(), text, lines, passages });
     } catch (e) {
       signal.throwIfAborted();
       skipped.push({ url, reason: '페이지를 읽지 못했습니다.' });
