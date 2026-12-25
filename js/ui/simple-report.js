@@ -143,7 +143,8 @@ function renderHundred(state) {
         ? '입력한 두 페이지의 글만 비교했습니다.'
         : r.places > 1
           ? '기존 웹은 입력한 페이지 1곳, 위키는 ' + r.places + '곳을 읽었습니다.'
-          : '두 문서 모두 입력한 페이지 1곳의 글만 담았습니다.'));
+          : '두 문서 모두 입력한 페이지 1곳의 글만 담았습니다.') +
+      (r.whole ? '' : ' 글이 매우 길어 앞부분만 확인했습니다.'));
 
   const kind = el('p', 'rs-kind');
   const label = el('label', '', '업종');

@@ -35,7 +35,11 @@ const LEGAL = /개인정보(?!\s*(?:처리|취급|보호)?\s*(?:방침|정책))|
 function isKeywords(text) {
   const parts = text.replace(/^[^,]*? · /, '').split(',').map((t) => t.trim());
   if (parts.length < 10) return false;
-  const most = (ends) => Math.max(...ends.map((t) => ends.filter((o) => o === t).length));
+  const most = (ends) => {
+    const seen = new Map();
+    for (const t of ends) seen.set(t, (seen.get(t) || 0) + 1);
+    return [...seen.values()].reduce((a, b) => Math.max(a, b), 0);
+  };
   return parts.length / 2 <= Math.max(most(parts.map((t) => t.slice(-2))), most(parts.map((t) => t.slice(0, 2))));
 }
 
@@ -52,26 +56,34 @@ function cutUp(text) {
   const out = [];
   for (const part of text.split(/\s+\/\s+/)) {
     const last = out.at(-1);
-    if (last && count(last, '(') > count(last, ')')) out[out.length - 1] = last + ' / ' + part;
+    if (last && last.length < PIECE && count(last, '(') > count(last, ')')) out[out.length - 1] = last + ' / ' + part;
     else if (part.trim()) out.push(part.trim());
   }
   return out;
 }
 
-// The text comes from any page a visitor types in. No honest line is this long, and the time a rule
-// takes grows with the length of the line, so the rest is not read.
-const LONGEST = 5000;
+// The text comes from any page a visitor types in, and the time a rule takes grows with the length of
+// an unbroken run and of the document. Honest pages stay far below these: on the pages measured the
+// longest word had 62 letters and the longest document 70,000.
+const RUN = 100;
+const PIECE = 2000;
+const TOTAL = 300000;
+const pieces = (text, size) => text.match(new RegExp('.{1,' + size + '}', 'gsu')) || [];
+const loosen = (text) => text.replace(/\s+/g, ' ').replace(/\S{101,}/g, (run) => pieces(run, RUN).join(' '));
 
 // Lines of a document in the shape both sides share.
 function linesOf(parsed) {
   const out = [];
   let head = '';
   let since = 0;
+  let left = TOTAL;
   for (const row of parsed.rows) {
+    if (left <= 0) break;
+    const whole = row.text.slice(0, left);
+    left -= whole.length;
     // "@graph.1.checkinTime · 15:00": the last name of the path is the one that means something.
-    const whole = row.text.slice(0, LONGEST);
     const plain = row.zone === 'ldjson' ? whole.replace(/^(?:\S*\.)?([A-Za-z]\w*)(?:\.\d+)*(?= · )/, '$1') : whole;
-    const text = plain.replace(NOTE, '').trim();
+    const text = loosen(plain).replace(NOTE, '').trim();
     if (!text || ABOUT_ITSELF.test(text) || LEGAL.test(text) || isKeywords(text)) continue;
     if (row.kind === '제목') {
       head = row.zone === 'meta' ? '' : text;
@@ -79,7 +91,7 @@ function linesOf(parsed) {
     } else since++;
     // A heading speaks for the lines right below it, not for the rest of the page.
     let above = row.kind !== '제목' && since <= 12 && head.length <= 60 ? head : '';
-    let parts = cutUp(text);
+    let parts = cutUp(text).flatMap((part) => pieces(part, PIECE));
     const label = parts.length > 1 && parts[0].match(/^(.{1,60}?) · (.+)$/);
     if (label) [above, parts] = [label[1], [label[2], ...parts.slice(1)]];
     parts.forEach((part, i) => {
@@ -98,7 +110,7 @@ function linesOf(parsed) {
       });
     });
   }
-  return out;
+  return { lines: out, whole: left > 0 };
 }
 
 const BEFORE = 30;
@@ -169,8 +181,8 @@ export function askHundred({ parsedA, parsedB, docB, profile, kind = null }) {
   const from = new Map((docB.external || []).map((e) => [lineOf(e), e.source]));
   const sourceOf = (text) => from.get(text) || [...from].find(([line]) => text.startsWith(line.slice(0, 60)))?.[1] || null;
   const items = questionsFor(picked).map((item) => {
-    const hitA = find(a, item);
-    const hitB = find(b, item);
+    const hitA = find(a.lines, item);
+    const hitB = find(b.lines, item);
     const source = hitB && sourceOf(hitB.row);
     const name = source && (pageName(source, profile?.name || '') || source.title || source.url);
     return { q: item.q, group: item.group, a: hitA, b: hitB && { ...hitB, source: source && { name, url: source.url, same: Boolean(source.same) } } };
@@ -183,6 +195,8 @@ export function askHundred({ parsedA, parsedB, docB, profile, kind = null }) {
     // How many pages each document was made from: the first one always read a single page.
     places: 1 + new Set((docB.external || []).map((e) => e.source.url)).size,
     items,
+    // False when a document was too long to be read to its end.
+    whole: a.whole && b.whole,
     a: howMany((x) => x.a),
     b: howMany((x) => x.b),
     both: howMany((x) => x.a && x.b),

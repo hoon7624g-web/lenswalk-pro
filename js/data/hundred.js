@@ -10,7 +10,7 @@ const NOT_SHOP = /도매|상담|고객\s*센터|전화|택배|배송|예약\s*(?
 // The price of a room sold together with breakfast is not the price of breakfast.
 const PLAN = /\brate\b|room\s*\+|패키지|\bPKG\b|1박/i;
 const NOT_VISIT = /해설|공연|체험|교육|상담|점심|프로그램|상영/;
-const STATION = /[가-힣]{2,}역(?<!지역|영역|권역|광역|용역|통역|번역|면역|방역|검역|(?<!대)구역)(?![가-힣]*[사할량])/;
+const STATION = /[가-힣]{2,10}역(?<!지역|영역|권역|광역|용역|통역|번역|면역|방역|검역|(?<!대)구역)(?![가-힣]{0,10}[사할량])/;
 const WON = /\d[\d,]*\s*원|\d+\s*만\s*(?:\d+\s*천\s*)?원|₩\s*\d|\d{1,3},\d{3}(?!\s*(?:㎡|m²|명|건|개))/;
 const COST = /\d[\d,]*\s*원|\d+\s*만\s*원|₩\s*\d|\d{1,3},\d{3}(?!\s*(?:㎡|m²|명|건|개))|무료|유료|포함|별도/;
 const CAN = /가능|불가|금지|허용|제한|환영|안\s*됩|어렵|동반|할\s*수\s*(?:있|없)|삼가|자제/;

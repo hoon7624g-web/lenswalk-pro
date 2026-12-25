@@ -80,17 +80,23 @@ test('lines the wiki joined are read apart, so distance counts the same on both 
 });
 
 // The page is whatever address a visitor types in, so no text on it may freeze the browser.
-test('long runs of letters, digits and marks are read in time', () => {
+test('hostile text is read in time and only up to a limit', () => {
   assert.match(answer('<main><p>강원도 바다시 해변동 파도로 12</p></main>', '주소가 어떻게 되나요?'), /파도로 12/);
-  const runs = ['구', '시도군구', '구 ', '동로길', '1', '1,', '1:', '10:00 ', '월·', '- ', '.', '(', ' / ', 'A. ', '? ', 'a, '];
-  const body = '<main>' + runs.map((s) => '<p>' + s.repeat(Math.ceil(20000 / s.length)) + '</p>').join('') + '</main>';
-  const [parsedA, parsedB] = [parse(body), parse(body)];
-  for (const kind of Object.keys(KINDS)) {
+  const units = ['구', '시도군구', '역', '구 ', '동로길', '1', '1,', '1:', '10:00 ', '월·', '- ', '.', '(', '( / ', ' / ', 'A. ', '? ', 'a, ', '  '];
+  const rows = units.flatMap((unit) => ['', '사', '로 1', '!'].map((end) => unit.repeat(Math.ceil(50000 / unit.length)) + end));
+  const doc = (texts) => ({ rows: texts.map((text, i) => ({ id: i, kind: '본문', zone: 'main', text })), telemetry: {} });
+  const run = (texts, kind) => askHundred({ parsedA: doc(texts), parsedB: doc(texts), docB: {}, profile: {}, kind });
+  for (const text of rows) {
     const start = performance.now();
-    askHundred({ parsedA, parsedB, docB: {}, profile: { name: '바다호텔' }, kind });
+    assert.equal(run([text], 'hotel').whole, true);
     const ms = performance.now() - start;
-    assert.ok(ms < 5000, kind + ' ' + Math.round(ms) + 'ms');
+    assert.ok(ms < 3000, JSON.stringify(text.slice(0, 6) + '…' + text.slice(-3)) + ' ' + Math.round(ms) + 'ms');
   }
+  // Everything after the limit is left out, on both sides, and the result says so.
+  const long = run(['가 '.repeat(200000), '체크인 15:00'], 'hotel');
+  assert.deepEqual([long.whole, long.a, long.b], [false, 0, 0]);
+  // A long line is cut into pieces, not cut off.
+  assert.match(run(['안내 '.repeat(3000) + '체크인 15:00'], 'hotel').items[0].a.text, /체크인 15:00/);
 });
 
 test('the counts add up and an answer from another page names it', () => {
