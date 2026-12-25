@@ -7,7 +7,7 @@
 
 import { byteLength, parseDocument } from './parser.js?v=lens6';
 import { weekdaysIn } from './clock.js?v=lens6';
-import { buildPassages, footerFacts, splitCompositeFact } from './passages.js?v=lens6';
+import { buildPassages, footerFacts, headerContacts, splitCompositeFact, withoutFax } from './passages.js?v=lens6';
 import { alsoOn, cite, createSiteFacts, detectInternalConflicts, hostOf, mentions, pickFacts, sameSite } from './external.js?v=lens6';
 
 const LABEL_MAP = {
@@ -122,7 +122,27 @@ function otherNames(parsed, name) {
   return names.slice(0, 5);
 }
 
+// "메인 | 바다박물관" names the page first and the business second.
+const PAGE_WORD = '(?:메인|홈|home|main|index|intro|인트로|welcome|untitled|제목\\s*없음)(?:\\s*(?:페이지|화면|page|document))?';
+const ONLY_PAGE = new RegExp('^(?:' + PAGE_WORD + '|(?:공식\\s*|대표\\s*)?(?:홈페이지|웹\\s*사이트))$', 'i');
+const PAGE_FIRST = new RegExp('^' + PAGE_WORD + '\\s*(?:[-–—:>·]|::)+\\s*(?=\\S)', 'i');
+const cleanTitle = (s) =>
+  String(s || '')
+    .trim()
+    .replace(PAGE_FIRST, '')
+    .replace(/\s+(?:[-–]\s+(?:공식\s*)?|공식\s*)(?:홈페이지|웹\s*사이트)\s*$/, '')
+    .replace(/^[\s:;.,~*|■◆★☆▶-]+|[\s:;,~*|■◆★☆◀-]+$/g, '')
+    .replace(/에\s*오신\s*(?:것을|걸)\s*환영합니다[.!]?$/, '')
+    .trim();
+const businessName = (title, siteName, headings) =>
+  [...title.split('|'), siteName, ...headings].map(cleanTitle).find((s) => s && !ONLY_PAGE.test(s));
+
 const PHONE = /((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}|1[568]\d\d[-.\s]\d{4})/;
+
+const LABELLED_PHONE = new RegExp(
+  '(?:직통\\s*문의|문의전화|대표전화|상담문의|분양문의|전화번호)\\s*·?\\s*' + PHONE.source,
+  'i',
+);
 
 const bare = (s) => s.toLowerCase().replace(/\s+/g, '');
 const isNamedContact = (text, name) => PHONE.test(text) && bare(text).includes(bare(name));
@@ -131,13 +151,8 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
   const fullCore = structuredLines.map((l) => l.text).join('\n');
   const titleRow =
     parsed.telemetry.title || heading || new URL(source.url).hostname;
-  const cleanName =
-    titleRow
-      .split('|')[0]
-      .replace(/\s+[-–]\s+(?:공식\s*)?(?:홈페이지|웹\s*사이트)\s*$/, '')
-      .replace(/^[\s:;.,~*|■◆★☆▶-]+|[\s:;,~*|■◆★☆◀-]+$/g, '')
-      .replace(/에\s*오신\s*(?:것을|걸)\s*환영합니다[.!]?$/, '')
-      .trim() || titleRow;
+  const headings = parsed.rows.filter((r) => r.kind === '제목' && r.zone !== 'meta').map((r) => r.text);
+  const cleanName = businessName(titleRow, parsed.telemetry.siteName, headings) || hostOf(source.url) || titleRow;
   const aliases = otherNames(parsed, cleanName);
   const { schemaType, categoryKo } = detectEntityType(
     source.format === 'HTML' ? fullCore + ' ' + titleRow : titleRow,
@@ -160,10 +175,20 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
     );
   // A page can list a sister business first. A line that names this one is the better source.
   const namedLine = slots.find((l) => isNamedContact(l.text, cleanName));
+  // A number in the header is this business's own. One in the footer of a shared site belongs to the
+  // company that runs it, so the header goes before the footer and after the page's own text.
+  const rowOf = new Map(parsed.rows.map((r) => [r.id, r]));
+  const placed = (l, key) => Boolean(rowOf.get(l.ids[0])?.[key]);
+  const callable = (lines) => withoutFax(lines.map((l) => l.text).join('\n'));
+  const inHeader = callable(structuredLines.filter((l) => placed(l, 'nav'))).match(PHONE);
+  const rest = structuredLines.filter((l) => !placed(l, 'nav'));
+  const ahead = inHeader ? rest.filter((l) => !placed(l, 'footer') && l.rank < 3) : rest;
   const directPhoneMatch =
-    fullCore.match(
-      /(?:직통\s*문의|문의전화|대표전화|상담문의|분양문의|전화번호)\s*·?\s*((?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}|1[568]\d\d[-.\s]\d{4})/i,
-    ) || (namedLine?.text || fullCore).match(PHONE);
+    callable(ahead).match(LABELLED_PHONE) ||
+    (namedLine && callable([namedLine]).match(PHONE)) ||
+    callable(ahead).match(PHONE) ||
+    inHeader ||
+    callable(rest).match(PHONE);
   const capacityLine = findSlot(/(?:수용 규모|좌석|정원|최소 출발)\s*·|\d+\s*석/i);
   const priceLine = findSlot(/(?:상품가격|요금|통합입장권|가격)\s*·|[\d,]+\s*원/i);
   const dressOrRuleLine = findSlot(
@@ -198,7 +223,7 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
     ...new Set(
       parsed.rows
         .filter((r) => r.footer)
-        .flatMap((r) => r.text.match(/(?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}/g) || []),
+        .flatMap((r) => withoutFax(r.text).match(/(?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}/g) || []),
     ),
   ];
   const directPhone = directPhoneMatch ? directPhoneMatch[1] : null;
@@ -375,7 +400,10 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
   const base = core.length >= 3 ? core : rows.filter((r) => !r.nav && r.zone !== 'ldjson');
   const headings = rows.filter((r) => r.footer && r.kind === '제목');
   const facts = base === core ? footerFacts(rows, core) : [];
-  const usable = trim ? [...base, ...facts, ...(facts.length ? headings : [])].sort((a, b) => a.id - b.id) : rows;
+  const contacts = headerContacts(rows, [...base, ...facts]);
+  const usable = trim
+    ? [...base, ...facts, ...contacts, ...(facts.length ? headings : [])].sort((a, b) => a.id - b.id)
+    : rows;
   const titleRow = usable.find((r) => r.kind === '제목') || rows[0];
 
   // Stage 2: Build passages that carry their own name, value and conditions.

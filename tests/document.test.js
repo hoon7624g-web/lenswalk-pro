@@ -854,3 +854,69 @@ test('the hours card lists every meal service in full', () => {
   // A lunch break is not a meal service.
   assert.equal(card(['월·화·금 10:00-19:00', '점심시간 13:00-14:00']), '운영 안내: 월·화·금 10:00-19:00');
 });
+
+const html = (raw, url = 'https://hotel.example.com/') => ({ url, raw, format: 'HTML', size: raw.length });
+const profileOf = (doc) => optimizeForWebforAI(doc, parseDocument(doc)).profile;
+
+test('a number printed only in the header is this business, ahead of the company in the footer', () => {
+  const site = (header, main = '') =>
+    html(
+      '<html><head><title>바다마을 공식 홈페이지 | 가나건설</title></head><body><header><a href="/login">로그인</a><div>' +
+        header +
+        '</div></header><main><h1>바다마을</h1><p>해변 앞에 새로 짓는 마을입니다.</p><p>모두 120세대입니다.</p>' +
+        main +
+        '</main><footer><p>고객센터 1577-0000</p></footer></body></html>',
+      'https://builder.example.com/seaside',
+    );
+  const doc = site('<a href="tel:1833-0001">분양문의<strong>1833-0001</strong></a>');
+  const { docB, profile } = optimizeForWebforAI(doc, parseDocument(doc));
+  assert.equal(profile.directPhone, '1833-0001');
+  assert.match(docB.raw, /분양문의 1833-0001/);
+  // The page's own text still comes before the header.
+  assert.equal(profileOf(site('대표전화 02-000-1000', '<p>문의전화 02-000-2000</p>')).directPhone, '02-000-2000');
+  // With no number in the header, nothing changes.
+  assert.equal(profileOf(site('')).directPhone, '1577-0000');
+  assert.doesNotMatch(optimizeForWebforAI(site('FAX 02-000-3000'), parseDocument(site('FAX 02-000-3000'))).docB.raw, /02-000-3000/);
+});
+
+test('subpages of a business on a shared site come from its own section', () => {
+  const nav =
+    '<a href="/seaside/view?menu=1">오시는 길</a><a href="/Seaside/view?menu=2">시설 안내</a>' +
+    '<a href="/sale/shops">상업시설 문의</a><a href="/customer/faq">자주 묻는 질문</a>';
+  const paths = (address) => discoverSubpages(nav, 'https://builder.example.com' + address).map((x) => new URL(x.url).pathname.toLowerCase());
+  assert.deepEqual([...new Set(paths('/Seaside'))], ['/seaside/view']);
+  // A front page, a language folder and a file are the whole site, so every page counts.
+  for (const address of ['/', '/ko/', '/main.do']) assert.ok(paths(address).includes('/customer/faq'), address);
+  // An address without pages of its own under it stays as it was.
+  assert.ok(paths('/harbor').includes('/customer/faq'));
+});
+
+test('a page word in the title is not taken for the name of the business', () => {
+  const named = (title, more = '') =>
+    profileOf(html('<html><head><title>' + title + '</title>' + more + '</head><body><h1>관람 안내</h1><p>매일 09:00-18:00</p></body></html>')).name;
+  for (const title of ['메인 | 바다박물관', 'HOME | 바다박물관', '홈페이지 | 바다박물관', '메인페이지 - 바다박물관', '바다박물관 공식 홈페이지', '바다박물관 | 메인'])
+    assert.equal(named(title), '바다박물관', title);
+  assert.equal(named('메인', '<meta property="og:site_name" content="바다박물관"/>'), '바다박물관');
+  assert.equal(named('메인'), '관람 안내');
+  // A name that only starts with such a word is left alone.
+  for (const title of ['메인스트리트 카페', '홈플레이트 식당', 'Main Street Cafe']) assert.equal(named(title + ' | 소개'), title);
+});
+
+test('a fax number is not a second phone number', () => {
+  const clinic = (footer) =>
+    html(
+      '<html><head><title>바른의원</title></head><body><main><h1>바른의원</h1><p>전화번호 02-000-1000</p><p>매일 09:00-18:00</p><p>주차 무료</p></main><footer><p>' +
+        footer +
+        '</p></footer></body></html>',
+    );
+  const mixed = (footer) => {
+    const doc = clinic(footer);
+    const parsed = parseDocument(doc);
+    return [optimizeForWebforAI(doc, parsed).profile.conflictingFooterPhone, scoreOf(doc).sc.topIssues.some((i) => /혼재/.test(i.title))];
+  };
+  for (const fax of ['팩스 : 02-000-1001', 'FAX. 02-000-1001', 'T. 02-000-1000 F. 02-000-1001', 'TEL 02-000-1000 / FAX 02-000-1001', '02-000-1001 (팩스)'])
+    assert.deepEqual(mixed(fax), [null, false], fax);
+  // Another number to call, or one line for both uses, is still reported.
+  for (const phone of ['대표전화 02-000-1001', 'TEL/FAX 02-000-1001', '1F 02-000-1001'])
+    assert.deepEqual(mixed(phone), ['02-000-1001', true], phone);
+});

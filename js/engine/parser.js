@@ -79,6 +79,7 @@ export function parseDocument(doc) {
     title: '',
     description: '',
     ogTitle: '',
+    siteName: '',
     ogDescription: '',
     canonical: '',
     hreflangs: [],
@@ -118,6 +119,7 @@ export function parseDocument(doc) {
     telemetry.title = cleanText(htmlDoc.querySelector('title')?.textContent);
     telemetry.description = cleanText(htmlDoc.querySelector('meta[name="description"]')?.getAttribute('content'));
     telemetry.ogTitle = cleanText(htmlDoc.querySelector('meta[property="og:title"]')?.getAttribute('content'));
+    telemetry.siteName = cleanText(htmlDoc.querySelector('meta[property="og:site_name"]')?.getAttribute('content'));
     telemetry.ogDescription = cleanText(htmlDoc.querySelector('meta[property="og:description"]')?.getAttribute('content'));
     telemetry.canonical = cleanText(htmlDoc.querySelector('link[rel="canonical"]')?.getAttribute('href'));
     telemetry.robotsMeta = cleanText(htmlDoc.querySelector('meta[name="robots"]')?.getAttribute('content'));

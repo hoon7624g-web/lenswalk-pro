@@ -15,6 +15,16 @@ const SKIP_SUBPAGE_TEXT = /^(?:로그인|회원가입|마이페이지|개인정�
 const TIER1_SUBPAGE = /이용\s*안내|운영\s*시간|영업\s*시간|진료\s*시간|관람\s*시간|오시는\s*길|위치|교통|주차|요금|가격|비용|입장료|faq|자주\s*묻는|예약|취소|환불|문의|hours|location|direction|parking|price|rate|guide|access|contact|info/i;
 const TIER2_SUBPAGE = /객실|다이닝|레스토랑|식당|부대\s*시설|시설|진료\s*안내|진료\s*과목|메뉴|패키지|소개|rooms?|dining|restaurant|facilit|amenit|menu|service|about/i;
 
+// One address can be one business on a site that many share, such as /branch-name on a chain's site.
+// Its own pages sit under that address, and the pages outside describe the other businesses.
+const COMMON_SECTION = /^(?:[a-z]{2}(?:[-_][a-z]{2})?|kor|eng|main|home|index|web|www|site|new|pages?|contents?|html?|shop|store|mall|portal|public|app)$/i;
+function ownSection(base, links) {
+  const path = base.pathname.replace(/\/+$/, '').toLowerCase();
+  const last = path.split('/').pop();
+  if (!last || last.includes('.') || COMMON_SECTION.test(last) || TIER1_SUBPAGE.test(last) || TIER2_SUBPAGE.test(last)) return '';
+  return [...links].filter((link) => link.startsWith(path + '/')).length >= 2 ? path + '/' : '';
+}
+
 // Discover high-value operational subpages on the same site (e.g., /hours, /location, /faq, /rooms).
 export function discoverSubpages(html, baseUrl, limit = MAX_SUBPAGES) {
   if (!html || !URL.canParse(baseUrl)) return [];
@@ -24,6 +34,7 @@ export function discoverSubpages(html, baseUrl, limit = MAX_SUBPAGES) {
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ');
   const candidates = new Map();
+  const links = new Set();
   for (const m of cleaned.matchAll(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi)) {
     const rawHref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     if (!rawHref || /^(?:#|javascript:|mailto:|tel:|data:)/i.test(rawHref)) continue;
@@ -35,6 +46,7 @@ export function discoverSubpages(html, baseUrl, limit = MAX_SUBPAGES) {
     }
     resolved.hash = '';
     if (!sameSite(resolved.href, baseUrl)) continue;
+    links.add((resolved.pathname + resolved.search).toLowerCase());
     let normUrl;
     try {
       normUrl = normalizePublicUrl(resolved.href);
@@ -68,7 +80,9 @@ export function discoverSubpages(html, baseUrl, limit = MAX_SUBPAGES) {
       candidates.set(key, { url: normUrl, title: label || resolved.pathname, score });
     }
   }
+  const section = ownSection(base, links);
   return [...candidates.values()]
+    .filter((c) => new URL(c.url).pathname.toLowerCase().startsWith(section))
     .sort((a, b) => b.score - a.score || a.url.length - b.url.length)
     .slice(0, limit);
 }

@@ -7,6 +7,7 @@ import { runAgentSide } from './agent.js?v=lens6';
 import { suggestQuestions } from './questions.js?v=lens6';
 import { buildPage } from './page.js?v=lens6';
 import { parseDocument } from './parser.js?v=lens6';
+import { withoutFax } from './passages.js?v=lens6';
 import { auditReadability, extractMachineFacts } from './auditor.js?v=lens6';
 import { botsByRole } from './crawler.js?v=lens6';
 import { MODELS, countModelTokens } from './tokenizer.js?v=lens6';
@@ -195,7 +196,7 @@ function scoreConsistency({ doc, parsed, facts, profile, internalConflicts, exte
   const footerPhone = direct
     ? parsed.rows
         .filter((r) => r.footer)
-        .flatMap((r) => r.text.match(/(?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}/g) || [])
+        .flatMap((r) => withoutFax(r.text).match(/(?:\+82[-.\s]?\d{1,2}|0\d{1,2})[-.\s]\d{3,4}[-.\s]\d{4}/g) || [])
         .find((p) => digits(p) !== direct) || null
     : null;
   const has = (category) => Boolean(facts?.facts?.some((f) => f.category === category));
