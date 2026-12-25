@@ -8,6 +8,15 @@ const PHONE = /(?:\+82[-.\s]?\d{1,2}|0\d{1,2}|1[568]\d\d)[-.\s]\d{3,4}(?:[-.\s]\
 const SPAN = /\d{1,2}:\d{2}\s*[-~–]\s*\d{1,2}:\d{2}/;
 const LEGAL = /개인정보|이용약관|copyright|©|사업자\s*(?:등록)?번호|통신판매|저작권|이메일무단수집/i;
 
+// A fax is not a number to call. "TEL/FAX" names one number for both uses, so that one stays.
+const NUMBER = String.raw`(?:\+82[-.\s]?\d{1,2}|0\d{1,2}|1[568]\d\d)[-.\s]\d{3,4}(?:[-.\s]\d{4})?`;
+const FAX = new RegExp(
+  String.raw`(?<!(?:tel|phone|전화)\s*[/·,&]\s*)(?:팩스|팩시밀리|(?<![a-z])fax|(?<![a-z0-9]\s?)f(?=\s*[.:)])|(?<=\d{4}[\s,|/]*)f(?=[\s.:)]))` +
+    String.raw`(?:\s*번호)?[\s.:：·|)]*${NUMBER}|${NUMBER}\s*\(\s*(?:팩스|fax)\s*\)`,
+  'gi',
+);
+export const withoutFax = (text) => String(text || '').replace(FAX, ' ');
+
 // In order of priority: the first type that fits names the passage.
 const TYPES = [
   {
@@ -119,6 +128,25 @@ export function footerFacts(rows, core) {
     }
   }
   return kept;
+}
+
+// The number to call is often printed only in the header, as in "분양문의1833-2527". It is kept like a
+// footer line, because every page of the site repeats it.
+const HEADER_CONTACT = new RegExp(
+  String.raw`([가-힣a-z]*(?:문의|상담|전화|예약|대표|센터|tel)[가-힣]*)[\s.:：·|)]*(${NUMBER})`,
+  'i',
+);
+export function headerContacts(rows, kept) {
+  const digits = (s) => s.replace(/\D/g, '');
+  const known = new Set(kept.flatMap((r) => (r.text.match(new RegExp(NUMBER, 'g')) || []).map(digits)));
+  const out = [];
+  for (const row of rows) {
+    const [, name, number] = (row.nav && withoutFax(row.text).match(HEADER_CONTACT)) || [];
+    if (!number || known.has(digits(number))) continue;
+    known.add(digits(number));
+    out.push({ ...row, text: name + ' ' + number, footer: true });
+  }
+  return out.slice(0, 3);
 }
 
 // Two buildings may both list "운영시간", and two airports a "위치·교통". Where one name stands under

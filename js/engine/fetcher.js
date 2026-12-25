@@ -247,23 +247,51 @@ export function serverBase() {
 }
 const BLOCKED = '이 사이트가 자동 접속을 막아 화면을 열 수 없습니다.';
 const categories = { heading: '제목', image: '이미지', control: '입력·버튼', link: '링크', text: '본문' };
-export async function captureWebsite(url, signal) {
+// The server opens two pages at a time and refuses the next at once, without counting that visit.
+// So this waits for a free place and asks again. A visitor's own limit is not retried.
+const BUSY_WAITS = [2000, 3000, 4000, 5000];
+const pause = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+export async function askWhenFree(send, signal, onWait, waits = BUSY_WAITS) {
+  for (let turn = 0; ; turn++) {
+    const res = await send();
+    const data = await res.json();
+    if (res.status !== 429 || data?.error !== 'BUSY' || turn >= waits.length) return { res, data };
+    signal.throwIfAborted();
+    onWait?.();
+    // Waiting visitors should not all come back at the same moment.
+    await pause(waits[turn] * (0.8 + Math.random() * 0.4), signal);
+  }
+}
+
+export async function captureWebsite(url, signal, onWait) {
   const source = new URL(url);
   if (/\.(?:md|json|jsonld|txt|xml|csv)$/i.test(source.pathname)) return { documentOnly: true };
   const base = serverBase();
   signal.throwIfAborted();
   if (base === null) return { error: '온라인 사이트에서 화면을 캡처할 수 있습니다.' };
   try {
-    const res = await fetch(base + '/api/capture', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(34500)]),
-      cache: 'no-store',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-    });
-    const data = await res.json();
+    const send = () =>
+      fetch(base + '/api/capture', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(34500)]),
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+      });
+    const { res, data } = await askWhenFree(send, signal, onWait);
     signal.throwIfAborted();
     if (res.status === 415) return { documentOnly: true };
     if (!res.ok || !data.scenes?.length) {
@@ -365,11 +393,30 @@ async function fetchAuxiliaryText(url, signal) {
   return null;
 }
 
+// What the browser drew stands in for a page that sent almost no text of its own. A page that could not
+// be read directly says nothing about its scripts, so only the first case is marked.
+export function renderedDocument(first, renderedHtml, url) {
+  if (!renderedHtml || (first && !needsRenderedFallback(first))) return first;
+  const drawn = visibleTextLength(renderedHtml);
+  if (first ? drawn <= visibleTextLength(first.raw) + 120 : drawn < 40) return first;
+  return {
+    url: first?.url || url,
+    raw: renderedHtml,
+    size: new TextEncoder().encode(renderedHtml).length,
+    format: 'HTML',
+    via: 'WebforAI Chromium DOM (JS 렌더링 폴백)',
+    fetchMs: first?.fetchMs || 0,
+    live: true,
+    ...(first && { renderedFallback: true }),
+  };
+}
+
 export async function collectComparison(url, other, signal, progress, existing = null) {
   const stop = new AbortController();
   const shared = AbortSignal.any([signal, stop.signal]);
   let ready = false;
-  const capture = captureWebsite(url, shared).then((value) => {
+  const waiting = () => progress?.('다른 화면을 캡처하고 있어 순서를 기다리고 있습니다…');
+  const capture = captureWebsite(url, shared, waiting).then((value) => {
     ready = true;
     return value;
   });
@@ -398,22 +445,7 @@ export async function collectComparison(url, other, signal, progress, existing =
   try {
     const [{ first: fetchedFirst, second, firstError }, shot, crawler] = await Promise.all([docs, capture, crawlerProbe]);
     shared.throwIfAborted();
-    let first = fetchedFirst;
-    if (shot.renderedHtml) {
-      const renderedLen = visibleTextLength(shot.renderedHtml);
-      const staticLen = first ? visibleTextLength(first.raw) : 0;
-      if ((!first && renderedLen >= 40) || (first && needsRenderedFallback(first) && renderedLen > staticLen + 120)) {
-        first = {
-          url: first?.url || url,
-          raw: shot.renderedHtml,
-          size: new TextEncoder().encode(shot.renderedHtml).length,
-          format: 'HTML',
-          via: 'WebforAI Chromium DOM (JS 렌더링 폴백)',
-          fetchMs: first?.fetchMs || 0,
-          live: true,
-        };
-      }
-    }
+    const first = renderedDocument(fetchedFirst, shot.renderedHtml, url);
     if (shot.blocked && !existing && (!first || needsRenderedFallback(first)))
       throw new Error('이 사이트가 자동 접속을 막아 내용을 읽지 못했습니다. 다른 공개 페이지 주소를 넣어 보세요.');
     if (!first) throw firstError || new Error('실시간 페이지를 수집하지 못했습니다.');
