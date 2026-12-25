@@ -1,9 +1,10 @@
-// 결과 화면. 한 화면에 한 가지만 말한다: 점수 → 고칠 곳 → 질문 비교 → 저장.
+// 결과 화면. 한 화면에 한 가지만 말한다: 점수 → 질문 비교 → 만든 방법 → 고칠 곳 → 저장.
 // 수치의 근거와 검증 기록은 지우지 않고 "자세히 보기"에 접어 둔다.
 
 import { icon, mountIcons } from './icons.js?v=lens6';
 import { hostOf, originOf } from '../engine/external.js?v=lens6';
 import { botsByRole } from '../engine/crawler.js?v=lens6';
+import { explainWiki } from '../engine/making.js?v=lens6';
 import { buildPage } from '../engine/page.js?v=lens6';
 import { suggestQuestions } from '../engine/questions.js?v=lens6';
 
@@ -116,6 +117,96 @@ function renderScore(state) {
   sec.append(title, link, num, el('p', 'rs-lead', '문서 형식과 구조를 100점으로 본 점수입니다. AI 답변의 정확도를 뜻하지는 않습니다.'), rows);
   const gate = scorecard.crawlerGate?.a;
   if (gate?.status === 'fail') sec.appendChild(el('p', 'rs-alert', 'AI 검색 봇 ' + gate.blockedCount + '종이 차단되어 있습니다. robots.txt를 먼저 확인하세요.'));
+  return sec;
+}
+
+// 만든 방법: 이 사이트에서 실제로 센 숫자와 실제 줄로만 설명한다
+function renderMade(state, callbacks) {
+  const m = explainWiki(state.docA, state.docB);
+  if (!m) return null;
+  const lead = m.read
+    ? (m.places > 1 ? '페이지 ' + m.places + '곳의 글 ' : '글 ') + fmtInt(m.read) + '줄을 위키 ' + fmtInt(m.count) + '줄로 정리했습니다.'
+    : m.places + '곳에서 찾은 내용을 위키 ' + fmtInt(m.count) + '줄로 정리했습니다.';
+  const sec = section('stageMade', 'rs-made', '이 위키를 이렇게 만들었습니다', lead);
+  const list = el('ol', 'rs-steps');
+  const step = (number, unit, title, text, example) => {
+    const li = el('li');
+    const num = el('p', 'rs-step-num');
+    num.append(el('strong', '', fmtInt(number)), el('span', '', unit));
+    const body = el('div');
+    body.append(el('h4', '', title), el('p', '', text));
+    if (example) body.appendChild(example);
+    li.append(num, body);
+    list.appendChild(li);
+  };
+  const linkTo = (name, url) => {
+    const ok = /^https?:\/\//i.test(url || '');
+    const a = el(ok ? 'a' : 'span', '', name);
+    if (ok) Object.assign(a, { href: url, target: '_blank', rel: 'noopener noreferrer' });
+    return a;
+  };
+
+  const SHOWN = 6;
+  let pages = null;
+  if (m.pages.length) {
+    pages = el('p', 'rs-step-links');
+    for (const p of m.pages.slice(0, SHOWN)) pages.appendChild(linkTo(p.name, p.url));
+    if (m.pages.length > SHOWN) pages.appendChild(el('span', '', '외 ' + (m.pages.length - SHOWN) + '곳'));
+  }
+  step(m.places, '곳', '고객이 찾는 안내 읽기',
+    m.places === 1
+      ? '입력한 페이지의 본문과 표, 목록, 하단 글까지 읽습니다.'
+      : '입력한 페이지에서 시작해 시간, 요금, 위치, 문의처럼 고객이 자주 묻는 안내를 함께 찾습니다.' +
+          (m.outside ? ' 같은 사이트 ' + m.site + '곳과 외부 출처 ' + m.outside + '곳입니다.' : ''),
+    pages);
+
+  if (m.removed.all) {
+    let words = null;
+    if (m.words.length) {
+      words = el('p', 'rs-step-cut');
+      for (const w of m.words) words.appendChild(el('s', '', w));
+    }
+    const parts = [m.removed.menu && '메뉴와 하단 글 ' + m.removed.menu + '줄', m.removed.rest && '버튼과 이미지 이름 같은 글 ' + m.removed.rest + '줄'].filter(Boolean);
+    step(m.removed.all, '줄', '답이 되지 않는 글 덜어내기',
+      '입력한 페이지에서 ' + parts.join(', ') + '을 뺐습니다. 하단에만 있는 주소와 전화번호는 남깁니다.' +
+        (m.places > 1 ? ' 다른 페이지에서는 입력한 페이지에 없는 내용만 골랐고, 시간과 요금 같은 값을 소개 글보다 먼저 담았습니다.' : ''), words);
+  }
+
+  let pair = null;
+  if (m.joined) {
+    pair = el('dl', 'rs-step-pair');
+    const put = (cls, name, lines) => {
+      const row = el('div', cls);
+      row.appendChild(el('dt', '', name));
+      for (const l of lines) row.appendChild(el('dd', '', l));
+      pair.appendChild(row);
+    };
+    if (m.joined.raw.length) put('is-a', '원문', m.joined.raw);
+    put('is-b', '위키', [m.joined.line]);
+  }
+  step(m.named, '줄', '값에 이름과 조건 붙이기', 
+    '숫자만 떨어져 있으면 무엇의 값인지 알 수 없습니다. 그래서 ' + fmtInt(m.named) + '줄에 이름을 함께 적었고, 조건이 있으면 같은 줄에 두었습니다.', pair);
+
+  let cited = null;
+  if (m.cited) {
+    cited = el('dl', 'rs-step-pair');
+    const row = el('div', 'is-b');
+    const from = el('dd', 'rs-step-from', '출처 ');
+    from.appendChild(linkTo(m.cited.name, m.cited.url));
+    row.append(el('dt', '', '위키'), el('dd', '', m.cited.line), from);
+    cited.appendChild(row);
+  }
+  const from = ['입력한 페이지 ' + m.from.own + '줄', m.from.site && '같은 사이트의 다른 페이지 ' + m.from.site + '줄', m.from.outside && '외부 출처 ' + m.from.outside + '줄'].filter(Boolean);
+  step(m.count, '줄', '줄마다 출처 남기기',
+    from.join(', ') + '입니다. 어느 페이지에서 온 내용인지 줄마다 확인할 수 있습니다.' +
+      (m.clashes ? ' 페이지끼리 서로 다른 값 ' + m.clashes + '건은 하나로 고르지 않고 함께 남겼습니다.' : ''),
+    cited);
+
+  sec.append(list, el('p', 'rs-aside', (m.whole
+    ? '사이트에 적힌 글을 옮겨 정리하며, AI가 내용을 새로 지어내지 않습니다.'
+    : '입력한 페이지의 글은 옮겨 정리했고, 다른 페이지와 외부 출처의 내용은 짧게 간추려 출처와 함께 적었습니다.') +
+    (m.checkedAt ? ' 확인일은 ' + m.checkedAt + '입니다.' : '')),
+    button('rs-text-btn', '줄별 출처 대조', () => callbacks.onInspect?.(1, null, 'source')));
   return sec;
 }
 
@@ -397,7 +488,7 @@ export function renderSimpleReport(state, preset, callbacks) {
   if (!state.docA || !state.docB || !state.scorecard) return wrap;
   const score = renderScore(state);
   if (state.liveNotes?.length) for (const n of state.liveNotes) score.appendChild(el('p', 'rs-aside', n));
-  wrap.append(...[score, renderCompare(state, preset, callbacks), renderFixes(state), renderSave(state, callbacks), renderMore(state, callbacks)].filter(Boolean));
+  wrap.append(...[score, renderCompare(state, preset, callbacks), renderMade(state, callbacks), renderFixes(state), renderSave(state, callbacks), renderMore(state, callbacks)].filter(Boolean));
   mountIcons(wrap);
   return wrap;
 }

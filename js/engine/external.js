@@ -319,7 +319,7 @@ export function mentions(text, profile) {
 }
 
 // "수영장 | 바다호텔" → "수영장". Falls back to the path when the title names only the site.
-function pageName({ url, title = '' }, siteName) {
+export function pageName({ url, title = '' }, siteName) {
   const site = squash(siteName);
   const part = title
     .split(/\s*[|:·]\s*|\s+[-–—]\s+/)
@@ -395,6 +395,7 @@ export function createSiteFacts(entries, ownText, siteName) {
             note: '',
             conflict: null,
             source: p.also ? { ...from, also: p.also } : from,
+            ...(p.ids && { rowIds: p.ids }),
             ...(p.head && { head: p.head }),
             ...(p.on && { on: [...p.on] }),
             ...(p.term && { term: true }),

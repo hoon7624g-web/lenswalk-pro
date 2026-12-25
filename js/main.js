@@ -1840,11 +1840,11 @@ async function addExternal(first, urls, signal, progress, opts = null) {
     notes.unshift(ready[0].checkedAt + '에 미리 조사한 공식 하위 페이지와 외부 출처 ' + ready.length + '곳의 정보를 더했습니다.');
   } else if (useSubpages && first.format === 'HTML') {
     const manualSet = new Set(urls);
-    const foundLinks = discoverSubpages(first.raw, first.url, 3)
-      .map((x) => x.url)
-      .filter((u) => !manualSet.has(u));
-    if (foundLinks.length) {
-      const sub = await readSources(foundLinks, docB.profile, signal, progress, '같은 사이트 하위 페이지');
+    const found = discoverSubpages(first.raw, first.url, 3).filter((x) => !manualSet.has(x.url));
+    if (found.length) {
+      const sub = await readSources(found.map((x) => x.url), docB.profile, signal, progress, '같은 사이트 하위 페이지');
+      // The menu calls a page what visitors know it by.
+      for (const page of sub.pages) page.menu = found.find((x) => x.url === page.url)?.title;
       if (sub.pages.length) {
         pages.unshift(...sub.pages);
         notes.unshift('같은 사이트의 안내 하위 페이지 ' + sub.pages.length + '곳을 자동으로 함께 읽었습니다.');
