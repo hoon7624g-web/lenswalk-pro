@@ -39,7 +39,7 @@ export function openReviewWorkbench({ docB, onApply, onDownloadHtml, onDownloadZ
     ),
   );
 
-  // Reviewer & date bar
+  // Reviewer, effective date & former brand names bar (12/28 report: rename adoption 1/8 + missing dates)
   const metaRow = el('div', 'wb-meta-row');
   const revWrap = el('label', 'wb-field');
   revWrap.append(el('span', '', '검수 담당자'));
@@ -51,14 +51,24 @@ export function openReviewWorkbench({ docB, onApply, onDownloadHtml, onDownloadZ
   revWrap.appendChild(revInput);
 
   const dateWrap = el('label', 'wb-field');
-  dateWrap.append(el('span', '', '확인일'));
+  dateWrap.append(el('span', '', '요금·규정 적용 기준일'));
   const dateInput = el('input');
   dateInput.type = 'date';
-  dateInput.value = existingReview.reviewedAt || today;
+  dateInput.value = existingReview.effectiveDate || existingReview.reviewedAt || today;
   dateWrap.appendChild(dateInput);
 
   metaRow.append(revWrap, dateWrap);
   body.appendChild(metaRow);
+
+  const renameWrap = el('label', 'wb-field');
+  renameWrap.append(el('span', '', '개명 전 옛 상호명 (선택 · 쉼표 구분 — 과거 기사·블로그와 현재 브랜드 연결)'));
+  const renameInput = el('input');
+  renameInput.type = 'text';
+  renameInput.maxLength = 120;
+  renameInput.value = (existingReview.formerNames || []).join(', ');
+  renameInput.placeholder = '예: 롯데호텔 서울, 쉐라톤 그랜드 워커힐 (개명 이력이 없으면 비워 두세요)';
+  renameWrap.appendChild(renameInput);
+  body.appendChild(renameWrap);
 
   // 1) Internal conflicts section
   const conflictInputs = new Map();
@@ -172,6 +182,11 @@ export function openReviewWorkbench({ docB, onApply, onDownloadHtml, onDownloadZ
     return {
       reviewer: revInput.value.trim() || '담당자',
       reviewedAt: dateInput.value || today,
+      effectiveDate: dateInput.value || today,
+      formerNames: renameInput.value
+        .split(/[,;/\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
       resolvedConflicts,
       notConfirmed: gaps.map((g) => ({ ...g })),
       addedFacts: customFacts.filter((f) => f.text.trim()),

@@ -57,7 +57,7 @@ const VIRTUAL_HOTEL_HTML = `<!doctype html>
                     <tr><th>객실 유형</th><th>면적 · 침대</th><th>주중 · 주말 요금 (부가세 포함)</th></tr>
                     <tr><td>스탠다드 더블</td><td>28㎡ · 퀸 1개 · 기준 2인 / 최대 2인</td><td>주중 140,000원 / 주말 180,000원</td></tr>
                     <tr><td>디럭스 트윈</td><td>33㎡ · 싱글 2개 · 기준 2인 / 최대 3인</td><td>주중 165,000원 / 주말 215,000원</td></tr>
-                    <tr><td>오션 테라스</td><td>40㎡ · 킹 1개 · 기준 2인 / 최대 3인</td><td>주중 220,000원 / 주말 290,000원</td></tr>
+                    <tr><td>디럭스 오션 스위트</td><td>46㎡ · 킹 1개 · 기준 2인 / 최대 4인</td><td>주중 260,000원 / 주말 340,000원</td></tr>
                     <tr><td>패밀리 스위트</td><td>58㎡ · 킹 1개 + 퀸 1개 · 기준 4인 / 최대 5인</td><td>주중 310,000원 / 주말 390,000원</td></tr>
                   </table>
                 </div>
@@ -71,6 +71,7 @@ const VIRTUAL_HOTEL_HTML = `<!doctype html>
                 <div class="info-list">
                   <div class="info-item"><p>조식 운영 · 매일 07:30 - 10:00 (입장 마감 09:30) · 성인 24,000원 / 어린이(37개월~초등학생) 12,000원</p></div>
                   <div class="info-item"><p>사우나 운영 · 매일 06:30 - 21:30 · 매월 둘째 주 화요일 정기 휴무 · 만 13세 이상 이용 가능</p></div>
+                  <div class="info-item"><p><a href="https://solbit-demo.webforai.kr/files/dining-menu-2026.pdf">다이닝 코스·요금 메뉴판 전체 보기 (PDF)</a></p></div>
                 </div>
               </div>
             </div>

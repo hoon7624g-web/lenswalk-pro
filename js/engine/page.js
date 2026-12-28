@@ -3,7 +3,7 @@
 // all work natively without running any script. "For Agent" restyles the same text and shows
 // the one JSON-LD block of the page, so the file never holds its content twice.
 import { hostOf, pagesToo, sameSite } from './external.js?v=lens6';
-import { extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
+import { detectSimilarItemCollisions, extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -201,6 +201,28 @@ export function buildPage(docB) {
       esc(profile.description || `${profile.name}의 주요 운영 정보와 연락처를 원문 출처와 함께 정리했습니다.`),
     );
   }
+  const collisions = docB.similarCollisions || detectSimilarItemCollisions(docB);
+  if (collisions?.comparisonRows?.length >= 2) {
+    const cmpTable =
+      `<table class="cmp-table"><thead><tr><th>구분 · 상품명</th><th>핵심 규격 · 조건 · 요금</th><th>출처</th></tr></thead><tbody>` +
+      collisions.comparisonRows
+        .map(
+          (row) =>
+            `<tr><th>${esc(row.name)}</th><td>${esc(row.specs)}</td><td>${
+              row.sourceUrl ? link(row.sourceUrl, shortPath(row.sourceUrl) + ' ↗', 'src-chip') : '<span class="src-chip">공식 원문</span>'
+            }</td></tr>`,
+        )
+        .join('') +
+      '</tbody></table>';
+    addSection(
+      'comparison-matrix',
+      '비슷한 상품·객실 한눈에 비교표',
+      collisions.comparisonRows.length,
+      cmpTable,
+      '이름이 닮은 상품·객실·공간은 AI 검색에서도 서로 섞이기 쉬워 핵심 차이를 한 표로 정리했습니다(200문항 복합 질의 보고서).',
+      '유사 항목 비교표',
+    );
+  }
   addSection('rules', '이용 조건 및 주의 규정', ruleFacts.length, facts(ruleFacts, ownSource, counter, { ...factCtx, atomic: true }));
   addSection('faq', '자주 묻는 질문', qaList.length, answers(qaList, 6));
   const activeGaps = (notConfirmed || []).filter((x) => x && x.included !== false);
@@ -362,6 +384,10 @@ h3{margin:18px 0 6px;font-size:15px;color:var(--ink)}
 .conflict{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:5px;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn);font-size:11.5px;font-weight:700}
 .notice-box{margin-top:14px;padding:11px 14px;border-radius:10px;background:#f1f5f9;border:1px solid var(--line);font-size:13px;color:var(--dim)}
 .conflict-box{margin:12px 0;padding:11px 14px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-line);font-size:13px;color:var(--warn)}
+.cmp-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13.5px}
+.cmp-table th,.cmp-table td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.cmp-table thead th{background:#f8fafc;color:var(--dim);font-weight:700;font-size:12.5px}
+.cmp-table tbody th{font-weight:700;color:var(--ink);white-space:nowrap}
 .faq-item{border-bottom:1px solid var(--line);padding:10px 0}.faq-item:last-child{border-bottom:0}
 .faq-item summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px;font-weight:700;font-size:14.5px;color:var(--ink)}
 .faq-item summary::-webkit-details-marker{display:none}
@@ -411,6 +437,7 @@ h3{margin:18px 0 6px;font-size:15px;color:var(--ink)}
     <h1>${esc(profile.name)}</h1>
     <div class="hero-meta">
       ${profile.location ? `<span>위치 · ${esc(profile.location)}</span>` : ''}
+      ${review?.formerNames?.length ? `<span>개명 전 옛 이름 · ${esc(review.formerNames.join(' · '))}</span>` : ''}
       ${profile.aliases?.length ? `<span>다른 이름 · ${esc(profile.aliases.join(' · '))}</span>` : ''}
       ${checkedAt ? `<span>자료 확인일 <time datetime="${esc(checkedAt)}">${esc(checkedAt)}</time></span>` : ''}
       <span>공식 원문 ${link(url, hostOf(url) + ' ↗')}</span>
@@ -541,6 +568,10 @@ export function buildDataset(docB) {
     ],
     notConfirmed: activeNotConfirmed,
     structuredRules,
+    similarCollisions: docB.similarCollisions || detectSimilarItemCollisions(docB),
+    realWorldAudits: docB.realWorldAudits || null,
+    compoundQuestions: docB.compoundQuestions || [],
+    formerNames: review?.formerNames || [],
     conflicts: conflicts.map((c) => ({
       scope: 'external',
       kind: c.conflict.kind,

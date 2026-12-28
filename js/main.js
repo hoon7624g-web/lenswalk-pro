@@ -24,6 +24,7 @@ import {
   evaluateFiveGates,
   extractStructuredRules,
   formatDiagnosticCsv,
+  runRealWorldAudits,
 } from './engine/whitepaper.js?v=lens6';
 import { buildTopicPackage } from './engine/zip.js?v=lens6';
 import { diffFactRecords, getLatestSiteSnapshot, saveSiteSnapshot } from './engine/notebook.js?v=lens6';
@@ -260,6 +261,11 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     rawDocB.notConfirmed = buildNotConfirmedList(hundred);
     docB = review ? applyReviewToDocB(rawDocB, review) : rawDocB;
   }
+
+  const realWorldAudits = runRealWorldAudits({ docA, parsedA, docB, profile });
+  docB.realWorldAudits = realWorldAudits;
+  docB.similarCollisions = realWorldAudits.similarCollisions;
+  docB.compoundQuestions = realWorldAudits.compoundQuestions;
 
   const factsB = extractMachineFacts(parsedB);
   const scenes = customScenes || preset?.scenes || null;
@@ -1543,6 +1549,15 @@ function renderSimpleView() {
         docB: state.docB,
         onApply: (review) => {
           state.docB = applyReviewToDocB(state.rawDocB || state.docB, review);
+          const nextAudits = runRealWorldAudits({
+            docA: state.docA,
+            parsedA: state.parsedA,
+            docB: state.docB,
+            profile: state.docB.profile || state.profile,
+          });
+          state.docB.realWorldAudits = nextAudits;
+          state.docB.similarCollisions = nextAudits.similarCollisions;
+          state.docB.compoundQuestions = nextAudits.compoundQuestions;
           state.scorecard = computeScorecard({
             docA: state.docA,
             parsedA: state.parsedA,
@@ -1550,7 +1565,7 @@ function renderSimpleView() {
             docB: state.docB,
             parsedB: state.parsedB,
             factsB: state.factsB,
-            profile: state.profile,
+            profile: state.docB.profile || state.profile,
             audit: state.audit,
             scenes: state.scenes,
             preset,
@@ -1563,7 +1578,7 @@ function renderSimpleView() {
             parsedB: state.parsedB,
             scorecard: state.scorecard,
             hundred: state.hundred,
-            profile: state.profile,
+            profile: state.docB.profile || state.profile,
           });
           state.visualAnatomy = computeVisualAnatomy({
             docA: state.docA,

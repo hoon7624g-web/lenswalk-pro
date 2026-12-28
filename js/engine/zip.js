@@ -5,7 +5,7 @@
 
 import { hostOf } from './external.js?v=lens6';
 import { buildDataset } from './page.js?v=lens6';
-import { extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
+import { detectSimilarItemCollisions, extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -159,10 +159,14 @@ function shellHtml({ title, description, activeFile, navItems, entityName, canon
 </html>`;
 }
 
+const LEGAL_POLICY_RE = /개인정보\s*처리\s*방침|개인정보\s*수집|이용\s*약관|이메일\s*무단\s*수집|쿠키\s*정책|저작권\s*정책|정보주체|제\s*\d+\s*조\s*\(/;
+
 function classifyTopic(item) {
   const label = String(item.label || '');
   const text = String(item.text || '');
   const combined = `${label} ${text}`;
+  // ai4all 12-round finding: isolate legal/privacy boilerplate so it never hijacks operational answers
+  if (LEGAL_POLICY_RE.test(combined)) return 'legal';
   if (item.type === 'hours' || item.type === 'closed' || item.type === 'cancel') return 'hours';
   if (/시간|마감|휴무|휴관|휴진|체크인|체크아웃|복장|연령|제한|금지|필수|예외|규정|반려/.test(combined)) return 'hours';
   if (item.type === 'price' || /원\b|요금|가격|객실|룸|스위트|메뉴|코스|패키지|좌석|면적|㎡|정원|홀|예약|취소|환불|위약금/.test(combined))
@@ -203,10 +207,43 @@ export function buildTopicPackage(docB) {
   const qaList = [...entries, ...external.filter((e) => e.source?.same)].filter((e) => e.qa);
   const activeGaps = (notConfirmed || []).filter((x) => x && x.included !== false);
 
-  const buckets = { hours: [], pricing: [], location: [] };
+  const buckets = { hours: [], pricing: [], location: [], legal: [] };
   for (const item of [...allOwn, ...site]) {
     buckets[classifyTopic(item)].push(item);
   }
+  const collisions = docB.similarCollisions || detectSimilarItemCollisions(docB);
+  const shortQaPages = qaList.slice(0, 15).map((e, idx) => {
+    const slug = `qa/q-${String(idx + 1).padStart(2, '0')}.html`;
+    const srcUrl = e.source?.url || url;
+    const date = e.source?.checkedAt || today;
+    // Lead-120 + short per-question page (200-Q report p. 3: 8.4KB/72.7ms & ai4all Lead-120)
+    const leadLine = `${entityName} · ${e.qa.q} — ${e.qa.a}`.slice(0, 180);
+    const html = `<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="index,follow">
+<title>${esc(e.qa.q)} · ${esc(entityName)}</title>
+<meta name="description" content="${esc(leadLine)}">
+<style>${BASE_CSS}</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav" aria-label="상위 목차"><a href="../index.html">전체 목차</a><a href="../faq-gaps.html">FAQ 목록</a></nav>
+  <main>
+    <article class="card">
+      <h1>${esc(entityName)} · ${esc(e.qa.q)}</h1>
+      <p><strong>${esc(e.qa.a)}</strong></p>
+      <p class="meta">출처: <a href="${esc(srcUrl)}" rel="noopener noreferrer">${esc(hostOf(srcUrl) || '공식 원문')}</a> · 확인일 <time datetime="${esc(date)}">${esc(date)}</time></p>
+    </article>
+  </main>
+  <footer>${esc(entityName)} · 단일 질문 경량 문답 페이지 (JavaScript 없음 · 순수 HTML)</footer>
+</div>
+</body>
+</html>`;
+    return { file: slug, q: e.qa.q, a: e.qa.a, content: html };
+  });
 
   const subpages = [];
   if (buckets.hours.length) {
@@ -219,7 +256,13 @@ export function buildTopicPackage(docB) {
       body: `<section class="card"><h1>${esc(entityName)} · 운영시간 및 이용 규정</h1><p class="meta">총 ${buckets.hours.length}건 · 확인일 ${esc(today)}</p>${renderAtomicRows(buckets.hours, entityName, url, today)}</section>`,
     });
   }
-  if (buckets.pricing.length) {
+  if (buckets.pricing.length || collisions.comparisonRows.length >= 2) {
+    const cmpHtml =
+      collisions.comparisonRows.length >= 2
+        ? `<section class="card"><h2>비슷한 상품·객실 비교표 (${collisions.comparisonRows.length}종)</h2><p class="meta">이름이 비슷한 항목을 한 표에 모아 AI가 섞어 읽지 않도록 정리했습니다.</p><table><thead><tr><th>항목명</th><th>핵심 규격 · 조건 · 요금</th></tr></thead><tbody>${collisions.comparisonRows
+            .map((r) => `<tr><td><strong>${esc(r.name)}</strong></td><td>${esc(r.specs)}</td></tr>`)
+            .join('')}</tbody></table></section>`
+        : '';
     const useTable = buckets.pricing.length >= 3;
     const tableBody = useTable
       ? `<table><thead><tr><th>항목</th><th>내용 및 조건</th><th>출처 · 확인일</th></tr></thead><tbody>${buckets.pricing
@@ -236,7 +279,7 @@ export function buildTopicPackage(docB) {
       title: `${entityName} · 요금, 시설 비교 및 예약 안내`,
       desc: `요금·객실·시설·예약 ${buckets.pricing.length}건 (비교표)`,
       count: buckets.pricing.length,
-      body: `<section class="card"><h1>${esc(entityName)} · 요금, 시설 및 예약</h1><p class="meta">총 ${buckets.pricing.length}건 · 확인일 ${esc(today)} · 비교하기 쉽게 한 표에 묶었습니다.</p>${tableBody}</section>`,
+      body: `${cmpHtml}<section class="card"><h1>${esc(entityName)} · 요금, 시설 및 예약</h1><p class="meta">총 ${buckets.pricing.length}건 · 확인일 ${esc(today)} · 비교하기 쉽게 한 표에 묶었습니다.</p>${tableBody}</section>`,
     });
   }
   if (buckets.location.length) {
@@ -251,8 +294,13 @@ export function buildTopicPackage(docB) {
   }
   if (qaList.length || activeGaps.length) {
     const qaHtml = qaList.length
-      ? `<section class="card"><h2>자주 묻는 질문 (${qaList.length}문항)</h2>${qaList
-          .map((e) => `<div style="padding:10px 0;border-top:1px solid var(--line)"><strong>Q. ${esc(e.qa.q)}</strong><p style="margin:4px 0 0">${esc(e.qa.a)}</p></div>`)
+      ? `<section class="card"><h2>자주 묻는 질문 (${qaList.length}문항)</h2><p class="meta">단일 질문 조회 속도를 높이기 위해 개별 경량 문답 페이지(${shortQaPages.length}개)를 함께 생성했습니다.</p>${qaList
+          .map((e, idx) => {
+            const single = shortQaPages[idx];
+            return `<div style="padding:10px 0;border-top:1px solid var(--line)"><strong>Q. ${esc(e.qa.q)}</strong>${
+              single ? ` <a href="./${single.file}" style="font-size:12px">[단독 페이지]</a>` : ''
+            }<p style="margin:4px 0 0">${esc(e.qa.a)}</p></div>`;
+          })
           .join('')}</section>`
       : '';
     const gapHtml = activeGaps.length
@@ -267,6 +315,16 @@ export function buildTopicPackage(docB) {
       desc: `FAQ ${qaList.length}문항 · 공식 자료 미기재 ${activeGaps.length}건`,
       count: qaList.length + activeGaps.length,
       body: `<h1>${esc(entityName)} · FAQ 및 공식 자료 미기재 목록</h1>${qaHtml}${gapHtml}`,
+    });
+  }
+  if (buckets.legal.length) {
+    subpages.push({
+      file: 'policy-legal.html',
+      label: '약관·개인정보 (분리)',
+      title: `${entityName} · 약관 및 개인정보처리방침`,
+      desc: `약관·방침 ${buckets.legal.length}건 (운영 안내와 분리)`,
+      count: buckets.legal.length,
+      body: `<section class="card"><h1>${esc(entityName)} · 약관 및 개인정보처리방침</h1><p class="meta">운영시간·요금 검색을 방해하지 않도록 약관·개인정보 문구를 별도 페이지로 분리했습니다(공공 포털 12차 실증).</p>${renderAtomicRows(buckets.legal, entityName, url, today)}</section>`,
     });
   }
   if (outside.length || conflicts.length || internalConflicts.length) {
@@ -337,6 +395,7 @@ ${
         bodyHtml: p.body,
       }),
     })),
+    ...shortQaPages.map((q) => ({ name: q.file, content: q.content })),
   ];
 
   // Sitemap, recommended robots.txt, structured JSON/rules/llms/README
@@ -412,6 +471,7 @@ Allow: /
     zipBytes,
     summary: {
       htmlPages: htmlFiles.length,
+      shortQaPages: shortQaPages.length,
       totalFiles: files.length,
       zipBytes: zipBytes.length,
       rulesCount: rules.length,
