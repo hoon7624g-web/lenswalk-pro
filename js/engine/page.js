@@ -3,7 +3,7 @@
 // all work natively without running any script. "For Agent" restyles the same text and shows
 // the one JSON-LD block of the page, so the file never holds its content twice.
 import { hostOf, pagesToo, sameSite } from './external.js?v=lens6';
-import { extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
+import { confirmedGaps, extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -203,23 +203,23 @@ export function buildPage(docB) {
   }
   addSection('rules', '이용 조건 및 주의 규정', ruleFacts.length, facts(ruleFacts, ownSource, counter, { ...factCtx, atomic: true }));
   addSection('faq', '자주 묻는 질문', qaList.length, answers(qaList, 6));
-  const activeGaps = (notConfirmed || []).filter((x) => x && x.included !== false);
+  const activeGaps = confirmedGaps(notConfirmed);
   if (activeGaps.length) {
     const gapRows = activeGaps
       .map(
         (g) =>
           `<div class="fact-row is-gap" data-gap-id="${esc(g.id || '')}"><dt>${esc(g.label || g.group || '항목')}</dt><dd class="fact-val">${esc(
-            g.note || '현재 수집한 공개 페이지 기준 확인되지 않음 · 공식 채널 문의 필요',
-          )}</dd><dd class="fact-src"><span class="src-chip">공식 자료 미기재</span></dd></div>`,
+            g.note || '이용 전 공식 채널에 문의하세요.',
+          )}</dd><dd class="fact-src"><span class="src-chip">공식 자료에 없음</span></dd></div>`,
       )
       .join('\n');
     addSection(
       'not-confirmed',
-      '공식 자료에서 확인되지 않은 항목',
+      '공식 자료에 없는 항목',
       activeGaps.length,
       `<dl class="fact-list">\n${gapRows}\n</dl>`,
-      '아래 항목은 현재 수집한 공개 페이지에서 확인되지 않았습니다. 없는 정보를 명시해 AI가 잘못 추측하거나 불필요하게 탐색하는 일을 줄입니다.',
-      '미확인 항목',
+      '담당자가 공식 자료에 없다고 확인한 항목입니다.',
+      '없는 항목',
     );
   }
   const internalBanner = internalConflicts.length
@@ -476,7 +476,8 @@ export function buildDataset(docB) {
     text: e.text,
     ...(e.on?.length && { alsoOnPages: e.on }),
     origin,
-    status: e.conflict ? 'conflict' : 'verified',
+    // "verified" is kept for what a person approved. The rest was collected by rules.
+    status: e.conflict ? 'conflict' : e.reviewedBy ? 'verified' : 'collected',
     reviewStatus: e.reviewStatus || (e.conflict ? 'conflict' : 'auto'),
     ...(e.reviewedBy ? { reviewedBy: e.reviewedBy, reviewedAt: e.reviewedAt || null } : null),
     policy: e.conflict ? 'official_priority' : 'primary',
@@ -490,21 +491,19 @@ export function buildDataset(docB) {
     question: e.qa.q,
     answer: e.qa.a,
     origin,
-    status: e.conflict ? 'conflict' : 'verified',
+    status: e.conflict ? 'conflict' : e.reviewedBy ? 'verified' : 'collected',
     reviewStatus: e.reviewStatus || 'auto',
     sourceUrl: e.source?.url || url,
     checkedAt: e.source?.checkedAt || checkedAt || null,
   });
-  const activeNotConfirmed = (notConfirmed || [])
-    .filter((x) => x && x.included !== false)
-    .map((x) => ({
-      id: x.id,
-      group: x.group,
-      label: x.label,
-      question: x.question,
-      status: 'not_confirmed',
-      note: x.note,
-    }));
+  const activeNotConfirmed = confirmedGaps(notConfirmed).map((x) => ({
+    id: x.id,
+    group: x.group,
+    label: x.label,
+    question: x.question,
+    status: 'not_confirmed',
+    note: x.note,
+  }));
   return {
     schema: 'webforai-dataset/v1',
     generatedAt: new Date().toISOString(),

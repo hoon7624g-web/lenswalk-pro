@@ -32,7 +32,7 @@ export function renderMultiBranchReport(report, callbacks = {}) {
   const lead = el(
     'p',
     'rs-lead',
-    '프랜차이즈·멀티지점의 문서 형식 점수, AI 검색 봇 차단, 100문항 글 확인, 수치 충돌을 한 표로 비교합니다.',
+    '여러 지점의 문서 형식 점수, AI 검색 봇 차단, 100문항 글 확인, 수치 충돌을 한 표로 비교합니다.',
   );
 
   const kpis = el('div', 'mb-kpis tnum');
@@ -60,12 +60,12 @@ export function renderMultiBranchReport(report, callbacks = {}) {
   const tableSec = el('section', 'rs-sec mb-table-sec');
   tableSec.append(
     el('h3', 'rs-title', '지점별 진단 현황'),
-    el('p', 'rs-lead', '지점을 선택하면 해당 사이트의 5고비·100문항·위키 생성 화면으로 바로 이동합니다.'),
+    el('p', 'rs-lead', '지점을 누르면 그 지점의 결과 화면이 열립니다.'),
   );
   const scroller = el('div', 'mb-scroll');
   const table = el('table', 'rs-table mb-table tnum');
   const headTr = el('tr');
-  for (const h of ['지점', '기존 점수', '위키 점수', 'AI 검색 봇', '100문항', '내부 충돌', '주요 막힌 고비', '']) {
+  for (const h of ['지점', '기존 점수', '위키 점수', 'AI 검색 봇', '100문항', '내부 충돌', '가장 막힌 단계', '']) {
     headTr.appendChild(el('th', '', h));
   }
   table.appendChild(headTr);

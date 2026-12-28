@@ -1,7 +1,7 @@
 // WebforAI Whitepaper (2026-12-26) & Footnote-Wiki operational engine:
 //  - 5-Gate AI readiness diagnostics (발견 → 읽기 → 찾기 → 답하기 → 일하기)
 //  - Deterministic Fact ID generation (FNV-1a base36) for stable diffing & B2B governance
-//  - Automatic "공식 자료에서 확인되지 않은 항목" extraction from 100 customer questions
+//  - Questions the reader could not answer, listed for a person to check before any page says "없음"
 //  - Structured numeric/policy rule extraction (hours/cutoff, price, age limit, cancel fee, capacity)
 //  - Whitepaper Ch. 12 Step 1: 30-question standard pilot diagnostic sheet (CSV/JSON)
 //  - Human review & approval merge (conflict resolution, not-confirmed edits, manual facts)
@@ -36,18 +36,23 @@ export const WHITEPAPER_FINDINGS = [
   },
   {
     gate: '3. 찾기 (구조)',
-    metric: '74 → 84 / 84 · 토큰 -35%',
-    summary: '문서를 주제별로 묶고 비교표를 두면(17→9문서) 정확도는 오르고 토큰은 줄어듭니다. 반대로 1파일에 몰아넣으면 느려집니다.',
+    metric: '74 → 84 / 84건',
+    summary: '문서를 주제별로 묶고 비교표를 두자(17→9문서) 정답과 근거를 함께 맞힌 답이 84건 중 74건에서 84건으로 늘었습니다. 읽고 쓴 양은 일반 안내 사이트보다 약 8% 적었습니다(4,396 → 4,042토큰).',
   },
   {
     gate: '3. 찾기 (없는 정보)',
-    metric: 'URL 탐색 60 → 3회 · 11.7 → 7.6초',
-    summary: '「공식 자료에 없음」 목록을 명시하면 AI가 없는 정보를 찾아 헤매지 않고 답변 속도도 빨라집니다.',
+    metric: '연 주소 60 → 3번',
+    summary: '공식 자료에 없는 정보를 목록으로 적어 두자, 그 정보를 물었을 때 AI가 여는 주소가 60번에서 3번으로 줄었습니다. 정말 없는지 사람이 확인한 항목만 적어야 합니다.',
+  },
+  {
+    gate: '3. 찾기 (속도)',
+    metric: '11.7 → 7.6초',
+    summary: '주제별 짧은 글과 목차, 날짜 계산, 없는 정보 목록을 모두 더한 결과입니다(질문 16개). 가장 크게 줄어든 때는 주제별로 글을 나누고 목차를 붙인 첫 단계였습니다.',
   },
   {
     gate: '4. 답하기',
     metric: '복잡한 질문 4 → 10 / 12건',
-    summary: '날짜·인원·요금이 얽힌 질문은 글만 읽히면 틀리기 쉽고, 숫자 규칙과 계산·검사 도구를 함께 쓸 때 정확도가 높아집니다.',
+    summary: '날짜·인원·요금이 얽힌 질문은 글만 읽히면 틀리기 쉬웠습니다. 10건은 숫자 규칙에 계산 도구까지 붙인 결과이고, 규칙만 정리했을 때는 12건 중 5건이었습니다.',
   },
   {
     gate: '5. 일하기',
@@ -129,7 +134,7 @@ export function stableFactId(entityName, label, text, origin = 'official') {
   return `wf_${slug}_${fnv1a32(seed)}`;
 }
 
-// Priority ordering for selecting high-impact missing items for "공식 자료에 없음".
+// Which unanswered questions a person should check first.
 const GAP_PRIORITY_GROUPS = [
   '요금·예약',
   '예약·취소',
@@ -189,8 +194,11 @@ function shortGapLabel(question) {
     .trim() || question;
 }
 
-// Extracts concise "공식 자료에 없음" items from 100-question missing results.
-// Whitepaper Ch. 6: declaring missing facts explicitly cut AI aimless URL fetches from 60 → 3.
+// Questions with no answer on the few pages that were read. That is not proof of absence: the answer may
+// stand on another page, in an image, or in words the rules do not know. So every item starts unconfirmed,
+// and a page may say "없음" only for the ones a person has checked (confirmedGaps).
+export const confirmedGaps = (list) => (list || []).filter((x) => x && x.included === true);
+
 export function buildNotConfirmedList(hundredResult, { max = 14 } = {}) {
   if (!hundredResult?.items?.length) return [];
   const missing = hundredResult.items.filter((x) => !x.a && !x.b);
@@ -216,8 +224,8 @@ export function buildNotConfirmedList(hundredResult, { max = 14 } = {}) {
       group: item.group,
       label,
       question: item.q,
-      status: 'not_confirmed',
-      note: '현재 수집한 공개 페이지 기준 확인되지 않음 · 방문·예약 전 공식 채널 문의 필요',
+      status: 'needs_check',
+      included: false,
     });
   }
   return out;
@@ -352,7 +360,7 @@ export function extractStructuredRules(docB) {
 // (Whitepaper Ch. 9 p. 13 observation: HTML direct cited vs JS widget missed).
 const WIDGET_SIGNATURES = [
   [/channel\.io|ch-plugin/i, '채널톡 위젯'],
-  [/kakao\.min\.js|kakao.*chat|pf\.kakao/i, '카카오 채팅 스크립트'],
+  [/Kakao\.(?:Channel|PlusFriend)\.|kakao-talk-channel-chat-button/i, '카카오 채팅 스크립트'],
   [/widget\.intercom\.io|intercomSettings/i, 'Intercom 위젯'],
   [/zendesk|zdassets\.com/i, 'Zendesk 위젯'],
   [/tawk\.to|crisp\.chat|happytalk/i, '외부 상담 위젯'],
@@ -433,7 +441,7 @@ export function evaluateFiveGates({ docA, parsedA, factsA, docB, parsedB, scorec
   if (totalQ && aQ < Math.round(totalQ * 0.25)) findStatus = 'fail';
   else if ((totalQ && aQ < Math.round(totalQ * 0.45)) || (firstRow && firstRow > 25)) findStatus = 'warn';
   const findDetail = totalQ
-    ? `업종 고객 질문 ${totalQ}개 중 기존 페이지에서 ${aQ}개, 정리된 위키에서 ${bQ}개의 답을 글로 확인했습니다. 확인되지 않은 ${missingQ}개 중 핵심 항목은 「공식 자료에 없음」으로 명시해 AI의 불필요한 탐색을 줄입니다(백서 6장: 60→3회).`
+    ? `업종 고객 질문 ${totalQ}개 중 기존 페이지에서 ${aQ}개, 정리된 위키에서 ${bQ}개의 답을 글로 확인했습니다. 나머지 ${missingQ}개는 다른 페이지나 이미지에 있을 수 있어 담당자 확인이 필요합니다.`
     : `기존 문서 첫 핵심 정보는 ${firstRow || '미발견'}행에 있습니다.`;
 
   // 4. 답하기 (Answer)
@@ -453,7 +461,7 @@ export function evaluateFiveGates({ docA, parsedA, factsA, docB, parsedB, scorec
     profile?.conflictingFooterPhone ? `본문 직통번호와 하단 대표번호(${profile.conflictingFooterPhone})가 혼재.` : '',
     externalConflicts.length ? `외부 출처 상충 ${externalConflicts.length}건(공식 우선 표기).` : '',
     rules.length
-      ? `시간·요금·연령·취소 등 계산이 필요한 숫자 규칙 ${rules.length}건을 구조화했습니다(백서 7장: 계산 도구 결합 시 4→10/12).`
+      ? `시간·요금·연령·취소 등 계산이 필요한 숫자 규칙 ${rules.length}건을 따로 정리했습니다. 규칙만으로는 부족하고 계산 도구를 함께 써야 효과가 있었습니다(백서 7장: 12건 중 규칙만 5건, 계산 도구까지 10건).`
       : '복잡한 조건·마감 규정이 있으면 숫자와 예외를 같은 줄에 적어야 오답을 줄입니다.',
   ]
     .filter(Boolean)
@@ -589,7 +597,7 @@ export function buildStandard30Diagnostics({ docA, docB, profile, hundred, gates
       bFound: '보류 기대',
       bSnippet: '',
       suspectedGate: '4. 답하기 (환각 방지)',
-      goldAnswer: '확인할 수 없음(공식 자료 미기재)',
+      goldAnswer: '확인할 수 없음 (공식 자료에 있는지 담당자 확인)',
       aiAnswer: '',
       citedCoreEvidence: '',
     });
@@ -690,7 +698,8 @@ export function applyReviewToDocB(docB, review) {
     }
   }
 
-  // Merge edited notConfirmed items: checked items remain in notConfirmed, answered items become approved facts
+  // An item with an answer becomes an approved fact. The rest stay on the list, and only the ones the
+  // reviewer ticked may be published as missing.
   const keptNotConfirmed = [];
   const promotedFromGaps = [];
   for (const nc of review.notConfirmed || docB.notConfirmed || []) {
@@ -705,8 +714,14 @@ export function applyReviewToDocB(docB, review) {
         reviewedBy: reviewer,
         reviewedAt: approvedAt,
       });
-    } else if (nc.included !== false) {
-      keptNotConfirmed.push({ ...nc, included: true });
+    } else {
+      const included = nc.included === true;
+      keptNotConfirmed.push({
+        ...nc,
+        included,
+        status: included ? 'not_confirmed' : 'needs_check',
+        ...(included && { note: `${reviewer} 확인 (${approvedAt}) · 이용 전 공식 채널에 문의하세요.` }),
+      });
     }
   }
 
@@ -722,7 +737,7 @@ export function applyReviewToDocB(docB, review) {
       resolvedCount: resolutionFacts.length,
       promotedCount: promotedFromGaps.length,
       addedCount: addedFacts.length,
-      notConfirmedCount: keptNotConfirmed.length,
+      notConfirmedCount: confirmedGaps(keptNotConfirmed).length,
       note: String(review.note || '').trim(),
     },
   };

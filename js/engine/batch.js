@@ -114,7 +114,7 @@ export function summarizeBranches(branches) {
   }
   if (!governanceFindings.length && n > 0) {
     governanceFindings.push(
-      `점검한 ${n}개 지점에서 치명적 봇 차단이나 JS 빈 껍데기는 발견되지 않았습니다. 미확인 질문 항목을 본문 또는 「공식 자료에 없음」으로 정비하면 일관성이 높아집니다.`,
+      `점검한 ${n}개 지점에서 치명적 봇 차단이나 JS 빈 껍데기는 발견되지 않았습니다. 답을 찾지 못한 질문은 담당자가 확인해 홈페이지에 글로 적어 두세요.`,
     );
   }
 
@@ -194,7 +194,7 @@ export function formatMultiBranchCsv(report) {
     '100문항 위키',
     '내부 충돌',
     '외부 상충',
-    '미확인 목록',
+    '확인할 질문',
     '주요 막힌 고비',
     '예약 준비',
     '오류',

@@ -49,7 +49,7 @@ const TYPES = [
     key: 'place',
     label: '위치·교통',
     test: (s) =>
-      /(?:주소|위치|오시는\s*길)\s*[·:]|출구|도보\s*\d|(?:로|길)\s*\d+(?:번길)?(?:[-,\s)]|$)|^(?:위치\s*·\s*)?.{0,24}\d+\s*층\b/.test(
+      /(?:주소|위치|오시는\s*길)\s*[·:]|출구|도보\s*\d|(?:로|길)\s*\d+(?:번길)?(?:[-,\s)]|$)|(?:로|길)\s+\d+(?:-\d+)?\(|^(?:위치\s*·\s*)?.{0,24}\d+\s*층\b/.test(
         s,
       ),
     heading: /주소|위치|오시는|교통|찾아/,
@@ -107,27 +107,96 @@ const isQuestion = (row, heading, next) =>
     !!next &&
     (/^A\s*[.:]/i.test(next.text) || /(?:다|요|음|함)[.!]?(?:\s|$)/.test(next.text)));
 
+// "Q. 몇 시부터 하나요? / A. 10시부터입니다." holds its own answer.
+const ANSWERED = /^Q\s*[.:]\s*(.{2,200}?)(?:(?<=[?？.])\s*|\s*\/\s*)A\s*[.:]\s*(\S.*)$/is;
+
+// A footer often runs its fields together: "서울시 … 137 대표전화 02-… © Museum".
+const FIELD_NAMES =
+  '대표\\s*전화|대표\\s*번호|(?<!대표\\s?)전화(?:\\s*번호)?|고객\\s*센터|연락처|(?<![a-z])tel(?![a-z])|팩스|(?<![a-z])fax(?![a-z])|' +
+  '사업자\\s*(?:등록)?\\s*번호|통신판매|대표자|대표이사|상호|사업장\\s*(?:주소|소재지)|(?<!사업장\\s?)주소|이메일|(?<![a-z])e-?mail|' +
+  '개인정보|이용약관|copyright|©';
+const FIELD = new RegExp('\\s*[|│]\\s*|\\s+(?=' + FIELD_NAMES + ')|(?=(?:' + FIELD_NAMES + ')\\s*[:：])', 'i');
+const ADDRESS = /[가-힣](?:시|군|구|도)\s+(?:[가-힣\d]+\s+){0,2}[가-힣\d]+(?:로|길)\s*\d+/;
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/i;
+
+// Who runs the place: the registered name, the representative, or a public office with its number.
+const OPERATOR = [
+  [/^(?:상호(?:명)?|업체명|회사명|법인명)\s*[.:：]?\s*(?=\S)([^/|│ㅣ:：]{2,40}?)\s*(?:[/|│ㅣ].*)?$/, '운영'],
+  [/^대표(?:이사|자)(?:명)?\s*[.:：]?\s*([가-힣]{2,4}(?:\s*,\s*[가-힣]{2,4})*)(?![가-힣])/, '대표자'],
+  [/^([가-힣]{1,6}(?:시청|군청|구청|도청))(?=\s|$)/, '운영'],
+];
+
 // Contact and schedule lines that a page keeps only in its footer.
 export function footerFacts(rows, core) {
   const has = new Set(core.map((r) => typeOf(schedule(r.text))?.key));
+  if (core.some((r) => EMAIL.test(r.text))) has.add('email');
+  // "2층 전시실" is a place inside. The way there is a street and a number.
+  if (!core.some((r) => ADDRESS.test(r.text))) has.delete('place');
   const kept = [];
+  const said = core.map((r) => r.text).join('\n');
   for (const row of rows) {
     if (!row.footer || row.kind === '제목') continue;
+    for (const part of row.text.slice(0, 2000).split(FIELD)) {
+      for (const [rule, name] of OPERATOR) {
+        const who = part && clean(part).match(rule)?.[1].trim();
+        if (!who || has.has(name) || said.includes(who)) continue;
+        has.add(name);
+        kept.push({ ...row, own: true, text: name + ' · ' + who });
+      }
+    }
     const type = typeOf(schedule(row.text));
-    if (!LEGAL.test(row.text)) {
-      if (type && PLACE_TYPES.has(type.key)) kept.push(row);
+    if (!LEGAL.test(row.text) && type && PLACE_TYPES.has(type.key)) {
+      if (EMAIL.test(row.text)) has.add('email');
+      kept.push(row);
       continue;
     }
-    // A legal line is used only for an address or a number found nowhere else.
-    for (const part of row.text.split(/\s*[|│]\s*/)) {
-      const kind = typeOf(part)?.key;
-      if (!LEGAL.test(part) && ['place', 'phone'].includes(kind) && !has.has(kind)) {
+    // Any other line is used only for an address, a number or a mailbox found nowhere else.
+    for (const part of row.text.slice(0, 2000).split(FIELD)) {
+      if (!part || LEGAL.test(part)) continue;
+      const mail = part.match(EMAIL)?.[0];
+      const rest = (mail ? part.replace(mail, '') : part).replace(/^[\s/,·:：]+|[\s/,·:：]+$/g, '');
+      const kind = typeOf(rest)?.key;
+      if (['place', 'phone'].includes(kind) && !has.has(kind) && (kind === 'place' || PHONE.test(withoutFax(rest)))) {
         has.add(kind);
-        kept.push({ ...row, text: part });
+        kept.push({ ...row, text: rest });
+      }
+      if (mail && !has.has('email')) {
+        has.add('email');
+        kept.push({ ...row, own: true, text: '이메일 · ' + mail });
       }
     }
   }
   return kept;
+}
+
+// Accounts the page links to. Most pages show only an icon, so the address is the one thing to read.
+const CHANNELS = [
+  ['인스타그램', /^instagram\.com\/([\w.]+)/i],
+  ['블로그', /^blog\.naver\.com\/([\w-]+)/i],
+  ['유튜브', /^youtube\.com\/(@[^/?#]+|(?:channel|c|user)\/[^/?#]+)/i],
+  ['페이스북', /^facebook\.com\/([^/?#]+)/i],
+  ['카카오톡 채널', /^pf\.kakao\.com\/(_\w+)/i],
+];
+const NOT_ACCOUNT =
+  /^(?:p|reels?|tv|explore|stories|accounts|share|sharer|sharer\.php|share\.php|dialog|plugins|tr|login|login\.php|groups|events|pages|watch|hashtag|profile\.php|home\.php|PostView|PostList|\w+\.naver)$/i;
+export function channelLinks(raw, rows) {
+  const html = String(raw || '').slice(0, 2000000);
+  const links = [...html.matchAll(/(?:href\s*=\s*["']?|\]\()\s*((?:https?:)?\/\/[^"'\s)>]{4,300})/gi)].map((m) => m[1]);
+  for (const m of html.matchAll(/"sameAs"\s*:\s*(\[[^\]]{0,3000}\]|"[^"]{0,300}")/g))
+    links.push(...(m[1].match(/https?:[^"\s]{4,300}/g) || []).map((x) => x.replace(/\\\//g, '/')));
+  const found = new Map(CHANNELS.map(([name]) => [name, new Map()]));
+  for (const link of links) {
+    const path = link.replace(/^(?:https?:)?\/\/(?:www\.|m\.)?/i, '');
+    for (const [name, rule] of CHANNELS) {
+      const id = path.match(rule)?.[1];
+      if (id && !NOT_ACCOUNT.test(id)) found.get(name).set(id.toLowerCase(), 'https://' + path.match(rule)[0].replace(/^(?=instagram|youtube|facebook)/i, 'www.'));
+    }
+  }
+  // Many accounts of one service are a list of other businesses, not the ones of this one.
+  const own = [...found].filter(([, ids]) => ids.size && ids.size <= 2).map(([name, ids]) => name + ' ' + [...ids.values()].join(' '));
+  if (!own.length || !rows.length) return [];
+  const at = rows.findLast((r) => /인스타|블로그|유튜브|페이스북|카카오톡|sameAs/i.test(r.text)) || rows.at(-1);
+  return [{ ...at, kind: '항목', nav: false, footer: true, own: true, text: '블로그·SNS · ' + own.join(' · ') }];
 }
 
 // The number to call is often printed only in the header, as in "분양문의1833-2527". It is kept like a
@@ -223,6 +292,12 @@ export function buildPassages(rows, normalize, titleRow) {
       close();
       used = true;
       const next = rows[i + 1];
+      const [, asked, answered] = row.text.match(ANSWERED) || [];
+      if (answered) {
+        const [q, a] = [clean(asked), clean(answered)];
+        out.push({ text: 'Q. ' + q + ' A. ' + a, label: '', ids, kind: '질문', rank: 2, type: null, qa: { q, a } });
+        continue;
+      }
       if (next && !isQuestion(next, heading) && next.kind !== '제목') {
         let answer = '';
         do {
@@ -244,6 +319,12 @@ export function buildPassages(rows, normalize, titleRow) {
     if (row.zone === 'meta') {
       close();
       out.push({ text, label: '소개', ids, kind: row.kind, rank: 3, type: null });
+      continue;
+    }
+    // A line that was named when it was kept does not take the heading above it.
+    if (row.own) {
+      close();
+      out.push({ text, label: '', ids, kind: '항목', rank: 1, type: null, footer: true });
       continue;
     }
     const timed = schedule(text);

@@ -7,7 +7,7 @@
 
 import { byteLength, parseDocument } from './parser.js?v=lens6';
 import { weekdaysIn } from './clock.js?v=lens6';
-import { buildPassages, footerFacts, headerContacts, splitCompositeFact, withoutFax } from './passages.js?v=lens6';
+import { buildPassages, channelLinks, footerFacts, headerContacts, splitCompositeFact, withoutFax } from './passages.js?v=lens6';
 import { alsoOn, cite, createSiteFacts, detectInternalConflicts, hostOf, mentions, pickFacts, sameSite } from './external.js?v=lens6';
 
 const LABEL_MAP = {
@@ -169,6 +169,7 @@ function extractEntityProfile(source, parsed, structuredLines, heading) {
 
   const locationLine =
     findSlot(/^(?:위치|주소)\s*·/) ||
+    slots.find((l) => l.type === 'place' && /[가-힣](?:시|군|구|도)\s+(?:[가-힣\d]+\s+){0,2}[가-힣\d]+(?:로|길)\s*\d+/.test(l.text)) ||
     slots.find((l) => l.type === 'place' && /(?:로|길)\s*\d+|\d+\s*층/.test(l.text)) ||
     findSlot(
       /(?:지하\s*)?\d+\s*층|(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별자치시|특별자치도|광역시|특별시|도)?\s+[가-힣]+(?:시|군|구)|[가-힣]{2,10}(?:로|길)\s*\d+/,
@@ -400,7 +401,7 @@ export function optimizeForWebforAI(source, parsedA, options = {}) {
   const base = core.length >= 3 ? core : rows.filter((r) => !r.nav && r.zone !== 'ldjson');
   const headings = rows.filter((r) => r.footer && r.kind === '제목');
   const facts = base === core ? footerFacts(rows, core) : [];
-  const contacts = headerContacts(rows, [...base, ...facts]);
+  const contacts = [...headerContacts(rows, [...base, ...facts]), ...(trim ? channelLinks(source.raw, rows) : [])];
   const usable = trim
     ? [...base, ...facts, ...contacts, ...(facts.length ? headings : [])].sort((a, b) => a.id - b.id)
     : rows;

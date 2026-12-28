@@ -2,13 +2,16 @@
 // particles or background. Only a named thing that the document never mentions is a reason to say
 // "no evidence". An unknown verb is not.
 
+// 고양이 is also the subject of paintings, books and menus. It is about pets where a rule stands next to it.
+const PET_RULE = /고양이[^.!?]{0,20}(?:동반|동행|입장|출입|투숙|가능|불가|금지|환영|\d\s*(?:마리|kg))|(?:동반|반입)[^.!?]{0,12}고양이/i;
+
 // Words that mean the same thing to a customer. One match in a row covers the whole group.
 const SAME = [
   ['조식', '아침밥', '아침식사', '아침 식사', '브렉퍼스트', 'breakfast'],
   ['점심', '중식', '런치', 'lunch'],
   ['저녁', '석식', '디너', '저녁밥', 'dinner'],
   ['주차', '주차장', '주차비', '주차요금', '주차타워', '자차', '파킹', 'parking'],
-  ['반려동물', '반려견', '강아지', '애견', '애완견', '애완동물', '고양이', '펫'],
+  ['반려동물', '반려견', '강아지', '애견', '애완견', '애완동물', PET_RULE, '펫'],
   ['어린이', '아이', '아동', '소아', '유아', '아기', '애기', '초등학생', '영유아', '미취학', '돌쟁이', '자녀', '연령', '나이', '세 미만', '세 이하', '세 이상', '개월 미만', '개월 이하'],
   ['경로', '어르신', '노인', '할머니', '할아버지', '65세'],
   ['취소', '환불', '위약금', '취소료'],
@@ -312,11 +315,11 @@ const loose = (t) => FRAME.has(t) || ATTRIBUTES.has(t) || GENERIC.has(t);
 // Every way the document may write a word. A compound such as 주차요금 is 주차 plus an attribute.
 // 아기침대 is two things, and a row has to speak about both.
 export function formsOf(t) {
-  const own = SAME.filter((g) => g.includes(t));
+  const own = SAME.filter((g) => g.includes(t === '고양이' ? PET_RULE : t));
   if (own.length) return [[t, ...own.flat()]];
   for (const g of SAME)
     for (const w of g) {
-      if (w.length < 2 || !t.includes(w)) continue;
+      if (typeof w !== 'string' || w.length < 2 || !t.includes(w)) continue;
       const rest = t.replace(w, '');
       if (loose(rest) || /^[값비료]$/.test(rest)) return [[t, ...g]];
       if (rest.length >= 2 && (t.startsWith(w) || t.endsWith(w))) return [[t], [t, ...g], [t, rest]];
