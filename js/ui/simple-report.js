@@ -582,6 +582,119 @@ function renderCompare(state, preset, callbacks) {
   return sec;
 }
 
+// 3.5. 팩트 기반 시각 구조 해부: LLM 토큰 정보 밀도 그리드 & DOM 중첩 깊이 스펙트럼
+function renderVisualAnatomy(state, callbacks = {}) {
+  const anatomy = state.visualAnatomy;
+  if (!anatomy?.tokenGrid || !anatomy?.domSpectrum) return null;
+  const { docB } = state;
+  const bLabel = nameB(docB);
+  const { tokenGrid, domSpectrum } = anatomy;
+
+  const sec = section(
+    'stageAnatomy',
+    'rs-anatomy-sec',
+    'AI가 읽는 문서 구조를 눈으로 확인하세요',
+    '저장되는 실제 HTML을 같은 규칙으로 분석해 토큰 정보 비율과 태그 중첩 깊이를 시각화했습니다.',
+  );
+
+  const card = el('div', 'rs-anatomy');
+  const bar = el('div', 'rs-anat-bar');
+  const tabs = el('div', 'rs-anat-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const tabTok = el('button', 'rs-anat-tab active', 'LLM 토큰 정보 밀도');
+  const tabDom = el('button', 'rs-anat-tab', 'DOM 중첩 깊이');
+  tabTok.type = tabDom.type = 'button';
+  tabTok.setAttribute('role', 'tab');
+  tabDom.setAttribute('role', 'tab');
+  tabTok.setAttribute('aria-selected', 'true');
+  tabDom.setAttribute('aria-selected', 'false');
+  tabs.append(tabTok, tabDom);
+
+  const pngQuick = button('rs-anat-png', '요약 이미지 저장 (PNG)', () => callbacks.onDownloadPng?.(), 'image');
+  bar.append(tabs, pngQuick);
+
+  // Panel 1: Token Density Grid (240 cells per side)
+  const panelTok = el('div', 'rs-anat-panel');
+  const tokGrid = el('div', 'rs-anat-cols');
+  const buildTokSide = (sideCls, title, data) => {
+    const col = el('div', 'rs-anat-col ' + sideCls);
+    const head = el('div', 'rs-anat-head');
+    head.append(el('span', '', title), el('small', 'tnum', `${fmtInt(data.totalTokens)} 토큰`));
+    const matrix = el('div', 'rs-tok-matrix');
+    matrix.setAttribute('aria-hidden', 'true');
+    for (const kind of data.cells) {
+      matrix.appendChild(el('i', 'c-' + kind));
+    }
+    const foot = el('div', 'rs-anat-foot tnum');
+    foot.append(
+      el('strong', '', `${data.signalPct}%`),
+      el('span', '', '본문 정보 비율'),
+      el('em', '', `핵심 ${data.factCells} · 본문 ${data.textCells} · 잡음 ${data.noiseCells}`),
+    );
+    col.append(head, matrix, foot);
+    return col;
+  };
+  tokGrid.append(
+    buildTokSide('is-a', '기존 웹 (원본 HTML)', tokenGrid.a),
+    buildTokSide('is-b', bLabel + (docB.supplied ? '' : ' (저장 HTML)'), tokenGrid.b),
+  );
+  const tokLegend = el('div', 'rs-anat-legend');
+  tokLegend.innerHTML =
+    '<span><i class="c-fact"></i>핵심 사실</span><span><i class="c-text"></i>본문 텍스트</span><span><i class="c-noise"></i>태그·메뉴·스크립트 잡음</span>';
+  panelTok.append(tokGrid, tokLegend, el('p', 'rs-anat-take', tokenGrid.summary));
+
+  // Panel 2: DOM Nesting Depth Spectrum (48 vertical drop lines per side)
+  const panelDom = el('div', 'rs-anat-panel');
+  panelDom.hidden = true;
+  const domCols = el('div', 'rs-anat-cols');
+  const buildDomSide = (sideCls, title, data) => {
+    const col = el('div', 'rs-anat-col ' + sideCls);
+    const head = el('div', 'rs-anat-head');
+    head.append(el('span', '', title), el('small', 'tnum', `${fmtInt(data.elementCount)}${data.unitLabel || '개 요소'}`));
+    const chart = el('div', 'rs-dom-chart');
+    chart.setAttribute('aria-hidden', 'true');
+    for (const barItem of data.bars) {
+      const pct = Math.max(8, Math.round((barItem.depth / domSpectrum.scaleMax) * 100));
+      const stick = el('i', barItem.isCore ? 'is-core' : '');
+      stick.style.height = pct + '%';
+      stick.title = `태그 깊이 ${barItem.depth}겹`;
+      chart.appendChild(stick);
+    }
+    const foot = el('div', 'rs-anat-foot tnum');
+    foot.append(
+      el('strong', '', `${data.avgCoreDepth}겹`),
+      el('span', '', '핵심 정보 평균 깊이'),
+      el('em', '', `전체 평균 ${data.avgDepth}겹 · 최대 ${data.maxDepth}겹`),
+    );
+    col.append(head, chart, foot);
+    return col;
+  };
+  domCols.append(
+    buildDomSide('is-a', '기존 웹 (원본 HTML)', domSpectrum.a),
+    buildDomSide('is-b', bLabel + (docB.supplied ? '' : ' (저장 HTML)'), domSpectrum.b),
+  );
+  const domLegend = el('div', 'rs-anat-legend');
+  domLegend.innerHTML =
+    '<span><i class="c-core"></i>핵심 사실 도달 깊이</span><span><i class="c-wrap"></i>일반 래퍼·레이아웃 요소</span>';
+  panelDom.append(domCols, domLegend, el('p', 'rs-anat-take', domSpectrum.summary));
+
+  const switchTab = (mode) => {
+    const isTok = mode === 'tok';
+    panelTok.hidden = !isTok;
+    panelDom.hidden = isTok;
+    tabTok.classList.toggle('active', isTok);
+    tabDom.classList.toggle('active', !isTok);
+    tabTok.setAttribute('aria-selected', String(isTok));
+    tabDom.setAttribute('aria-selected', String(!isTok));
+  };
+  tabTok.onclick = () => switchTab('tok');
+  tabDom.onclick = () => switchTab('dom');
+
+  card.append(bar, panelTok, panelDom);
+  sec.appendChild(card);
+  return sec;
+}
+
 // 4. 저장
 function renderSave(state, callbacks) {
   const { docB } = state;
@@ -601,7 +714,11 @@ function renderSave(state, callbacks) {
       button('rs-second', docB.review ? '담당자 검수 수정' : '검수·승인 후 저장', () => callbacks.onOpenWorkbench?.()),
     );
   }
-  row.append(button('rs-second', 'PDF로 저장', () => callbacks.onPrint?.()), button('rs-second', '진단 문의', () => callbacks.onOpenContact?.()));
+  row.append(
+    button('rs-second', '이미지로 저장 (PNG)', () => callbacks.onDownloadPng?.(), 'image'),
+    button('rs-second', 'PDF로 저장', () => callbacks.onPrint?.()),
+    button('rs-second', '진단 문의', () => callbacks.onOpenContact?.()),
+  );
   const sub = el('div', 'rs-sub-actions');
   sub.append(
     button('rs-text-btn', '30문항 표준 진단표 (CSV)', () => callbacks.onDownload30Csv?.()),
@@ -733,6 +850,7 @@ export function renderSimpleReport(state, preset, callbacks) {
       renderFiveGates(state),
       renderHundred(state, callbacks),
       renderCompare(state, preset, callbacks),
+      renderVisualAnatomy(state, callbacks),
       renderMade(state, callbacks),
       renderFixes(state),
       renderSave(state, callbacks),
