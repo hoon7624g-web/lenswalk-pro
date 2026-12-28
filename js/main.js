@@ -1,6 +1,6 @@
 // Lenswalk by WebforAI — Main Application Controller
 import { PRESETS } from './data/presets.js?v=lens6';
-import { createVirtualHotelDoc } from './data/virtual-demo.js?v=lens6';
+import { createVirtualHotelDoc, VIRTUAL_HOTEL_ID } from './data/virtual-demo.js?v=lens6';
 import { normalizePublicUrl, collectComparison, captureWebsite, serverBase } from './engine/fetcher.js?v=lens6';
 import { parseDocument, byteLength } from './engine/parser.js?v=lens6';
 import { optimizeForWebforAI } from './engine/optimizer.js?v=lens6';
@@ -112,6 +112,11 @@ const state = {
   multiBranchReport: null,
   preIndex: null,
   scenes: null,
+  review: null,
+  kindPicked: null, // the kind of business the visitor chose
+  reading: '', // what is still being read after the first result is on the screen
+  capturing: false,
+  fresh: null, // questions that got their answer with the last pages read
   liveNotes: [],
   batchResults: null,
   abortCtrl: null,
@@ -226,7 +231,8 @@ function startOrStopDemo() {
   runLiveAnalysis();
 }
 
-function computeAll({ docA, suppliedDocB = null, task, preset = null, customScenes = null, review = null }) {
+// `task` may be a function that picks the question from the finished wiki.
+function computeAll({ docA, suppliedDocB = null, task, preset = null, customScenes = null, review = null, kind = null }) {
   const parsedA = parseDocument(docA);
   const factsA = extractMachineFacts(parsedA);
 
@@ -255,7 +261,8 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     profile = opt.profile;
   }
 
-  const hundred = askHundred({ parsedA, parsedB, docB, profile });
+  if (typeof task === 'function') task = task(docB);
+  const hundred = askHundred({ parsedA, parsedB, docB, profile, kind });
   if (!suppliedDocB) {
     rawDocB.notConfirmed = buildNotConfirmedList(hundred);
     docB = review ? applyReviewToDocB(rawDocB, review) : rawDocB;
@@ -291,7 +298,8 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     isLive: !preset,
     limit: 0,
   });
-  const prevSnap = getLatestSiteSnapshot(docA.url);
+  // While other pages are still being read, what they hold would look deleted.
+  const prevSnap = state.reading ? null : getLatestSiteSnapshot(docA.url);
   const snapshotDiff =
     prevSnap?.dataset && !suppliedDocB
       ? {
@@ -322,10 +330,13 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     preIndex,
     scenes,
     batchResults: null,
+    review,
+    kindPicked: kind,
   });
 }
 
 function loadPreset(presetId) {
+  stopReading();
   demoDirector.stop();
   stopSimpleDemo();
   showError('');
@@ -1190,9 +1201,54 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-function applyDocument(docA, suppliedDocB, task, shot) {
+// Other pages and the picture of the screen arrive after the first result. Each arrival draws the report
+// again, so what the visitor opened, typed and was looking at is put back.
+function keepPlace(draw) {
+  const root = $('simpleResult');
+  const plain = (node) => (node.closest('.rs-sec')?.id || '') + '|' + node.tagName + '|' + node.textContent.replace(/[\d,]+/g, '').trim();
+  const nameOf = (d) => plain(d.querySelector('summary') || d);
+  const opened = new Set([...root.querySelectorAll('details[open]')].map(nameOf));
+  const line = (document.querySelector('.topline')?.offsetHeight || 0) + 16;
+  // The section around the middle of the screen stays where it is.
+  const topOf = (node) => node.getBoundingClientRect().top;
+  const at = topOf(root) < line && [...root.querySelectorAll('.rs-sec')].filter((s) => topOf(s) < innerHeight / 2).pop();
+  const place = at && { id: at.id, top: topOf(at) };
+  const ask = root.querySelector('#stageCompare input');
+  const typed = ask && ask.value !== state.agentA?.task ? ask.value : null;
+  const active = root.contains(document.activeElement) ? document.activeElement : null;
+  const focus = active && { ask: active === ask, id: active.id, name: plain(active), caret: active === ask ? active.selectionStart : 0 };
+  draw();
+  for (const d of root.querySelectorAll('details')) if (opened.has(nameOf(d))) d.open = true;
+  const field = root.querySelector('#stageCompare input');
+  if (typed !== null && field) field.value = typed;
+  if (focus) {
+    const node = focus.ask
+      ? field
+      : (focus.id && $(focus.id)) || [...root.querySelectorAll('button, a, summary, select')].find((x) => plain(x) === focus.name);
+    node?.focus({ preventScroll: true });
+    if (focus.ask) field?.setSelectionRange(focus.caret, focus.caret);
+  }
+  const moved = place && $(place.id) ? topOf($(place.id)) - place.top : 0;
+  if (Math.abs(moved) > 1) window.scrollBy({ top: moved, behavior: 'instant' });
+}
+
+let reader = null; // stops the pages that are still being read behind a result
+function stopReading() {
+  reader?.abort();
+  reader = null;
+  state.reading = '';
+  state.capturing = false;
+}
+
+// `reading` says that other pages of this site are still on their way.
+function applyDocument(docA, suppliedDocB, task, shot, reading = '') {
+  if (!reading) stopReading();
+  state.reading = reading;
+  state.capturing = Boolean(reading);
+  state.fresh = null;
   if (!suppliedDocB && !docA.external) docA.external = preparedPages(docA.url);
   computeAll({ docA, suppliedDocB, task, customScenes: shot.scenes });
+  task = state.agentA.task;
   state.questionOrigin =
     (state.docB.entries && suggestQuestions(state.docB, docA.proposed).find((x) => x.q === task)?.origin) || 'typed';
   state.captureIssue = shot.error;
@@ -1217,22 +1273,23 @@ const HERO_PRESETS = [
 ];
 
 function loadVirtualHotelDemo(scroll = true) {
+  stopReading();
   demoDirector.stop();
   stopSimpleDemo();
   showError('');
   showStatus('');
   const docA = createVirtualHotelDoc();
   state.liveNotes = [
-    'WebforAI 공개 시연용 가상 호텔입니다. 실명 브랜드 동의 없이 외부 제안·시연에 바로 사용할 수 있으며, 하위 페이지 수치 충돌(강릉역 도보 15분 vs 25분)과 동적 위젯을 포함했습니다.',
+    '시연을 위해 페이지끼리 다른 값(물빛역 도보 6분과 16분)과 채팅 위젯을 일부러 넣었습니다.',
   ];
   state.simpleUi = { sceneIdx: 0 };
-  applyDocument(docA, null, '조식 운영시간과 입장 마감, 어린이 요금은 얼마인가요?', {
+  applyDocument(docA, null, '반려동물과 함께 묵을 수 있나요?', {
     scenes: null,
     error: null,
     documentOnly: true,
   });
   state.isLive = false;
-  state.presetId = 'virtual-solbit';
+  state.presetId = VIRTUAL_HOTEL_ID;
   renderHeroPresets();
   renderSimpleView();
   if (scroll) scrollToView($('simpleResult'));
@@ -1242,14 +1299,6 @@ function renderHeroPresets() {
   const wrap = $('heroPresetChips');
   if (!wrap) return;
   wrap.replaceChildren();
-  const virtBtn = document.createElement('button');
-  virtBtn.type = 'button';
-  const virtOn = state.presetId === 'virtual-solbit';
-  virtBtn.className = 'hero-preset-chip is-virtual' + (virtOn ? ' active' : '');
-  virtBtn.innerHTML = icon('sparkles', 14) + '가상 호텔 (공개 시연)';
-  virtBtn.setAttribute('aria-pressed', String(virtOn));
-  virtBtn.onclick = () => loadVirtualHotelDemo(true);
-  wrap.appendChild(virtBtn);
   for (const [id, sym, label] of HERO_PRESETS) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1538,10 +1587,13 @@ function renderSimpleView() {
         'application/json;charset=utf-8',
       ),
     onOpenWorkbench: () => {
-      if (state.docB.supplied) return;
+      // Pages still on their way may hold the answers, so nothing is called missing before they are read.
+      if (state.docB.supplied || state.reading) return;
       openReviewWorkbench({
-        docB: state.docB,
+        docB: state.rawDocB || state.docB,
+        previous: state.review,
         onApply: (review) => {
+          state.review = review;
           state.docB = applyReviewToDocB(state.rawDocB || state.docB, review);
           state.scorecard = computeScorecard({
             docA: state.docA,
@@ -1597,7 +1649,8 @@ function renderSimpleView() {
       renderSimpleView();
     },
     onKindChange: (nextKind) => {
-      if (!state.docA || state.docB?.supplied || state.docB?.review) return;
+      if (!state.docA) return;
+      state.kindPicked = nextKind;
       const nextHundred = askHundred({
         parsedA: state.parsedA,
         parsedB: state.parsedB,
@@ -1606,7 +1659,8 @@ function renderSimpleView() {
         kind: nextKind,
       });
       state.hundred = nextHundred;
-      state.docB.notConfirmed = buildNotConfirmedList(nextHundred);
+      // A list that a person has checked stays as it is.
+      if (!state.docB.supplied && !state.docB.review) state.docB.notConfirmed = buildNotConfirmedList(nextHundred);
       state.fiveGates = evaluateFiveGates({
         docA: state.docA,
         parsedA: state.parsedA,
@@ -1617,6 +1671,7 @@ function renderSimpleView() {
         hundred: nextHundred,
         profile: state.profile,
       });
+      keepPlace(renderAll);
     },
     onDownloadLlms: () => downloadText('llms-' + host + '.txt', state.docB.llmsTxt || '', 'text/plain;charset=utf-8'),
     onDownloadJsonLd: () =>
@@ -1897,29 +1952,27 @@ $('heroForm').onsubmit = async (e) => {
   const ctrl = new AbortController();
   heroPending = ctrl;
   setHeroBusy(true);
+  stopReading();
+  const options = {
+    subpages: $('heroSubpages').checked,
+    doResearch: $('heroResearch').checked,
+    key: $('heroKey').value,
+  };
+  let shown = null; // the document already on the screen
   const progress = (msg) => {
     if (heroPending === ctrl) showHeroStatus(msg);
+    else if (shown && state.docA === shown && state.reading && state.reading !== msg) {
+      state.reading = msg;
+      if ($('rsReading')) $('rsReading').textContent = msg;
+    }
   };
-  try {
-    progress('공개 페이지를 읽고 AI 크롤러 설정(robots.txt)을 점검하고 있습니다…');
-    const { first, second, shot } = await collectComparison(url, other, ctrl.signal, progress);
-    const notes = second
-      ? []
-      : await addExternal(first, urls, ctrl.signal, progress, {
-          subpages: $('heroSubpages').checked,
-          doResearch: $('heroResearch').checked,
-          key: $('heroKey').value,
-        });
-    ctrl.signal.throwIfAborted();
-
-    // Pick best representative first question automatically
-    const previewDocB = second ? null : optimizeForWebforAI(first, parseDocument(first)).docB;
-    const autoQuestions = previewDocB ? suggestQuestions(previewDocB, first.proposed) : [];
-    const defaultQ = autoQuestions[0]?.q || '이 페이지의 핵심 운영 정보와 주의사항을 근거와 함께 요약해 주세요.';
-
+  // The question that shows the wiki best, chosen again when more pages are in.
+  const pick = (doc) => (docB) =>
+    (docB.entries && suggestQuestions(docB, doc.proposed)[0]?.q) || '이 페이지의 핵심 운영 정보와 주의사항을 근거와 함께 요약해 주세요.';
+  const show = (first, second, shot, notes, reading = '') => {
     state.liveNotes = notes;
     state.simpleUi = { sceneIdx: 0 };
-    applyDocument(first, second, defaultQ, shot);
+    applyDocument(first, second, pick(first), shot, reading);
     $('bUrlInput').value = second?.url || '';
     $('bUrlRow').hidden = !second;
     $('togglePairBtn').textContent = second ? '− B 주소 닫기' : '+ B 주소 지정';
@@ -1930,7 +1983,78 @@ $('heroForm').onsubmit = async (e) => {
     showPage(false, true);
     renderAll();
     scrollToView($('simpleResult'));
+  };
+  let extra = null;
+  let chosen = ''; // the question picked for the visitor, until they ask their own
+  const have = { shot: null, notes: [] };
+  const update = (part) => {
+    Object.assign(have, part);
+    if (ctrl.signal.aborted || state.docA !== shown) return;
+    const own = state.agentA.task !== chosen;
+    const before = new Set(state.hundred.items.filter((x) => x.b).map((x) => x.q));
+    state.liveNotes = have.notes;
+    state.captureIssue = have.shot?.error;
+    state.documentOnly = have.shot?.documentOnly;
+    stopSimpleDemo();
+    demoDirector.stop();
+    keepPlace(() => {
+      computeAll({
+        docA: shown,
+        task: own ? state.agentA.task : pick(shown),
+        customScenes: have.shot?.scenes || null,
+        review: state.review,
+        kind: state.kindPicked,
+      });
+      if (!own) {
+        chosen = $('taskInput').value = state.agentA.task;
+        state.questionOrigin = suggestQuestions(state.docB, shown.proposed).find((x) => x.q === chosen)?.origin || 'typed';
+      }
+      state.fresh = new Set(state.hundred.items.filter((x) => x.b && !before.has(x.q)).map((x) => x.q));
+      renderQuickQuestions(null);
+      renderAll();
+    });
+    state.fresh = null;
+  };
+  const early = (first, crawler) => {
+    const more = addExternal(first, urls, ctrl.signal, progress, {
+      ...options,
+      onPages: (notes) => update({ notes }),
+    });
+    extra = Promise.all([more, crawler]).then(([notes, probe]) => {
+      if (probe) first.crawler = probe;
+      if (state.docA === shown) state.reading = '';
+      update({ notes });
+      return notes;
+    });
+    extra.catch(() => {});
+    show(first, null, {}, [], '같은 사이트의 안내 페이지를 더 읽고 있습니다…');
+    chosen = state.agentA.task;
+    shown = first;
+    reader = ctrl;
+    heroPending = null;
+    setHeroBusy(false);
+  };
+  try {
+    progress('공개 페이지를 읽고 AI 크롤러 설정(robots.txt)을 점검하고 있습니다…');
+    const { first, second, shot } = await collectComparison(url, other, ctrl.signal, progress, null, early);
+    if (shown) {
+      if (state.docA === shown) state.capturing = false;
+      update({ shot });
+      await extra;
+      if (reader === ctrl) reader = null;
+      return;
+    }
+    const notes = second ? [] : await addExternal(first, urls, ctrl.signal, progress, options);
+    ctrl.signal.throwIfAborted();
+    show(first, second, shot, notes);
   } catch (err) {
+    if (shown && state.docA === shown) {
+      // The result on the screen stands without the pages that did not come.
+      state.reading = '';
+      state.capturing = false;
+      if (ctrl.signal.aborted) keepPlace(renderAll);
+      else update({});
+    }
     if (heroPending !== ctrl) return;
     showHeroError(ctrl.signal.aborted ? '수집을 중단했습니다.' : err.message);
   } finally {
@@ -1941,30 +2065,7 @@ $('heroForm').onsubmit = async (e) => {
   }
 };
 
-// Optical Lens Hero interactive cursor tracking + quick "AI용 페이지 직접 비교" toggle
-const heroLensStrip = $('heroLensStrip');
-if (heroLensStrip) {
-  heroLensStrip.addEventListener('pointermove', (e) => {
-    const r = heroLensStrip.getBoundingClientRect();
-    const x = Math.max(8, Math.min(92, ((e.clientX - r.left) / Math.max(1, r.width)) * 100));
-    const y = Math.max(20, Math.min(80, ((e.clientY - r.top) / Math.max(1, r.height)) * 100));
-    heroLensStrip.classList.add('is-hover');
-    heroLensStrip.style.setProperty('--lx', x.toFixed(1) + '%');
-    heroLensStrip.style.setProperty('--ly', y.toFixed(1) + '%');
-  });
-  heroLensStrip.addEventListener('pointerleave', () => {
-    heroLensStrip.classList.remove('is-hover');
-  });
-}
-if ($('heroPairQuick')) {
-  $('heroPairQuick').onclick = () => {
-    setHeroMode('url');
-    if ($('heroAdvanced')) $('heroAdvanced').open = true;
-    $('heroPair')?.focus();
-  };
-}
-
-// ─── Hero 3-Mode Switcher (URL | 상호명 각주위키 | 다지점 일괄 비교) ───
+// 고급 설정에서 여는 다른 시작 방법: 상호명으로 위키 만들기, 여러 지점 비교
 let fnPending = null;
 let batchPending = null;
 
@@ -1973,11 +2074,6 @@ function setHeroMode(mode) {
   for (const [key, form] of Object.entries(forms)) {
     if (form) form.hidden = key !== mode;
   }
-  for (const tab of document.querySelectorAll('#heroModeTabs [data-hero-mode]')) {
-    const on = tab.dataset.heroMode === mode;
-    tab.classList.toggle('active', on);
-    tab.setAttribute('aria-selected', String(on));
-  }
   if (mode === 'footnote') {
     (serverSearch ??= serverReady(serverBase())).then((ready) => {
       if ($('fnKeyRow')) $('fnKeyRow').hidden = ready;
@@ -1985,9 +2081,14 @@ function setHeroMode(mode) {
     });
   }
 }
-document.querySelectorAll('#heroModeTabs [data-hero-mode]').forEach((btn) => {
-  btn.onclick = () => setHeroMode(btn.dataset.heroMode);
+document.querySelectorAll('[data-hero-mode]').forEach((btn) => {
+  btn.onclick = () => {
+    const mode = btn.dataset.heroMode;
+    setHeroMode(mode);
+    $({ url: 'heroUrl', footnote: 'fnName', batch: 'batchUrls' }[mode]).focus();
+  };
 });
+$('heroVirtual').onclick = () => loadVirtualHotelDemo();
 
 // Phase 3: Store-name Footnote Wiki Discovery (#footnoteForm)
 function showFnError(msg) {
@@ -2019,6 +2120,7 @@ if ($('footnoteForm')) {
       return;
     }
     const ctrl = new AbortController();
+    stopReading();
     fnPending = ctrl;
     setFnBusy(true);
     const progress = (msg) => {
@@ -2104,6 +2206,7 @@ if ($('batchCancel')) $('batchCancel').onclick = () => batchPending?.abort();
 if ($('batchDemoBtn')) {
   $('batchDemoBtn').onclick = async () => {
     if (batchPending) return;
+    stopReading();
     showBatchError('');
     const demoIds = ['palace', 'hongyuan', 'dental', 'gunsan'];
     const items = demoIds
@@ -2151,6 +2254,7 @@ if ($('batchForm')) {
       return;
     }
     const ctrl = new AbortController();
+    stopReading();
     batchPending = ctrl;
     setBatchBusy(true);
     try {
@@ -2328,26 +2432,30 @@ async function addExternal(first, urls, signal, progress, opts = null) {
 
   const parsed = parseDocument(first);
   const { docB } = optimizeForWebforAI(first, parsed);
-  const { pages, skipped } = await readSources(urls, docB.profile, signal, progress);
-  const notes = skipped.map(({ url, reason }) => hostOf(url) + ' · ' + reason);
+  const manualSet = new Set(urls);
   const ready = preparedPages(first.url);
+  const found =
+    !ready && useSubpages && first.format === 'HTML'
+      ? discoverSubpages(first.raw, first.url, 3).filter((x) => !manualSet.has(x.url))
+      : [];
+  const [{ pages, skipped }, sub] = await Promise.all([
+    readSources(urls, docB.profile, signal, progress),
+    readSources(found.map((x) => x.url), docB.profile, signal, progress, '같은 사이트의 안내 페이지'),
+  ]);
+  const notes = skipped.map(({ url, reason }) => hostOf(url) + ' · ' + reason);
   if (ready) {
     pages.unshift(...ready);
     notes.unshift(ready[0].checkedAt + '에 미리 조사한 공식 하위 페이지와 외부 출처 ' + ready.length + '곳의 정보를 더했습니다.');
-  } else if (useSubpages && first.format === 'HTML') {
-    const manualSet = new Set(urls);
-    const found = discoverSubpages(first.raw, first.url, 3).filter((x) => !manualSet.has(x.url));
-    if (found.length) {
-      const sub = await readSources(found.map((x) => x.url), docB.profile, signal, progress, '같은 사이트 하위 페이지');
-      // The menu calls a page what visitors know it by.
-      for (const page of sub.pages) page.menu = found.find((x) => x.url === page.url)?.title;
-      if (sub.pages.length) {
-        pages.unshift(...sub.pages);
-        notes.unshift('같은 사이트의 안내 하위 페이지 ' + sub.pages.length + '곳을 자동으로 함께 읽었습니다.');
-      }
-    }
+  } else if (sub.pages.length) {
+    // The menu calls a page what visitors know it by.
+    for (const page of sub.pages) page.menu = found.find((x) => x.url === page.url)?.title;
+    pages.unshift(...sub.pages);
+    notes.unshift('같은 사이트의 안내 페이지 ' + sub.pages.length + '곳을 함께 읽었습니다.');
   }
   if (useResearch) {
+    // A web search takes longer than reading pages, so the pages are shown first.
+    if (pages.length) first.external = [...pages];
+    opts?.onPages?.([...notes]);
     try {
       const request = { name: docB.profile.name, url: first.url, known: docB.raw, signal, progress };
       const found = (await (serverSearch ??= serverReady(serverBase())))

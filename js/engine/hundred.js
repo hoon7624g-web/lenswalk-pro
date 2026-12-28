@@ -155,13 +155,14 @@ function find(lines, item) {
     if (!best || score > best.score) best = { score, id: line.id, text: clip(text, at), row: line.row, data: line.data };
   };
   lines.forEach((line, i) => {
-    // The name of a menu can say that something exists, but never what it costs or when it opens.
-    if (line.asks || (line.nav && holds)) return;
+    // "웨딩" in a menu or among the links at the bottom names a page. It does not answer a question.
+    const link = line.nav || (line.footer && line.text.length <= 20 && !/ · |\d|@/.test(line.text));
+    if (line.asks || link) return;
     const at = together(line.text, item);
     if (at) {
       // A line taken out of a joined section is shown with the name of the section.
       const lead = line.row.startsWith(line.above + ' · ') ? line.above + ' · ' : '';
-      return keep(line.nav ? 1 : 2, line, lead + line.text, { from: lead.length + at.from, to: lead.length + at.to });
+      return keep(2, line, lead + line.text, { from: lead.length + at.from, to: lead.length + at.to });
     }
     if (!holds || not?.test(line.text.slice(0, AFTER * 2))) return;
     const before = lines[i - 1];
@@ -204,4 +205,14 @@ export function askHundred({ parsedA, parsedB, docB, profile, kind = null }) {
     gained: howMany((x) => !x.a && x.b),
     lost: howMany((x) => x.a && !x.b),
   };
+}
+
+// The one sentence a result opens with. "늘었습니다" is said only of a wiki made from the page itself.
+export function headline(r, docB) {
+  if (r.a === r.b)
+    return r.a === r.total
+      ? '질문 ' + r.total + '개의 답이 모두 적혀 있습니다'
+      : '질문 ' + r.total + '개 중 ' + (r.total - r.a) + '개는 답을 찾지 못했습니다';
+  if (r.b > r.a && !docB?.supplied) return '답이 적힌 질문이 ' + r.a + '개에서 ' + r.b + '개로 늘었습니다';
+  return '답이 적힌 질문은 기존 웹 ' + r.a + '개, ' + (docB?.supplied ? '비교 문서' : '위키') + ' ' + r.b + '개입니다';
 }

@@ -163,31 +163,13 @@
         <div id="lab" hidden></div>
         <section id="welcome" class="simple-hero" aria-labelledby="mainQuestion">
           <div class="front-wrap simple-hero-in">
-            <div class="hero-eyebrow">WebforAI · 5고비 AI 진단 &amp; 데이터 위키 자동 생성</div>
+            <div class="hero-eyebrow">WebforAI · 문서 형식·구조 점검 &amp; 데이터 위키 자동 생성</div>
             <h1 id="mainQuestion" tabindex="-1">
               우리 웹사이트, AI가 제대로 읽고 있을까?
             </h1>
             <p class="hero-lead">
-              공개 웹사이트 주소나 상호명만 넣으면 AI 5고비·100문항을 점검하고, 공식 자료에 없는 항목까지 정리한 JS 없는 데이터 위키를 즉시 만듭니다.
+              공개 웹사이트 주소만 입력하면 고객이 물어볼 질문 100개의 답이 적혀 있는지 확인하고, AI가 바로 읽는 데이터 위키를 만들어 비교합니다.
             </p>
-            <div id="heroLensStrip" class="hero-lens" aria-hidden="true">
-              <div class="hero-lens-raw">&lt;!doctype html&gt;&lt;header class="gnb"&gt;&lt;nav&gt;로그인 · 회원가입 · KR/EN · 전체메뉴 · 이벤트&lt;/nav&gt;&lt;/header&gt;&lt;div class="wrap"&gt;&lt;div class="box"&gt;&lt;tr&gt;&lt;td&gt;조식 07:30-10:00 (LAST ENTRY 09:30)&lt;/td&gt;&lt;td&gt;24,000원&lt;/td&gt;&lt;/tr&gt;&lt;p&gt;체크인 15:00 / 체크아웃 11:00 · 033-180-2260&lt;/p&gt;&lt;/div&gt;&lt;/div&gt;</div>
-              <div class="hero-lens-clear">
-                <div class="hero-lens-grid">
-                  <span><small>체크인 / 체크아웃</small><strong>15:00 · 11:00</strong></span>
-                  <span><small>조식 · 입장 마감</small><strong>07:30-10:00 (09:30)</strong></span>
-                  <span><small>조식 성인 요금</small><strong>24,000원</strong></span>
-                  <span><small>직통 예약 문의</small><strong>033-180-2260</strong></span>
-                </div>
-              </div>
-              <div class="hero-lens-ring"></div>
-              <span class="hero-lens-cap">원본 HTML 잡음 → AI가 바로 읽는 구조화 사실</span>
-            </div>
-            <div id="heroModeTabs" class="hero-mode-tabs" role="tablist" aria-label="진단 방식 선택">
-              <button type="button" class="hero-mode-tab active" role="tab" aria-selected="true" data-hero-mode="url">웹사이트 진단</button>
-              <button type="button" class="hero-mode-tab" role="tab" aria-selected="false" data-hero-mode="footnote">상호명으로 각주위키</button>
-              <button type="button" class="hero-mode-tab" role="tab" aria-selected="false" data-hero-mode="batch">다지점 일괄 비교</button>
-            </div>
             <form id="heroForm" class="hero-form" novalidate>
               <div class="hero-input-row">
                 <div class="hero-url-box" data-icon="globe" data-size="20">
@@ -212,11 +194,15 @@
               </div>
               <div class="hero-links">
               <button type="button" id="heroVideoTrigger">18초 소개 영상</button>
-              <button type="button" id="heroPairQuick">비교할 AI 페이지가 이미 있음</button>
               <button type="button" data-how>측정 기준</button>
               <details id="heroAdvanced" class="hero-adv">
                 <summary>고급 설정</summary>
                 <div class="hero-adv-body">
+                  <p class="hero-adv-more">
+                    <button type="button" class="rs-text-btn" data-hero-mode="footnote">상호명으로 위키 만들기</button>
+                    <button type="button" class="rs-text-btn" data-hero-mode="batch">여러 지점 한 번에 비교</button>
+                    <button type="button" class="rs-text-btn" id="heroVirtual">가상 호텔로 시연하기</button>
+                  </p>
                   <label class="hero-check">
                     <input type="checkbox" id="heroSubpages" checked />
                     <span>같은 사이트 안내 하위 페이지 함께 읽기 <small>최대 3곳 · 자동 탐색 · 페이지 간 수치 충돌 점검</small></span>
@@ -313,6 +299,7 @@
               <p class="hero-subnote">
                 URL 없이 상호명만으로 Claude Haiku 5.5가 공개 출처와 공식 페이지를 찾아 동명 업체를 구분하고, 출처 URL이 확인된 사실만 각주위키로 정리합니다.
               </p>
+              <p class="hero-back"><button type="button" class="rs-text-btn" data-hero-mode="url">웹사이트 주소로 진단하기</button></p>
               <div id="fnStatus" class="hero-status" role="status" hidden>
                 <span id="fnStatusText"></span>
                 <button type="button" id="fnCancel">조사 중단</button>
@@ -341,6 +328,7 @@
               <p class="hero-subnote">
                 여러 지점의 문서 형식 점수, AI 검색 봇 차단 여부, 100문항 글 확인, 페이지 간 수치 충돌을 한 표로 비교하고 CSV로 저장합니다.
               </p>
+              <p class="hero-back"><button type="button" class="rs-text-btn" data-hero-mode="url">웹사이트 주소로 진단하기</button></p>
               <div id="batchStatus" class="hero-status" role="status" hidden>
                 <span id="batchStatusText"></span>
                 <button type="button" id="batchCancel">점검 중단</button>

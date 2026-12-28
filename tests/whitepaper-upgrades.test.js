@@ -73,16 +73,21 @@ function buildSamplePipeline(raw = SAMPLE_HOTEL_HTML, extraDoc = {}) {
 test('Phase 1: atomic facts, stable Fact IDs, and not-confirmed list render cleanly without breaking single-script invariant', () => {
   const { docB } = buildSamplePipeline();
   assert.ok(docB.notConfirmed.length >= 5, 'missing 100-Q items populate notConfirmed');
+  // A question the reader could not settle is not a fact about the business. Nothing says so until a person does.
+  const untouched = buildPage(docB);
+  assert.doesNotMatch(untouched, /id="not-confirmed"|미기재|공식 자료에 없/);
+  assert.equal(buildDataset(docB).notConfirmed.length, 0);
+  docB.notConfirmed[0].included = true;
   const html = buildPage(docB);
   assert.equal(html.match(/<script/g).length, 1, 'only one JSON-LD script block exists');
   assert.match(html, /data-fact-id="wf_/);
   assert.match(html, /class="fact-atomic"/);
   assert.match(html, /id="not-confirmed"/);
-  assert.match(html, /공식 자료에서 확인되지 않은 항목/);
+  assert.match(html, /담당자가 공식 자료에 없다고 확인한 항목/);
 
   const ds = buildDataset(docB);
   assert.ok(ds.facts.every((f) => /^wf_/.test(f.factId)));
-  assert.equal(ds.notConfirmed.length, docB.notConfirmed.length);
+  assert.equal(ds.notConfirmed.length, 1);
   assert.equal(
     stableFactId('그랜드 해변 호텔', '체크인', '15:00', 'official'),
     stableFactId('그랜드 해변 호텔', '체크인', '15:00', 'official'),
@@ -134,7 +139,10 @@ test('Phase 2: pure-JS ZIP packager produces valid PKZIP archive with topic-grou
   assert.ok(names.includes('hours-rules.html'));
   assert.ok(names.includes('pricing-booking.html'));
   assert.ok(names.includes('location-access.html'));
-  assert.ok(names.includes('faq-gaps.html'));
+  assert.doesNotMatch(pkg.files.map((f) => f.content).join('\n'), /미기재|공식 자료에 없|faq-gaps/);
+  docB.notConfirmed[0].included = true;
+  const checked = buildTopicPackage(docB);
+  assert.match(checked.files.find((f) => f.name === 'faq.html').content, /공식 자료에 없는 항목 \(1건\)/);
   assert.ok(names.includes('sitemap.xml'));
   assert.ok(names.includes('robots.recommended.txt'));
   assert.ok(names.includes('dataset.json'));

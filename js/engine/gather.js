@@ -96,29 +96,33 @@ export function sourceList(text, own = '') {
 }
 
 export async function readSources(urls, profile, signal, progress, label = '외부 페이지') {
-  const pages = [],
-    skipped = [];
-  for (const [i, url] of urls.entries()) {
-    signal.throwIfAborted();
-    progress?.(label + '를 읽고 있습니다 (' + (i + 1) + '/' + urls.length + ')…');
+  let done = 0;
+  const tell = () => progress?.(label + '를 읽고 있습니다 (' + Math.min(done + 1, urls.length) + '/' + urls.length + ')…');
+  if (urls.length) tell();
+  // At most three addresses, read at the same time and kept in the order they were given.
+  const read = async (url) => {
     try {
       const doc = await fetchLiveDocument(url, signal);
       const parsed = parseDocument(doc);
       const text = parsed.rows.map((r) => r.text).join('\n');
       const isOwnSite = Boolean(profile.url && sameSite(url, profile.url));
       if (!isOwnSite && !mentions(text, profile)) {
-        skipped.push({ url, reason: '‘' + profile.name + '’에 대한 내용을 찾지 못했습니다.' });
-        continue;
+        return { skip: { url, reason: '‘' + profile.name + '’에 대한 내용을 찾지 못했습니다.' } };
       }
       const passages = optimizeForWebforAI(doc, parsed).docB.entries;
       const lines = visibleLines(parsed.rows);
-      pages.push({ url, title: parsed.telemetry.title || hostOf(url), checkedAt: today(), text, lines, passages });
+      return { page: { url, title: parsed.telemetry.title || hostOf(url), checkedAt: today(), text, lines, passages } };
     } catch (e) {
       signal.throwIfAborted();
-      skipped.push({ url, reason: '페이지를 읽지 못했습니다.' });
+      return { skip: { url, reason: '페이지를 읽지 못했습니다.' } };
+    } finally {
+      done++;
+      if (done < urls.length && !signal.aborted) tell();
     }
-  }
-  return { pages, skipped };
+  };
+  signal.throwIfAborted();
+  const found = await Promise.all(urls.map(read));
+  return { pages: found.flatMap((x) => x.page || []), skipped: found.flatMap((x) => x.skip || []) };
 }
 
 // Facts from web research, grouped by the page each one cites.

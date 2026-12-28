@@ -1,11 +1,11 @@
 // Zero-dependency PKZIP (Store mode, UTF-8 filenames, CRC-32) builder &
 // WebforAI Topic-Grouped Multi-Page Wiki Package generator (Whitepaper Ch. 5 & 6).
 // Produces a short index TOC + topic-grouped subpages + comparison tables +
-// "공식 자료에 없음" + sitemap.xml + robots.recommended.txt + JSON/JSON-LD/rules/llms.txt.
+// what a person confirmed as missing + sitemap.xml + robots.recommended.txt + JSON/JSON-LD/rules/llms.txt.
 
 import { hostOf } from './external.js?v=lens6';
 import { buildDataset } from './page.js?v=lens6';
-import { extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
+import { confirmedGaps, extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -201,7 +201,8 @@ export function buildTopicPackage(docB) {
   const site = external.filter((e) => e.source?.same && !e.qa);
   const outside = external.filter((e) => !e.source?.same && !e.qa);
   const qaList = [...entries, ...external.filter((e) => e.source?.same)].filter((e) => e.qa);
-  const activeGaps = (notConfirmed || []).filter((x) => x && x.included !== false);
+  const outsideQa = external.filter((e) => !e.source?.same && e.qa);
+  const activeGaps = confirmedGaps(notConfirmed);
 
   const buckets = { hours: [], pricing: [], location: [] };
   for (const item of [...allOwn, ...site]) {
@@ -256,20 +257,21 @@ export function buildTopicPackage(docB) {
           .join('')}</section>`
       : '';
     const gapHtml = activeGaps.length
-      ? `<section class="card"><h2>공식 자료에서 확인되지 않은 항목 (${activeGaps.length}건)</h2><p class="meta">아래 항목은 현재 공개 자료에서 확인되지 않았습니다. 방문·예약 전 공식 채널로 확인하세요.</p><table><thead><tr><th>항목</th><th>상태</th></tr></thead><tbody>${activeGaps
-          .map((g) => `<tr><td><strong>${esc(g.label)}</strong></td><td>${esc(g.note || '공식 자료 미기재')}</td></tr>`)
+      ? `<section class="card"><h2>공식 자료에 없는 항목 (${activeGaps.length}건)</h2><p class="meta">담당자가 공식 자료에 없다고 확인한 항목입니다. 이용 전 공식 채널에 문의하세요.</p><table><thead><tr><th>항목</th><th>상태</th></tr></thead><tbody>${activeGaps
+          .map((g) => `<tr><td><strong>${esc(g.label)}</strong></td><td>${esc(g.note || '공식 자료에 없음')}</td></tr>`)
           .join('')}</tbody></table></section>`
       : '';
+    const topics = [qaList.length && '자주 묻는 질문', activeGaps.length && '공식 자료에 없는 항목'].filter(Boolean);
     subpages.push({
-      file: 'faq-gaps.html',
-      label: 'FAQ·미확인 목록',
-      title: `${entityName} · 자주 묻는 질문 및 미확인 항목`,
-      desc: `FAQ ${qaList.length}문항 · 공식 자료 미기재 ${activeGaps.length}건`,
+      file: 'faq.html',
+      label: topics.join('·'),
+      title: `${entityName} · ${topics.join(' 및 ')}`,
+      desc: [qaList.length && `질문 ${qaList.length}개`, activeGaps.length && `없는 항목 ${activeGaps.length}건`].filter(Boolean).join(' · '),
       count: qaList.length + activeGaps.length,
-      body: `<h1>${esc(entityName)} · FAQ 및 공식 자료 미기재 목록</h1>${qaHtml}${gapHtml}`,
+      body: `<h1>${esc(entityName)} · ${topics.join(' 및 ')}</h1>${qaHtml}${gapHtml}`,
     });
   }
-  if (outside.length || conflicts.length || internalConflicts.length) {
+  if (outside.length || outsideQa.length || conflicts.length || internalConflicts.length) {
     const clashHtml = internalConflicts.length
       ? `<section class="card"><h2>같은 사이트 페이지 간 수치 충돌 (${internalConflicts.length}건)</h2><ul>${internalConflicts
           .map((c) => `<li><strong>${esc(c.subject)}</strong>: ${esc(c.values.map((v) => `${v.label} ${v.value}`).join(' vs '))}</li>`)
@@ -278,19 +280,27 @@ export function buildTopicPackage(docB) {
     const extHtml = outside.length
       ? `<section class="card"><h2>외부 출처 보강 정보 (${outside.length}건)</h2><p class="meta">공식 원문과 다를 경우 공식 원문을 우선 적용합니다.</p>${renderAtomicRows(outside, entityName, url, today)}</section>`
       : '';
+    const extQaHtml = outsideQa.length
+      ? `<section class="card"><h2>외부 출처의 질문과 답 (${outsideQa.length}문항)</h2>${outsideQa
+          .map(
+            (e) =>
+              `<div style="padding:10px 0;border-top:1px solid var(--line)"><strong>Q. ${esc(e.qa.q)}</strong><p style="margin:4px 0 0">${esc(e.qa.a)}</p><p class="meta">출처 ${esc(hostOf(e.source.url))}${e.source.checkedAt ? ' · ' + esc(e.source.checkedAt) + ' 확인' : ''}</p></div>`,
+          )
+          .join('')}</section>`
+      : '';
     subpages.push({
       file: 'sources-conflicts.html',
       label: '출처·충돌 대조',
       title: `${entityName} · 출처 대조 및 충돌 내역`,
-      desc: `외부 출처 ${outside.length}건 · 충돌 ${internalConflicts.length + conflicts.length}건`,
-      count: outside.length + internalConflicts.length + conflicts.length,
-      body: `<h1>${esc(entityName)} · 출처 대조 및 충돌 내역</h1>${clashHtml}${extHtml}`,
+      desc: `외부 출처 ${outside.length + outsideQa.length}건 · 충돌 ${internalConflicts.length + conflicts.length}건`,
+      count: outside.length + outsideQa.length + internalConflicts.length + conflicts.length,
+      body: `<h1>${esc(entityName)} · 출처 대조 및 충돌 내역</h1>${clashHtml}${extHtml}${extQaHtml}`,
     });
   }
 
   const navItems = [{ file: 'index.html', label: '목차' }, ...subpages.map((p) => ({ file: p.file, label: p.label }))];
 
-  // Short entry page (Whitepaper Ch. 6 & 10: keep the homepage concise with clear TOC + key facts + not-confirmed)
+  // Short entry page (Whitepaper Ch. 6 & 10: keep the homepage concise with clear TOC + key facts)
   const quickFacts = allOwn.filter((e) => e.rank === 1).slice(0, 5);
   const indexBody = `
 <section class="card">
@@ -304,7 +314,7 @@ export function buildTopicPackage(docB) {
 ${quickFacts.length ? `<section class="card"><h2>핵심 요약</h2>${renderAtomicRows(quickFacts, entityName, url, today)}</section>` : ''}
 ${
   activeGaps.length
-    ? `<section class="card"><h2>공식 자료에서 확인되지 않은 항목 (${activeGaps.length}건)</h2><p class="meta">아래 항목은 현재 공개 자료에 적혀 있지 않습니다. 자세한 목록은 <a href="./faq-gaps.html">FAQ·미확인 목록</a>을 참고하세요.</p><p>${activeGaps
+    ? `<section class="card"><h2>공식 자료에 없는 항목 (${activeGaps.length}건)</h2><p class="meta">담당자가 공식 자료에 없다고 확인했습니다. <a href="./faq.html">자세한 목록</a></p><p>${activeGaps
         .slice(0, 8)
         .map((g) => esc(g.label))
         .join(' · ')}</p></section>`
@@ -394,14 +404,14 @@ Allow: /
         ...htmlFiles.map((n) => `- ${n}`),
         '- sitemap.xml (검색엔진 제출용 페이지 목록)',
         '- robots.recommended.txt (AI 검색 봇 허용 예시)',
-        '- dataset.json (Fact ID · 출처 · 미확인 항목 · 숫자 규칙 포함)',
+        '- dataset.json (Fact ID · 출처 · 숫자 규칙 포함)',
         '- rules.json (입장마감·요금·연령·취소 계산 규칙)',
         '- schema.jsonld (Schema.org 구조화 데이터)',
         '- llms.txt (참고용 목차 파일)',
         '',
         '설계 근거: WebforAI 백서 (2026-12-26) 4·5·6장',
         '- 첫 화면은 짧게 유지하고 주제별로 나누어 AI가 필요한 문서만 빠르게 읽도록 구성했습니다.',
-        '- 확인되지 않은 항목은 별도 목록으로 적어 AI가 없는 정보를 찾아 헤매지 않게 했습니다.',
+        ...(activeGaps.length ? ['- 담당자가 공식 자료에 없다고 확인한 항목은 별도 목록으로 적었습니다.'] : []),
       ].join('\n'),
     },
   );

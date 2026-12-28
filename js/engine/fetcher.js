@@ -411,7 +411,8 @@ export function renderedDocument(first, renderedHtml, url) {
   };
 }
 
-export async function collectComparison(url, other, signal, progress, existing = null) {
+// `early` is told as soon as the page can be read on its own. The picture of the screen comes later.
+export async function collectComparison(url, other, signal, progress, existing = null, early = null) {
   const stop = new AbortController();
   const shared = AbortSignal.any([signal, stop.signal]);
   let ready = false;
@@ -438,6 +439,10 @@ export async function collectComparison(url, other, signal, progress, existing =
     const second = other === url ? first : other ? await fetchLiveDocument(other, shared, progress) : null;
     if (first && (!first.raw.trim() || (second && !second.raw.trim()))) {
       throw new Error('읽을 수 있는 본문이 없습니다.');
+    }
+    if (early && first && !second && !needsRenderedFallback(first)) {
+      early(first, crawlerProbe);
+      return { first, second, firstError };
     }
     if (!ready) progress(first ? '원문 수집 완료 · 실제 웹 화면을 캡처하고 있습니다…' : 'JS 렌더링 화면에서 원문을 확인하고 있습니다…');
     return { first, second, firstError };

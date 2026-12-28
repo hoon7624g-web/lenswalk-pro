@@ -27,7 +27,7 @@ test('virtual hotel demo showcases conflicts, dynamic widget, 100-Q, and zero re
   const scorecard = computeScorecard({ docA, parsedA, factsA, docB, parsedB, factsB, profile, audit });
   const gates = evaluateFiveGates({ docA, parsedA, factsA, docB, parsedB, scorecard, hundred, profile });
 
-  assert.ok(docB.internalConflicts.length >= 1, 'detects intra-site 강릉역 15분 vs 25분 conflict');
+  assert.ok(docB.internalConflicts.length >= 1, 'finds the two walking times that differ between its pages');
   assert.equal(gates[1].status, 'warn', 'detects ChannelTalk dynamic widget in gate 2 (읽기)');
   assert.equal(gates[3].status, 'fail', 'flags internal numeric conflict in gate 4 (답하기)');
   assert.equal(gates[4].status, 'pass', 'booking/price/cancel/contact all present in gate 5 (일하기)');
