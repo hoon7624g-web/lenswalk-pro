@@ -1,5 +1,6 @@
 // Lenswalk by WebforAI — Main Application Controller
 import { PRESETS } from './data/presets.js?v=lens6';
+import { createVirtualHotelDoc } from './data/virtual-demo.js?v=lens6';
 import { normalizePublicUrl, collectComparison, captureWebsite, serverBase } from './engine/fetcher.js?v=lens6';
 import { parseDocument, byteLength } from './engine/parser.js?v=lens6';
 import { optimizeForWebforAI } from './engine/optimizer.js?v=lens6';
@@ -27,6 +28,7 @@ import {
 import { buildTopicPackage } from './engine/zip.js?v=lens6';
 import { diffFactRecords, getLatestSiteSnapshot, saveSiteSnapshot } from './engine/notebook.js?v=lens6';
 import { formatMultiBranchCsv, parseBranchUrls, runMultiBranchAudit } from './engine/batch.js?v=lens6';
+import { computeVisualAnatomy } from './engine/visual-metrics.js?v=lens6';
 import { describeQuestionPipeline, ORIGINS, suggestQuestions } from './engine/questions.js?v=lens6';
 import { analyzeTokens } from './engine/tokenizer.js?v=lens6';
 import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens6';
@@ -37,6 +39,7 @@ import { renderDualPanels } from './ui/panels.js?v=lens6';
 import { renderSimpleReport } from './ui/simple-report.js?v=lens6';
 import { openReviewWorkbench } from './ui/workbench.js?v=lens6';
 import { renderMultiBranchReport } from './ui/multibranch.js?v=lens6';
+import { downloadMultiBranchCardPng, downloadSummaryCardPng } from './ui/share-card.js?v=lens6';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -104,6 +107,7 @@ const state = {
   scorecard: null,
   hundred: null,
   fiveGates: null,
+  visualAnatomy: null,
   snapshotDiff: null,
   multiBranchReport: null,
   preIndex: null,
@@ -278,6 +282,7 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     preset,
   });
   const fiveGates = evaluateFiveGates({ docA, parsedA, factsA, docB, parsedB, scorecard, hundred, profile });
+  const visualAnatomy = computeVisualAnatomy({ docA, parsedA, docB, parsedB });
   const preIndex = runPreIndexBenchmark({
     docA,
     parsedA,
@@ -311,6 +316,7 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     scorecard,
     hundred,
     fiveGates,
+    visualAnatomy,
     snapshotDiff,
     multiBranchReport: null,
     preIndex,
@@ -1210,10 +1216,40 @@ const HERO_PRESETS = [
   ['gunsan', 'landmark', '군산 근대역사박물관'],
 ];
 
+function loadVirtualHotelDemo(scroll = true) {
+  demoDirector.stop();
+  stopSimpleDemo();
+  showError('');
+  showStatus('');
+  const docA = createVirtualHotelDoc();
+  state.liveNotes = [
+    'WebforAI 공개 시연용 가상 호텔입니다. 실명 브랜드 동의 없이 외부 제안·시연에 바로 사용할 수 있으며, 하위 페이지 수치 충돌(강릉역 도보 15분 vs 25분)과 동적 위젯을 포함했습니다.',
+  ];
+  state.simpleUi = { sceneIdx: 0 };
+  applyDocument(docA, null, '조식 운영시간과 입장 마감, 어린이 요금은 얼마인가요?', {
+    scenes: null,
+    error: null,
+    documentOnly: true,
+  });
+  state.isLive = false;
+  state.presetId = 'virtual-solbit';
+  renderHeroPresets();
+  renderSimpleView();
+  if (scroll) scrollToView($('simpleResult'));
+}
+
 function renderHeroPresets() {
   const wrap = $('heroPresetChips');
   if (!wrap) return;
   wrap.replaceChildren();
+  const virtBtn = document.createElement('button');
+  virtBtn.type = 'button';
+  const virtOn = state.presetId === 'virtual-solbit';
+  virtBtn.className = 'hero-preset-chip is-virtual' + (virtOn ? ' active' : '');
+  virtBtn.innerHTML = icon('sparkles', 14) + '가상 호텔 (공개 시연)';
+  virtBtn.setAttribute('aria-pressed', String(virtOn));
+  virtBtn.onclick = () => loadVirtualHotelDemo(true);
+  wrap.appendChild(virtBtn);
   for (const [id, sym, label] of HERO_PRESETS) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1378,6 +1414,7 @@ function renderSimpleView() {
           formatMultiBranchCsv(state.multiBranchReport),
           'text/csv;charset=utf-8',
         ),
+      onDownloadPng: () => downloadMultiBranchCardPng(state.multiBranchReport),
       onDownloadJson: () =>
         downloadText(
           `webforai-multibranch-${new Date().toISOString().slice(0, 10)}.json`,
@@ -1473,6 +1510,7 @@ function renderSimpleView() {
     onInspect: (armIndex, rowId, view) => openInspector(armIndex, rowId, view),
     onDownloadHtml: doDownloadHtml,
     onDownloadZip: doDownloadZip,
+    onDownloadPng: () => downloadSummaryCardPng(state),
     onDownloadDataset: () =>
       downloadText(
         'webforai-' + host + '-dataset.json',
@@ -1526,6 +1564,12 @@ function renderSimpleView() {
             scorecard: state.scorecard,
             hundred: state.hundred,
             profile: state.profile,
+          });
+          state.visualAnatomy = computeVisualAnatomy({
+            docA: state.docA,
+            parsedA: state.parsedA,
+            docB: state.docB,
+            parsedB: state.parsedB,
           });
           renderSimpleView();
         },
@@ -1896,6 +1940,29 @@ $('heroForm').onsubmit = async (e) => {
     }
   }
 };
+
+// Optical Lens Hero interactive cursor tracking + quick "AI용 페이지 직접 비교" toggle
+const heroLensStrip = $('heroLensStrip');
+if (heroLensStrip) {
+  heroLensStrip.addEventListener('pointermove', (e) => {
+    const r = heroLensStrip.getBoundingClientRect();
+    const x = Math.max(8, Math.min(92, ((e.clientX - r.left) / Math.max(1, r.width)) * 100));
+    const y = Math.max(20, Math.min(80, ((e.clientY - r.top) / Math.max(1, r.height)) * 100));
+    heroLensStrip.classList.add('is-hover');
+    heroLensStrip.style.setProperty('--lx', x.toFixed(1) + '%');
+    heroLensStrip.style.setProperty('--ly', y.toFixed(1) + '%');
+  });
+  heroLensStrip.addEventListener('pointerleave', () => {
+    heroLensStrip.classList.remove('is-hover');
+  });
+}
+if ($('heroPairQuick')) {
+  $('heroPairQuick').onclick = () => {
+    setHeroMode('url');
+    if ($('heroAdvanced')) $('heroAdvanced').open = true;
+    $('heroPair')?.focus();
+  };
+}
 
 // ─── Hero 3-Mode Switcher (URL | 상호명 각주위키 | 다지점 일괄 비교) ───
 let fnPending = null;

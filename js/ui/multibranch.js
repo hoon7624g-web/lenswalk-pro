@@ -109,6 +109,7 @@ export function renderMultiBranchReport(report, callbacks = {}) {
   const actions = el('div', 'rs-actions');
   actions.append(
     btn('action rs-primary', '다지점 비교표 (CSV)', () => callbacks.onDownloadCsv?.(), 'download'),
+    btn('rs-second', '요약 이미지 (PNG)', () => callbacks.onDownloadPng?.(), 'image'),
     btn('rs-second', '다지점 JSON 저장', () => callbacks.onDownloadJson?.()),
     btn('rs-second', '단일 사이트 진단으로 돌아가기', () => callbacks.onBackSingle?.()),
   );
