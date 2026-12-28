@@ -11,6 +11,7 @@ import { withoutFax } from './passages.js?v=lens6';
 import { auditReadability, extractMachineFacts } from './auditor.js?v=lens6';
 import { botsByRole } from './crawler.js?v=lens6';
 import { MODELS, countModelTokens } from './tokenizer.js?v=lens6';
+import { runRealWorldAudits } from './whitepaper.js?v=lens6';
 
 export const GRADES = [
   { min: 85, letter: 'A', label: '형식·구조 양호', tone: 'ok' },
@@ -218,7 +219,7 @@ function scoreConsistency({ doc, parsed, facts, profile, internalConflicts, exte
   };
 }
 
-function buildTopIssues({ docA, parsedA, factsA, profile, audit, aeo, internalConflicts, externalConflicts }) {
+function buildTopIssues({ docA, parsedA, factsA, profile, audit, aeo, internalConflicts, externalConflicts, realWorldAudits }) {
   const issues = [];
   const { blockedSearch } = botsByRole(docA?.crawler);
   if (blockedSearch.length) {
@@ -253,6 +254,49 @@ function buildTopIssues({ docA, parsedA, factsA, profile, audit, aeo, internalCo
       fix: 'SSR 적용 또는 JavaScript 없는 순수 HTML 페이지로 본문을 직접 제공하세요.',
     });
   }
+  const pdfCritical = realWorldAudits?.pdfTraps?.critical || [];
+  if (pdfCritical.length) {
+    issues.push({
+      severity: 'high',
+      pillar: 'HTML 판독 구조',
+      title: `메뉴·요금 등 핵심 정보가 PDF 파일 ${pdfCritical.length}건에 갇혀 있을 위험이 있습니다`,
+      detail: `${pdfCritical.slice(0, 2).map((p) => p.label).join(', ')} — 실제 AI 조사에서 대용량 PDF 메뉴판은 자동 읽기가 막혀 과거 외부 기사로 대체됐습니다(12/28 실측).`,
+      fix: 'PDF 링크와 별도로 핵심 메뉴·요금·규정을 웹페이지 HTML 텍스트와 표로 직접 제공하세요.',
+    });
+  }
+  const expiredPromos = realWorldAudits?.freshness?.expiredPromoLines || [];
+  if (expiredPromos.length) {
+    issues.push({
+      severity: 'high',
+      pillar: '최신성 · 날짜 관리',
+      title: `기간이 지난 행사·프로모션 안내 ${expiredPromos.length}건이 페이지에 남아 있습니다`,
+      detail: `예: "${expiredPromos[0].text}" (${expiredPromos[0].endedAt} 종료) — 종료된 이벤트가 남아 있으면 AI가 현재 혜택으로 잘못 안내할 수 있습니다.`,
+      fix: '종료된 프로모션은 내리거나 종료 표시를 명확히 하고, 현재 적용 기준일을 페이지 상단에 표기하세요.',
+    });
+  }
+  const collisions = realWorldAudits?.similarCollisions?.collisions || [];
+  if (collisions.length) {
+    const sample = collisions
+      .slice(0, 2)
+      .map((c) => `${c.items.slice(0, 3).join(' · ')}`)
+      .join(' / ');
+    issues.push({
+      severity: 'warn',
+      pillar: '질문별 근거 반환',
+      title: `이름이 비슷한 상품·객실 ${collisions.length}개 그룹이 AI 검색에서 섞일 수 있습니다`,
+      detail: `${sample} — 200문항 실험에서 이름이 닮은 스위트·상품이 검색 상위를 차지해 정작 비교할 항목이 빠지는 문제가 반복됐습니다.`,
+      fix: '비슷한 이름의 객실·코스·상품을 한눈에 대조하는 HTML 비교표로 묶어 두세요(위키에 자동 생성됨).',
+    });
+  }
+  if (realWorldAudits?.policyPollution?.polluted) {
+    issues.push({
+      severity: 'warn',
+      pillar: 'HTML 판독 구조',
+      title: `약관·개인정보처리방침 문구 비중(${realWorldAudits.policyPollution.policyCharPct}%)이 높아 운영 검색을 방해할 수 있습니다`,
+      detail: '공공 포털 12차 실증에서 개인정보처리방침이 본문의 24%를 차지하자 운영·기간 질문의 첫 문서를 반복적으로 가로챘습니다.',
+      fix: '개인정보처리방침·이용약관은 운영 안내 페이지와 분리된 별도 문서로 두세요(주제별 ZIP 패키지에 자동 분리됨).',
+    });
+  }
   if ((audit?.ldA?.score ?? 0) < 50) {
     issues.push({
       severity: 'warn',
@@ -284,8 +328,27 @@ function buildTopIssues({ docA, parsedA, factsA, profile, audit, aeo, internalCo
       fix: '흩어진 공식 하위 페이지의 핵심 조건·요금·FAQ를 한 페이지에 통합 정리해 탐색 누락을 줄이세요.',
     });
   }
+  if (realWorldAudits?.freshness && !realWorldAudits.freshness.hasVisibleDate && issues.length < 6) {
+    issues.push({
+      severity: 'warn',
+      pillar: '최신성 · 날짜 관리',
+      title: '페이지에 적용 기준일·최종 수정일이 표시되어 있지 않습니다',
+      detail: '12/28 조사에서 공식 페이지 다수에 날짜가 없어 AI가 오래된 외부 기사(2013~2025년)와 현재 정보를 구별하지 못했습니다.',
+      fix: '요금·규정 상단에 적용 기준일(<time datetime>)과 JSON-LD dateModified를 명시하세요.',
+    });
+  }
+  if (realWorldAudits?.multilingual?.hasMultilingual && issues.length < 6) {
+    const langs = realWorldAudits.multilingual.languages.map((l) => l.toUpperCase()).join(', ');
+    issues.push({
+      severity: 'info',
+      pillar: '다국어 동기화',
+      title: `다국어 페이지(${langs})가 감지되었습니다 — 국문·외국어 수치 일치 점검이 필요합니다`,
+      detail: '12/28 실측에서 한국어 공식 페이지는 별실 6개, 영문 페이지는 5개로 달라 AI 도구가 어떤 언어를 읽느냐에 따라 답이 갈렸습니다.',
+      fix: '가격·별실 수·운영시간이 바뀔 때 국문과 영문/다국어 페이지를 동시에 갱신하세요.',
+    });
+  }
   const snr = Math.round(parsedA?.telemetry?.htmlSignalPct || 0);
-  if (snr < 40 && issues.length < 4) {
+  if (snr < 40 && issues.length < 6) {
     issues.push({
       severity: 'warn',
       pillar: 'HTML 판독 구조',
@@ -294,7 +357,7 @@ function buildTopIssues({ docA, parsedA, factsA, profile, audit, aeo, internalCo
       fix: '반복 메뉴·푸터를 덜어낸 구조화 문서로 입력 토큰과 스니펫 절단 위험을 줄일 수 있습니다.',
     });
   }
-  if (externalConflicts.length && issues.length < 4) {
+  if (externalConflicts.length && issues.length < 6) {
     issues.push({
       severity: 'info',
       pillar: '정보 일관성',
@@ -303,7 +366,7 @@ function buildTopIssues({ docA, parsedA, factsA, profile, audit, aeo, internalCo
       fix: '공식 원문에 기준일과 최신 조건을 명확히 표기해 공식 출처 신뢰도를 높이세요.',
     });
   }
-  return issues.slice(0, 4);
+  return issues.slice(0, 6);
 }
 
 export function computeScorecard({
@@ -397,6 +460,7 @@ export function computeScorecard({
     : gradeFor(totalA);
   const gradeB = gradeFor(totalB);
 
+  const realWorldAudits = docB?.realWorldAudits || runRealWorldAudits({ docA, parsedA, docB, profile });
   return {
     totalA,
     totalB,
@@ -415,7 +479,9 @@ export function computeScorecard({
       aeo: pAeo,
       internalConflicts,
       externalConflicts,
+      realWorldAudits,
     }),
+    realWorldAudits,
     aeoCheck: pAeo.aeoCheck,
     crawler: docA?.crawler || null,
     internalConflicts,

@@ -675,6 +675,37 @@ function noEvidence({ near, missing }) {
   return why + '\n가까운 구절 (답이 아닐 수 있음)\n' + near.map((r) => `• ${r.text} (§${r.id})`).join('\n');
 }
 
+const COMPOUND_CONDITION_SLOTS = [
+  ['hours', /시간|마감|오픈|휴무|휴관|휴진|몇\s*시|체크인|체크아웃/, /\d{1,2}:\d{2}|마감|휴무|휴관|휴진|체크인|체크아웃/],
+  ['price', /요금|가격|비용|얼마|총액|할인|무료|유료/, /\d[\d,]*\s*(?:만\s*)?(?:원|엔)|무료|유료/],
+  ['cancel', /취소|환불|위약금|수수료/, /취소|환불|위약금|수수료/],
+  ['parking', /주차|발렛|차량|도보|지하철/, /주차|발렛|도보|출구|역/],
+  ['contact', /전화|연락처|문의|예약/, /\d{2,4}-\d{3,4}-\d{4}|예약|캐치테이블|홈페이지/],
+  ['capacity', /인원|정원|좌석|몇\s*명|몇\s*석|별실|룸|면적|규모/, /\d+\s*(?:명|석|인|실|㎡|평)|별실|프라이빗/],
+  ['age', /어린이|유아|아이|아기|연령|나이|초등|만\s*\d+/, /\d+\s*(?:세|개월)|어린이|유아|초등|보호자/],
+];
+
+function fillCompoundConditionCoverage(question, picked, found) {
+  const asked = COMPOUND_CONDITION_SLOTS.filter(([, qRe]) => qRe.test(question));
+  if (asked.length < 2) return picked;
+  const result = [...picked];
+  const usedIds = new Set(result.map((r) => r.id));
+  const hasTopics = (found.topics || []).some((t) => !t.background && !t.hint);
+  let added = 0;
+  for (const [, , aRe] of asked) {
+    if (added >= 2 || result.length >= 5) break;
+    if (result.some((r) => aRe.test(r.text))) continue;
+    const pool = (found.primary || []).filter((r) => !usedIds.has(r.id) && r.score > 0 && !r.nav && aRe.test(r.text));
+    const best = (hasTopics ? pool.find((r) => r.topicHits > 0) : null) || pool[0];
+    if (best) {
+      result.push(best);
+      usedIds.add(best.id);
+      added++;
+    }
+  }
+  return result;
+}
+
 function synthesizeGroundedAnswer(question, found, armIndex, parsed, profile) {
   const { top5 } = found;
   found = { ...found, parts: partsOf(found.rows) };
@@ -730,12 +761,15 @@ function synthesizeGroundedAnswer(question, found, armIndex, parsed, profile) {
   const chosen = pool
     .filter((r) => r.score >= Math.max(4, pool[0].score * 0.34))
     .slice(0, /요약|정리|문의|전화/.test(question) ? 5 : 3);
-  const picked = chosen.length ? chosen : pool.slice(0, 2);
+  let picked = chosen.length ? chosen : pool.slice(0, 2);
   // "성함과 전화번호, 주차" asks for several things. The number must not fall off the end.
   if (/전화|연락처/.test(question) && !picked.some((r) => PHONE.test(r.text))) {
     const number = found.primary.find((r) => r.score > 0 && PHONE.test(r.text));
     if (number) picked.splice(4, picked.length, number);
   }
+  // Symmetric multi-condition coverage (ai4all 10-12th findings): preserve top-1 while ensuring
+  // a second asked condition (e.g. price + hours, cancel + phone) is not dropped by top-3 cutoff.
+  picked = fillCompoundConditionCoverage(question, picked, found);
 
   // Check if Arm A has conflicting footer phone risk on contact questions
   let extraWarning = null;

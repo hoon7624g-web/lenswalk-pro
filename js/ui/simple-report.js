@@ -9,6 +9,9 @@ import { explainWiki } from '../engine/making.js?v=lens6';
 import { buildPage } from '../engine/page.js?v=lens6';
 import { suggestQuestions } from '../engine/questions.js?v=lens6';
 import {
+  AI_CHANNEL_MAP,
+  CLIENT_SIX_CHECKS,
+  PILOT_FOUR_STEPS,
   WHITEPAPER_FINDINGS,
   WHITEPAPER_META,
   WHITEPAPER_NOT_PROMISED,
@@ -498,8 +501,22 @@ function renderCompare(state, preset, callbacks) {
     b.setAttribute('aria-pressed', String(q === cur));
     chips.appendChild(b);
   }
+  const compoundList = docB.compoundQuestions || [];
+  let compoundRow = null;
+  if (compoundList.length) {
+    compoundRow = el('div', 'rs-compound-row');
+    compoundRow.appendChild(el('span', 'rs-compound-lbl', '복합 질문 (2조건+)'));
+    for (const c of compoundList.slice(0, 3)) {
+      const b = el('button', 'hero-preset-chip is-compound' + (c.q === cur ? ' active' : ''));
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(c.q === cur));
+      b.append(el('em', 'rs-compound-badge', c.conditions.slice(0, 2).join('+')), el('span', '', c.q));
+      b.onclick = () => callbacks.onAskQuestion?.(c.q);
+      compoundRow.appendChild(b);
+    }
+  }
   // 입력창은 인쇄되지 않으므로 질문 문장을 따로 둔다.
-  sec.append(form, chips, el('p', 'rs-asked', '질문: ' + cur));
+  sec.append(...[form, chips, compoundRow, el('p', 'rs-asked', '질문: ' + cur)].filter(Boolean));
 
   const grid = el('div', 'rs-grid');
   const colA = el('article', 'rs-col sr-col-a');
@@ -789,6 +806,98 @@ function renderMore(state, callbacks) {
       box.appendChild(button('rs-text-btn', 'AI 실험실에서 질문별로 보기', () => callbacks.onOpenLab?.()));
     });
   }
+  const rwa = docB.realWorldAudits || scorecard.realWorldAudits;
+  if (rwa) {
+    fold('실전 AI 점검 요약 (PDF · 유사 상품명 · 날짜 · 다국어 · 표현 보존)', (box) => {
+      box.appendChild(
+        el(
+          'p',
+          '',
+          '2026년 12월 5대 AI 직접 실측(33쪽), 200문항 복합 질의, 공공 포털 12차 블라인드 실험에서 반복 확인된 실전 실패 요인을 현재 페이지 기준으로 자동 점검한 결과입니다.',
+        ),
+      );
+      table(box, ['점검 항목', '현재 상태', '세부 확인'], [
+        [
+          '메뉴·요금 PDF 함정',
+          rwa.pdfTraps.critical.length ? `핵심 PDF ${rwa.pdfTraps.critical.length}건 감지` : rwa.pdfTraps.total ? `일반 PDF ${rwa.pdfTraps.total}건` : '미감지',
+          rwa.pdfTraps.critical.length
+            ? rwa.pdfTraps.critical.slice(0, 2).map((p) => p.label).join(', ')
+            : 'HTML 텍스트로 직접 읽을 수 있습니다.',
+        ],
+        [
+          '유사 상품·객실명 충돌',
+          rwa.similarCollisions.collisions.length ? `${rwa.similarCollisions.collisions.length}그룹 감지` : '미감지',
+          rwa.similarCollisions.collisions.length
+            ? rwa.similarCollisions.collisions.slice(0, 2).map((c) => c.items.slice(0, 3).join(' · ')).join(' / ') + ' (위키 비교표 생성)'
+            : '혼동될 유사 항목 그룹이 감지되지 않았습니다.',
+        ],
+        [
+          '기준일 · 만료 행사',
+          rwa.freshness.expiredPromoLines.length
+            ? `종료 행사 ${rwa.freshness.expiredPromoLines.length}건 잔존`
+            : rwa.freshness.hasVisibleDate
+              ? `기준일 확인 (${rwa.freshness.visibleDate})`
+              : '기준일 미표기',
+          rwa.freshness.expiredPromoLines.length
+            ? `${rwa.freshness.expiredPromoLines[0].endedAt} 종료: ${rwa.freshness.expiredPromoLines[0].text}`
+            : rwa.freshness.hasVisibleDate
+              ? '최신성 메타 또는 본문 기준일이 확인되었습니다.'
+              : '요금·규정 기준일(<time datetime>)과 dateModified 표기를 권장합니다.',
+        ],
+        [
+          '다국어 페이지 동기화',
+          rwa.multilingual.hasMultilingual ? `${rwa.multilingual.languages.map((l) => l.toUpperCase()).join(', ')} 감지` : '단일 언어',
+          rwa.multilingual.hasMultilingual
+            ? '한·영 페이지 간 별실 수·가격·운영시간 일치 여부를 함께 관리하세요.'
+            : '별도 외국어 전환 링크가 감지되지 않았습니다.',
+        ],
+        [
+          '약관·개인정보 비중',
+          rwa.policyPollution.polluted ? `과다 (${rwa.policyPollution.policyCharPct}%)` : `양호 (${rwa.policyPollution.policyCharPct}%)`,
+          rwa.policyPollution.polluted
+            ? '약관·개인정보 문구가 운영 검색을 가로챌 수 있어 ZIP 패키지에서 별도 분리했습니다.'
+            : '운영 안내 본문을 가리는 약관 비중이 낮습니다.',
+        ],
+        [
+          '원문 핵심 표현 보존 · 120자 밀도',
+          `보존 ${rwa.preservation.preservationPct}% · 120자 ${rwa.preservation.lead120PctB}%`,
+          rwa.preservation.totalAnchors
+            ? `원문 전화·시간·요금·제한 표현 ${rwa.preservation.preservedAnchors}/${rwa.preservation.totalAnchors}건 보존 · 핵심 ${rwa.preservation.lead120CoreCount}/${rwa.preservation.totalCoreCount}건이 120자 이내`
+            : '핵심 수치·제한 표현 누락 없음',
+        ],
+      ]);
+    });
+  }
+  fold('AI 서비스별 참조 채널 지도 & 한 분야 파일럿 가이드', (box) => {
+    box.appendChild(
+      el(
+        'p',
+        '',
+        '2026년 12월 28일 PC 비로그인 5대 검색·AI 직접 측정(13건) 결과, AI 서비스마다 주로 읽는 채널이 달라 한 곳만 고쳐서는 부족합니다.',
+      ),
+    );
+    table(
+      box,
+      ['서비스', '응답 시간', '주 참조 출처', '실측 특징 · 우선 관리'],
+      AI_CHANNEL_MAP.map((c) => [c.service, c.speed, c.sources, `${c.trait} → ${c.action}`]),
+    );
+    box.appendChild(el('h4', 'rs-subh', '고객사가 지금 홈페이지에서 먼저 확인할 6가지'));
+    const checks = el('div', 'rs-checks-grid');
+    for (const item of CLIENT_SIX_CHECKS) {
+      const card = el('div', 'rs-check-card');
+      card.append(el('strong', '', item.title), el('p', '', item.desc));
+      checks.appendChild(card);
+    }
+    box.appendChild(checks);
+    box.appendChild(el('h4', 'rs-subh', '한 분야만 골라 작게 시작하는 4단계 파일럿'));
+    const steps = el('ol', 'rs-pilot-steps');
+    for (const st of PILOT_FOUR_STEPS) {
+      const li = el('li');
+      li.append(el('span', 'rs-pilot-num', String(st.step)), el('strong', '', st.title), el('p', '', st.desc));
+      steps.appendChild(li);
+    }
+    box.appendChild(steps);
+  });
   fold('WebforAI 백서 근거 · 약속하지 않는 것 · 참고 자료', (box) => {
     box.appendChild(
       el(
