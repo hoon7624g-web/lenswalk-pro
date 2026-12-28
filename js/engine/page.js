@@ -3,6 +3,7 @@
 // all work natively without running any script. "For Agent" restyles the same text and shows
 // the one JSON-LD block of the page, so the file never holds its content twice.
 import { hostOf, pagesToo, sameSite } from './external.js?v=lens6';
+import { extractStructuredRules, stableFactId } from './whitepaper.js?v=lens6';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -77,21 +78,34 @@ function buildKpis(profile, totalFacts, qaCount, sourceCount, conflictCount) {
   return cards.slice(0, 4);
 }
 
-function facts(items, defaultSource, counter) {
+function facts(items, defaultSource, counter, ctx = {}) {
+  const { entityName = '', checkedAt = '', atomic = false, origin = 'official_page' } = ctx;
+  const shortEntity = clip(entityName, 22);
   const body = items
     .map((item) => {
       const id = `fact-${++counter.n}`;
       const [name, value] = split(item);
-      const badge = item.conflict ? ' <span class="conflict">상충 · 공식 우선</span>' : '';
+      const fid = item.factId || stableFactId(entityName, name, value, item.source ? (item.source.same ? 'same_site' : 'external') : origin);
+      const badge = item.conflict
+        ? ' <span class="conflict">상충 · 공식 우선</span>'
+        : item.reviewStatus === 'approved' || item.reviewStatus === 'conflict_resolved'
+          ? ' <span class="approved">담당자 확정</span>'
+          : '';
       const src = item.source || defaultSource;
       const srcLabel = src?.label || (src?.same ? shortPath(src.url) : hostOf(src?.url || '')) || '공식 원문';
       const srcLink = src?.url ? link(src.url, srcLabel + ' ↗', 'src-chip') : `<span class="src-chip">${esc(srcLabel)}</span>`;
       const anchor = `<a class="row-anchor" href="#${id}" target="_self" aria-label="항목 링크">#</a>`;
-      return `<div class="fact-row${item.conflict ? ' is-conflict' : ''}" id="${id}">${
+      // Whitepaper Ch. 4: self-contained chunk context (entity · check date) on core/rule facts.
+      const dateStr = item.reviewedAt || src?.checkedAt || checkedAt || '';
+      const atomicParts = [];
+      if (atomic && shortEntity && !String(value).includes(shortEntity.slice(0, 6))) atomicParts.push(shortEntity);
+      if (atomic && dateStr) atomicParts.push(`${dateStr} 확인`);
+      const atomicTag = atomicParts.length ? `<span class="fact-atomic">${esc(atomicParts.join(' · '))}</span>` : '';
+      return `<div class="fact-row${item.conflict ? ' is-conflict' : ''}" id="${id}" data-fact-id="${esc(fid)}">${
         name ? `<dt>${esc(name)}</dt>` : '<dt class="empty">안내</dt>'
       }<dd class="fact-val">${esc(value)}${badge}${
         item.on?.length ? ` <small class="also">같은 안내: ${esc(pagesToo(item))}</small>` : ''
-      }</dd><dd class="fact-src">${srcLink}${anchor}</dd></div>`;
+      }${atomicTag}</dd><dd class="fact-src">${srcLink}${anchor}</dd></div>`;
     })
     .join('\n');
   return body ? `<dl class="fact-list">\n${body}\n</dl>` : '';
@@ -116,7 +130,7 @@ const answers = (items, openLimit = 6) =>
     .join('\n');
 
 // Facts from other pages, grouped by the page each one came from.
-function bySource(items, name, counter) {
+function bySource(items, name, counter, ctx = {}) {
   const groups = new Map();
   const dates = new Set(items.map((e) => e.source.checkedAt).filter(Boolean));
   const checked = (date) => `<p class="src">확인일 <time datetime="${esc(date)}">${esc(date)}</time></p>`;
@@ -131,10 +145,10 @@ function bySource(items, name, counter) {
           text: e.text + (e.note ? ' (' + e.note + ')' : ''),
           conflict: e.conflict || null,
           on: e.on,
-          source: { url: src.url, same: src.same, label: src.same ? src.title || shortPath(src.url) : hostOf(src.url) },
+          source: { url: src.url, same: src.same, checkedAt: src.checkedAt, label: src.same ? src.title || shortPath(src.url) : hostOf(src.url) },
         }));
       const qaItems = list.filter((e) => e.qa);
-      return `<div class="src-group"><h3>${name(src)}</h3>\n${facts(factItems, src, counter)}\n${answers(qaItems, 3)}${
+      return `<div class="src-group"><h3>${name(src)}</h3>\n${facts(factItems, src, counter, { ...ctx, atomic: false, origin: src.same ? 'same_site' : 'external' })}\n${answers(qaItems, 3)}${
         dates.size > 1 && src.checkedAt ? '\n' + checked(src.checkedAt) : ''
       }</div>`;
     })
@@ -143,13 +157,14 @@ function bySource(items, name, counter) {
 }
 
 export function buildPage(docB) {
-  const { profile, entries = [], external = [], conflicts = [], internalConflicts = [], url, checkedAt } = docB;
+  const { profile, entries = [], external = [], conflicts = [], internalConflicts = [], notConfirmed = [], review = null, url, checkedAt } = docB;
   const site = external.filter((e) => e.source.same);
   const outside = external.filter((e) => !e.source.same);
   const plain = (rank) => entries.filter((e) => e.rank === rank && !e.qa);
   const qaList = [...entries, ...site].filter((e) => e.qa);
   const counter = { n: 0 };
-  const ownSource = { url, same: true, label: '공식 원문' };
+  const ownSource = { url, same: true, checkedAt, label: '공식 원문' };
+  const factCtx = { entityName: profile.name, checkedAt };
 
   const coreFacts = plain(1);
   const ruleFacts = plain(2);
@@ -176,7 +191,7 @@ export function buildPage(docB) {
 
   const noticeHtml =
     '<div class="notice-box">이 문서는 공개된 원문 페이지를 AI 검색과 빠른 확인에 맞게 정리한 데이터 위키입니다. 운영시간·요금·이용 규정은 변경될 수 있으므로 방문·예약·계약 전 공식 원문에서 최종 확인하세요.</div>';
-  const coreBody = facts(coreFacts, ownSource, counter);
+  const coreBody = facts(coreFacts, ownSource, counter, { ...factCtx, atomic: true });
   if (coreBody) {
     addSection(
       'core',
@@ -186,8 +201,27 @@ export function buildPage(docB) {
       esc(profile.description || `${profile.name}의 주요 운영 정보와 연락처를 원문 출처와 함께 정리했습니다.`),
     );
   }
-  addSection('rules', '이용 조건 및 주의 규정', ruleFacts.length, facts(ruleFacts, ownSource, counter));
+  addSection('rules', '이용 조건 및 주의 규정', ruleFacts.length, facts(ruleFacts, ownSource, counter, { ...factCtx, atomic: true }));
   addSection('faq', '자주 묻는 질문', qaList.length, answers(qaList, 6));
+  const activeGaps = (notConfirmed || []).filter((x) => x && x.included !== false);
+  if (activeGaps.length) {
+    const gapRows = activeGaps
+      .map(
+        (g) =>
+          `<div class="fact-row is-gap" data-gap-id="${esc(g.id || '')}"><dt>${esc(g.label || g.group || '항목')}</dt><dd class="fact-val">${esc(
+            g.note || '현재 수집한 공개 페이지 기준 확인되지 않음 · 공식 채널 문의 필요',
+          )}</dd><dd class="fact-src"><span class="src-chip">공식 자료 미기재</span></dd></div>`,
+      )
+      .join('\n');
+    addSection(
+      'not-confirmed',
+      '공식 자료에서 확인되지 않은 항목',
+      activeGaps.length,
+      `<dl class="fact-list">\n${gapRows}\n</dl>`,
+      '아래 항목은 현재 수집한 공개 페이지에서 확인되지 않았습니다. 없는 정보를 명시해 AI가 잘못 추측하거나 불필요하게 탐색하는 일을 줄입니다.',
+      '미확인 항목',
+    );
+  }
   const internalBanner = internalConflicts.length
     ? `<div class="conflict-box"><strong>같은 사이트 페이지 간 수치·규정 충돌 ${internalConflicts.length}건이 감지되었습니다.</strong> AI가 어느 쪽을 답할지 혼동할 수 있으므로 공식 원문 통일이 필요합니다.<ul style="margin:6px 0 0;padding-left:18px">${internalConflicts
         .map((c) => `<li><strong>${esc(c.subject)}</strong>: ${esc(c.values.map((v) => `${v.label}(${v.value})`).join(' vs '))}</li>`)
@@ -197,11 +231,11 @@ export function buildPage(docB) {
     'site',
     '같은 사이트의 다른 페이지 정보',
     siteFacts.length,
-    internalBanner + bySource(siteFacts, pageLink, counter),
+    internalBanner + bySource(siteFacts, pageLink, counter, factCtx),
     '동일 도메인의 공식 하위 페이지에서 수집한 추가 정보입니다.',
     '하위 페이지 정보',
   );
-  const guideBody = facts(bodyFacts, ownSource, counter);
+  const guideBody = facts(bodyFacts, ownSource, counter, { ...factCtx, atomic: false });
   if (guideBody) {
     addSection('guide', '본문 안내', bodyFacts.length, coreBody ? guideBody : guideBody + '\n' + noticeHtml);
   }
@@ -213,7 +247,7 @@ export function buildPage(docB) {
       'external',
       '외부 출처 정보',
       outside.length,
-      conflictBanner + bySource(outside, (s) => '출처 ' + (s.title ? pageLink(s) + ' · ' : '') + link(s.url), counter),
+      conflictBanner + bySource(outside, (s) => '출처 ' + (s.title ? pageLink(s) + ' · ' : '') + link(s.url), counter, factCtx),
       '기존 사이트가 아닌 다른 공개 페이지에서 가져온 보강 정보입니다. 내용이 다르면 위의 공식 정보를 우선합니다.',
     );
   }
@@ -322,6 +356,9 @@ h3{margin:18px 0 6px;font-size:15px;color:var(--ink)}
 .src-chip:hover{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft);text-decoration:none}
 .row-anchor{font-size:12px;color:var(--muted);padding:0 3px}.row-anchor:hover{color:var(--accent)}
 .also{color:var(--muted);font-size:12.5px}
+.fact-atomic{display:block;margin-top:2px;font-size:11.5px;color:var(--muted)}
+.fact-row.is-gap .fact-val{color:var(--dim);font-size:13.5px}
+.approved{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:5px;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent);font-size:11.5px;font-weight:700}
 .conflict{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:5px;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn);font-size:11.5px;font-weight:700}
 .notice-box{margin-top:14px;padding:11px 14px;border-radius:10px;background:#f1f5f9;border:1px solid var(--line);font-size:13px;color:var(--dim)}
 .conflict-box{margin:12px 0;padding:11px 14px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-line);font-size:13px;color:var(--warn)}
@@ -367,6 +404,7 @@ h3{margin:18px 0 6px;font-size:15px;color:var(--ink)}
     <div class="hero-badges">
       <span class="badge">AI 구조화 데이터 위키</span>
       <span class="badge muted">${esc(profile.categoryKo)}</span>
+      ${review ? `<span class="badge">담당자 승인 (${esc(review.reviewer)} · ${esc(review.reviewedAt)})</span>` : ''}
       ${internalConflicts.length ? `<span class="badge warn">내부 페이지 수치 충돌 ${internalConflicts.length}건</span>` : ''}
       ${conflicts.length ? `<span class="badge warn">외부 출처 상충 ${conflicts.length}건 · 공식 우선</span>` : ''}
     </div>
@@ -427,16 +465,20 @@ ${sections.map((s) => s.html).join('\n')}
 
 // Machine-readable structured JSON dataset for AI crawlers and knowledge bases.
 export function buildDataset(docB) {
-  const { profile, entries = [], external = [], conflicts = [], internalConflicts = [], url, checkedAt } = docB;
+  const { profile, entries = [], external = [], conflicts = [], internalConflicts = [], notConfirmed = [], review = null, url, checkedAt } = docB;
   const site = external.filter((e) => e.source.same);
   const outside = external.filter((e) => !e.source.same);
+  const structuredRules = extractStructuredRules(docB);
   const mapFact = (e, origin) => ({
+    factId: e.factId || stableFactId(profile.name, e.label || '', e.text, origin),
     label: e.label || null,
     type: e.type || null,
     text: e.text,
     ...(e.on?.length && { alsoOnPages: e.on }),
     origin,
     status: e.conflict ? 'conflict' : 'verified',
+    reviewStatus: e.reviewStatus || (e.conflict ? 'conflict' : 'auto'),
+    ...(e.reviewedBy ? { reviewedBy: e.reviewedBy, reviewedAt: e.reviewedAt || null } : null),
     policy: e.conflict ? 'official_priority' : 'primary',
     conflictReason: e.conflict?.note || null,
     sourceUrl: e.source?.url || url,
@@ -444,18 +486,31 @@ export function buildDataset(docB) {
     checkedAt: e.source?.checkedAt || checkedAt || null,
   });
   const mapQa = (e, origin) => ({
+    factId: stableFactId(profile.name, e.qa.q, e.qa.a, origin + '_qa'),
     question: e.qa.q,
     answer: e.qa.a,
     origin,
     status: e.conflict ? 'conflict' : 'verified',
+    reviewStatus: e.reviewStatus || 'auto',
     sourceUrl: e.source?.url || url,
     checkedAt: e.source?.checkedAt || checkedAt || null,
   });
+  const activeNotConfirmed = (notConfirmed || [])
+    .filter((x) => x && x.included !== false)
+    .map((x) => ({
+      id: x.id,
+      group: x.group,
+      label: x.label,
+      question: x.question,
+      status: 'not_confirmed',
+      note: x.note,
+    }));
   return {
     schema: 'webforai-dataset/v1',
     generatedAt: new Date().toISOString(),
     sourceUrl: url,
     checkedAt: checkedAt || null,
+    review,
     entity: {
       name: profile.name,
       aliases: profile.aliases || [],
@@ -471,6 +526,8 @@ export function buildDataset(docB) {
       sameSiteFacts: site.filter((e) => !e.qa).length,
       externalFacts: outside.filter((e) => !e.qa).length,
       qa: [...entries, ...external].filter((e) => e.qa).length,
+      notConfirmed: activeNotConfirmed.length,
+      structuredRules: structuredRules.length,
       conflicts: conflicts.length,
       internalConflicts: internalConflicts.length,
     },
@@ -482,6 +539,8 @@ export function buildDataset(docB) {
       ...site.filter((e) => e.qa).map((e) => mapQa(e, 'same_site')),
       ...outside.filter((e) => e.qa).map((e) => mapQa(e, 'external')),
     ],
+    notConfirmed: activeNotConfirmed,
+    structuredRules,
     conflicts: conflicts.map((c) => ({
       scope: 'external',
       kind: c.conflict.kind,
