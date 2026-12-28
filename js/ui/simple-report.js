@@ -4,9 +4,11 @@
 import { icon, mountIcons } from './icons.js?v=lens6';
 import { hostOf, originOf } from '../engine/external.js?v=lens6';
 import { botsByRole } from '../engine/crawler.js?v=lens6';
+import { askHundred } from '../engine/hundred.js?v=lens6';
 import { explainWiki } from '../engine/making.js?v=lens6';
 import { buildPage } from '../engine/page.js?v=lens6';
 import { suggestQuestions } from '../engine/questions.js?v=lens6';
+import { KINDS } from '../data/hundred.js?v=lens6';
 
 const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
 const fmtInt = (n) => Math.round(Number(n) || 0).toLocaleString('ko-KR');
@@ -117,6 +119,120 @@ function renderScore(state) {
   sec.append(title, link, num, el('p', 'rs-lead', '문서 형식과 구조를 100점으로 본 점수입니다. AI 답변의 정확도를 뜻하지는 않습니다.'), rows);
   const gate = scorecard.crawlerGate?.a;
   if (gate?.status === 'fail') sec.appendChild(el('p', 'rs-alert', 'AI 검색 봇 ' + gate.blockedCount + '종이 차단되어 있습니다. robots.txt를 먼저 확인하세요.'));
+  return sec;
+}
+
+// 질문 100개: 답이 글로 적혀 있는지 두 문서를 같은 규칙으로 찾고, 찾은 문장을 함께 보여 준다
+const picked = new WeakMap(); // 방문자가 고른 업종. 질문을 바꿔 화면을 다시 그려도 남는다
+const asked = new WeakMap();
+function hundredOf(state, kind) {
+  if (!asked.has(state.docB)) asked.set(state.docB, new Map());
+  const done = asked.get(state.docB);
+  if (!done.has(kind)) done.set(kind, askHundred({ ...state, kind }));
+  return done.get(kind);
+}
+function renderHundred(state) {
+  const { docB, parsedA, parsedB } = state;
+  if (!parsedA?.rows || !parsedB?.rows) return null;
+  const r = hundredOf(state, picked.get(docB) || null);
+  const b = nameB(docB);
+  const short = docB.supplied ? b : '위키';
+  const sec = section('stageHundred', 'rs-hundred', '고객이 물어볼 질문 ' + r.total + '개',
+    '질문의 답이 글로 적혀 있는지 두 문서에서 똑같이 찾았습니다. ' +
+      (docB.supplied
+        ? '입력한 두 페이지의 글만 비교했습니다.'
+        : r.places > 1
+          ? '기존 웹은 입력한 페이지 1곳, 위키는 ' + r.places + '곳을 읽었습니다.'
+          : '두 문서 모두 입력한 페이지 1곳의 글만 담았습니다.') +
+      (r.whole ? '' : ' 글이 매우 길어 앞부분만 확인했습니다.'));
+
+  const kind = el('p', 'rs-kind');
+  const label = el('label', '', '업종');
+  const select = el('select');
+  label.htmlFor = select.id = 'hundredKind';
+  for (const [value, { name }] of Object.entries(KINDS)) select.add(new Option(name, value, false, value === r.kind));
+  select.onchange = () => {
+    picked.set(docB, select.value);
+    sec.replaceWith(renderHundred(state));
+    document.getElementById('hundredKind')?.focus();
+  };
+  kind.append(label, select);
+
+  const folds = el('div', 'rs-fold');
+  const rowOf = new Map();
+  const line = (cls, name, hit) => {
+    const row = el('div', cls);
+    row.append(el('dt', '', name), el('dd', '', hit.text));
+    if (hit.data) row.appendChild(el('dd', 'rs-step-from', '화면에는 보이지 않는 구조화 데이터'));
+    if (hit.source) {
+      const from = el('dd', 'rs-step-from', '출처 ');
+      const ok = /^https?:\/\//i.test(hit.source.url || '');
+      const a = el(ok ? 'a' : 'span', '', hit.source.name);
+      if (ok) Object.assign(a, { href: hit.source.url, target: '_blank', rel: 'noopener noreferrer' });
+      from.appendChild(a);
+      row.appendChild(from);
+    }
+    return row;
+  };
+  const fold = (title, test, note) => {
+    const items = r.items.filter(test);
+    if (!items.length) return;
+    const d = el('details');
+    d.appendChild(el('summary', '', title + ' ' + items.length + '개'));
+    const box = el('div', 'rs-fold-body');
+    if (note) box.appendChild(el('p', '', note));
+    let group = null, list = null;
+    for (const item of items) {
+      if (item.group !== group) {
+        group = item.group;
+        list = el('ul', 'rs-qs');
+        box.append(el('h4', '', group), list);
+      }
+      const li = el('li');
+      li.tabIndex = -1;
+      li.appendChild(el('p', '', item.q));
+      if (item.a || item.b) {
+        const pair = el('dl', 'rs-step-pair');
+        if (item.a) pair.appendChild(line('is-a', '기존 웹', item.a));
+        if (item.b) pair.appendChild(line('is-b', short, item.b));
+        li.appendChild(pair);
+      }
+      list.appendChild(li);
+      rowOf.set(item, li);
+    }
+    d.appendChild(box);
+    folds.appendChild(d);
+  };
+  fold(short + '에만 답이 있는 질문', (x) => !x.a && x.b);
+  fold('두 문서에 모두 답이 있는 질문', (x) => x.a && x.b);
+  fold('기존 웹에만 답이 있는 질문', (x) => x.a && !x.b, docB.supplied ? '' : '위키에 옮기지 않은 메뉴 이름이나 글에서 찾은 답입니다.');
+  fold('답을 찾지 못한 질문', (x) => !x.a && !x.b, '홈페이지에 글로 적어 두면 고객과 AI가 바로 찾을 수 있는 내용입니다. 이미 있다면 이미지 속 글자이거나 아직 읽지 않은 페이지에 있을 수 있습니다.');
+
+  // 화면 낭독기와 키보드로는 아래 목록이 같은 내용을 전하므로 칸은 보는 용도로만 둔다.
+  const boards = el('div', 'rs-boards');
+  for (const [side, name, count] of [['a', '기존 웹', r.a], ['b', b, r.b]]) {
+    const box = el('div', 'is-' + side);
+    const head = el('p');
+    head.append(el('span', '', name), el('strong', '', count), el('span', 'rs-hidden', '개 질문에 답이 있음'));
+    const cells = el('div', 'rs-cells');
+    cells.setAttribute('aria-hidden', 'true');
+    for (const item of r.items) {
+      const cell = el('i', item[side] ? 'is-on' : '');
+      cell.title = item.q;
+      cell.onclick = () => {
+        const li = rowOf.get(item);
+        li.closest('details').open = true;
+        li.scrollIntoView({ block: 'center' });
+        li.focus({ preventScroll: true });
+      };
+      cells.appendChild(cell);
+    }
+    box.append(head, cells);
+    boards.appendChild(box);
+  }
+
+  sec.append(kind, boards, el('p', 'rs-aside', '한 칸이 질문 하나이고, 답이 있으면 채워집니다. 칸을 누르면 찾은 문장이 열립니다.'), folds,
+    el('p', 'rs-aside rs-note', '질문은 Lenswalk가 업종별로 정했습니다. 답은 낱말과 값이 함께 적혀 있는지 규칙으로 찾은 것이라 잘못 찾은 문장이 섞일 수 있고, AI 답변의 정확도를 뜻하지는 않습니다.'));
   return sec;
 }
 
@@ -445,7 +561,7 @@ function renderMore(state, callbacks) {
   });
   if (preIndex) {
     const n = Math.max(1, preIndex.answerableCount), un = preIndex.unanswerableCount;
-    fold('질문 ' + (n + un) + '개로 미리 확인한 결과', (box) => {
+    fold('말투를 바꿔 물어도 답을 찾나요?', (box) => {
       box.appendChild(el('p', '', docB.supplied
         ? '입력한 두 주소의 본문을 그대로 비교했습니다.'
         : (preIndex.bExtraCount || 0) > 0
@@ -488,7 +604,7 @@ export function renderSimpleReport(state, preset, callbacks) {
   if (!state.docA || !state.docB || !state.scorecard) return wrap;
   const score = renderScore(state);
   if (state.liveNotes?.length) for (const n of state.liveNotes) score.appendChild(el('p', 'rs-aside', n));
-  wrap.append(...[score, renderCompare(state, preset, callbacks), renderMade(state, callbacks), renderFixes(state), renderSave(state, callbacks), renderMore(state, callbacks)].filter(Boolean));
+  wrap.append(...[score, renderHundred(state), renderCompare(state, preset, callbacks), renderMade(state, callbacks), renderFixes(state), renderSave(state, callbacks), renderMore(state, callbacks)].filter(Boolean));
   mountIcons(wrap);
   return wrap;
 }
