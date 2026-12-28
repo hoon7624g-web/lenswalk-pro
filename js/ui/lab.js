@@ -3,6 +3,8 @@ import { icon } from './icons.js?v=lens6';
 import { defaults, sourceOf, makeCases, experiment, suggest } from '../engine/lab.js?v=lens6';
 import { models, runPair, numbered, instruction, sampleTask, gradeModelAnswer } from '../engine/models.js?v=lens6';
 import { snapshot, saveRun, listRuns, removeRun, resume, renew } from '../engine/notebook.js?v=lens6';
+import { askHundred } from '../engine/hundred.js?v=lens6';
+import { buildStandard30Diagnostics, formatDiagnosticCsv } from '../engine/whitepaper.js?v=lens6';
 import { measured } from '../data/measurements.js?v=lens6';
 
 const esc = (v) =>
@@ -188,7 +190,7 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
     const legendKeys = u ? ['hit', 'part', 'miss', 'refuse', 'false_hit'] : ['hit', 'part', 'miss'];
     return `<div class="lx-line"><div><h2>${n}개 질문 중 근거를 얼마나 찾았을까요?</h2>
  <p>${esc(src.preset ? '예시' : title())} · ${new Set(answerable.map(({ x }) => x.role)).size}가지 상황${u ? ' · 답 없는 질문 ' + u + '개 포함' : ''} · 규칙 기반 탐색</p></div>
- <div class="lx-actions">${action('settings', '실험 조건', '', 'sliders-horizontal')}${action('save', '기록 저장', '', 'database')}</div></div>
+ <div class="lx-actions">${action('pilot30', '30문항 진단표', '', 'download')}${action('settings', '실험 조건', '', 'sliders-horizontal')}${action('save', '기록 저장', '', 'database')}</div></div>
  <section class="lx-results">
  <div class="lx-tools"><div class="lx-range" role="group" aria-label="검색 구절 범위">${[5, 20, 0].map((x) => `<button type="button" data-limit="${x}" aria-pressed="${x === config.limit}">${x ? '첫 ' + x + '구절' : '문서 전체'}</button>`).join('')}</div>
  <div class="lx-legend">${legendKeys
@@ -795,6 +797,19 @@ export function createLab({ state, presets, pick, submitUrl, back, download }) {
           output.sides.doc.raw,
         );
         break;
+      case 'pilot30': {
+        const parsedB = parseB(output.sides.doc);
+        const h = askHundred({ parsedA: src.parsed, parsedB, docB: output.sides.doc, profile: output.sides.doc.profile });
+        const sheet = buildStandard30Diagnostics({
+          docA: src.doc,
+          docB: output.sides.doc,
+          profile: output.sides.doc.profile,
+          hundred: h,
+          gates: state.fiveGates || [],
+        });
+        download('webforai-30q-diagnostic.csv', formatDiagnosticCsv(sheet), 'text/csv;charset=utf-8');
+        break;
+      }
       case 'measure':
         modelQuestion = cases[selected].question;
         modelExpected = (cases[selected].expected || []).join(' | ');

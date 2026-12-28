@@ -29,6 +29,81 @@ export function diffFacts(prevRaw, nextRaw) {
   return { added, removed };
 }
 
+// Phase 2: Fact-ID & label-aware diff across dataset snapshots (detects added, removed, and changed values).
+export function diffFactRecords(prevDataset, nextDataset) {
+  const collect = (ds) => [
+    ...(ds?.facts || []),
+    ...(ds?.sameSiteFacts || []),
+    ...(ds?.externalFacts || []),
+  ];
+  const prevList = collect(prevDataset);
+  const nextList = collect(nextDataset);
+  const prevById = new Map(prevList.map((f) => [f.factId || `${f.label || ''}|${f.text}`, f]));
+  const nextById = new Map(nextList.map((f) => [f.factId || `${f.label || ''}|${f.text}`, f]));
+
+  const onlyPrev = prevList.filter((f) => !nextById.has(f.factId || `${f.label || ''}|${f.text}`));
+  const onlyNext = nextList.filter((f) => !prevById.has(f.factId || `${f.label || ''}|${f.text}`));
+
+  const changed = [];
+  const matchedPrev = new Set();
+  const matchedNext = new Set();
+  for (const pf of onlyPrev) {
+    if (!pf.label) continue;
+    const hit = onlyNext.find((nf, idx) => !matchedNext.has(idx) && nf.label === pf.label && nf.text !== pf.text);
+    if (hit) {
+      const idx = onlyNext.indexOf(hit);
+      matchedPrev.add(pf);
+      matchedNext.add(idx);
+      changed.push({
+        label: pf.label,
+        before: pf.text,
+        after: hit.text,
+        prevFactId: pf.factId || null,
+        nextFactId: hit.factId || null,
+      });
+    }
+  }
+  const added = onlyNext.filter((_, idx) => !matchedNext.has(idx)).slice(0, 20);
+  const removed = onlyPrev.filter((pf) => !matchedPrev.has(pf)).slice(0, 20);
+  const unchangedCount = nextList.length - onlyNext.length;
+  return { added, removed, changed, unchangedCount };
+}
+
+const SNAPSHOT_KEY = 'lenswalk-site-snapshots-v1';
+function readSnapshotStore() {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    return JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+function writeSnapshotStore(map) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const entries = Object.entries(map)
+      .sort((a, b) => (b[1]?.savedAt || 0) - (a[1]?.savedAt || 0))
+      .slice(0, 25);
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // Private browsing or quota full
+  }
+}
+
+export function saveSiteSnapshot(url, payload) {
+  if (!url || !payload) return null;
+  const store = readSnapshotStore();
+  const entry = { ...payload, url, savedAt: Date.now() };
+  store[url] = entry;
+  writeSnapshotStore(store);
+  return entry;
+}
+
+export function getLatestSiteSnapshot(url) {
+  if (!url) return null;
+  return readSnapshotStore()[url] || null;
+}
+
 function db() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('lenswalk-notebook', 1);

@@ -8,6 +8,12 @@ import { askHundred } from '../engine/hundred.js?v=lens6';
 import { explainWiki } from '../engine/making.js?v=lens6';
 import { buildPage } from '../engine/page.js?v=lens6';
 import { suggestQuestions } from '../engine/questions.js?v=lens6';
+import {
+  WHITEPAPER_FINDINGS,
+  WHITEPAPER_META,
+  WHITEPAPER_NOT_PROMISED,
+  WHITEPAPER_REFS,
+} from '../engine/whitepaper.js?v=lens6';
 import { KINDS } from '../data/hundred.js?v=lens6';
 
 const fmtKB = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${(b / 1024).toFixed(1)} KB`);
@@ -119,6 +125,61 @@ function renderScore(state) {
   sec.append(title, link, num, el('p', 'rs-lead', '문서 형식과 구조를 100점으로 본 점수입니다. AI 답변의 정확도를 뜻하지는 않습니다.'), rows);
   const gate = scorecard.crawlerGate?.a;
   if (gate?.status === 'fail') sec.appendChild(el('p', 'rs-alert', 'AI 검색 봇 ' + gate.blockedCount + '종이 차단되어 있습니다. robots.txt를 먼저 확인하세요.'));
+  if (state.docB?.review) {
+    const rv = state.docB.review;
+    sec.appendChild(
+      el(
+        'p',
+        'rs-approved-pill',
+        `담당자 승인본 적용됨 (${rv.reviewer} · ${rv.reviewedAt} · 충돌 확정 ${rv.resolvedCount}건 · 보완 ${rv.promotedCount + rv.addedCount}건 · 미확인 ${rv.notConfirmedCount}건)`,
+      ),
+    );
+  }
+  if (state.snapshotDiff) {
+    const d = state.snapshotDiff;
+    const totalChanges = d.added.length + d.removed.length + d.changed.length;
+    const diffBox = el('details', 'rs-diff-box');
+    diffBox.appendChild(
+      el(
+        'summary',
+        '',
+        totalChanges
+          ? `이전 점검(${d.prevDate}) 대비 변경 ${totalChanges}건 감지 · 추가 +${d.added.length} · 수정 ${d.changed.length} · 삭제 -${d.removed.length}`
+          : `이전 점검(${d.prevDate})과 정리된 사실(${d.unchangedCount}건)이 동일합니다`,
+      ),
+    );
+    if (totalChanges) {
+      const body = el('div', 'rs-fold-body');
+      for (const c of d.changed.slice(0, 6)) body.appendChild(el('p', '', `[수정] ${c.label}: ${c.before} → ${c.after}`));
+      for (const a of d.added.slice(0, 6)) body.appendChild(el('p', '', `[추가] ${a.label ? a.label + ' · ' : ''}${a.text}`));
+      for (const r of d.removed.slice(0, 6)) body.appendChild(el('p', '', `[삭제] ${r.label ? r.label + ' · ' : ''}${r.text}`));
+      diffBox.appendChild(body);
+    }
+    sec.appendChild(diffBox);
+  }
+  return sec;
+}
+
+// 1.5. WebforAI 백서: AI가 답하기까지 넘는 다섯 고비 진단
+const GATE_LABEL = { pass: '양호', warn: '보완', fail: '막힘', info: '예시' };
+function renderFiveGates(state) {
+  const gates = state.fiveGates;
+  if (!gates?.length) return null;
+  const sec = section(
+    'stageGates',
+    'rs-gates',
+    'AI가 답하기까지 넘는 다섯 고비',
+    'WebforAI 백서(2026.12.26)의 5단계 기준으로 지금 사이트가 어디에서 막히는지 확인합니다.',
+  );
+  const strip = el('ol', 'rs-gate-grid');
+  for (const g of gates) {
+    const li = el('li', 'rs-gate is-' + g.status);
+    const head = el('div', 'rs-gate-head');
+    head.append(el('span', 'rs-gate-num', String(g.step)), el('strong', '', g.name), el('em', 'rs-gate-tag', GATE_LABEL[g.status] || '확인'));
+    li.append(head, el('p', 'rs-gate-val', g.value), el('p', 'rs-gate-desc', g.detail));
+    strip.appendChild(li);
+  }
+  sec.appendChild(strip);
   return sec;
 }
 
@@ -131,7 +192,7 @@ function hundredOf(state, kind) {
   if (!done.has(kind)) done.set(kind, askHundred({ ...state, kind }));
   return done.get(kind);
 }
-function renderHundred(state) {
+function renderHundred(state, callbacks = {}) {
   const { docB, parsedA, parsedB } = state;
   if (!parsedA?.rows || !parsedB?.rows) return null;
   const r = hundredOf(state, picked.get(docB) || null);
@@ -153,7 +214,8 @@ function renderHundred(state) {
   for (const [value, { name }] of Object.entries(KINDS)) select.add(new Option(name, value, false, value === r.kind));
   select.onchange = () => {
     picked.set(docB, select.value);
-    sec.replaceWith(renderHundred(state));
+    callbacks.onKindChange?.(select.value);
+    sec.replaceWith(renderHundred(state, callbacks));
     document.getElementById('hundredKind')?.focus();
   };
   kind.append(label, select);
@@ -174,13 +236,14 @@ function renderHundred(state) {
     }
     return row;
   };
-  const fold = (title, test, note) => {
+  const fold = (title, test, note, extra = null) => {
     const items = r.items.filter(test);
     if (!items.length) return;
     const d = el('details');
     d.appendChild(el('summary', '', title + ' ' + items.length + '개'));
     const box = el('div', 'rs-fold-body');
     if (note) box.appendChild(el('p', '', note));
+    if (extra) box.appendChild(extra);
     let group = null, list = null;
     for (const item of items) {
       if (item.group !== group) {
@@ -206,7 +269,22 @@ function renderHundred(state) {
   fold(short + '에만 답이 있는 질문', (x) => !x.a && x.b);
   fold('두 문서에 모두 답이 있는 질문', (x) => x.a && x.b);
   fold('기존 웹에만 답이 있는 질문', (x) => x.a && !x.b, docB.supplied ? '' : '위키에 옮기지 않은 메뉴 이름이나 글에서 찾은 답입니다.');
-  fold('답을 찾지 못한 질문', (x) => !x.a && !x.b, '홈페이지에 글로 적어 두면 고객과 AI가 바로 찾을 수 있는 내용입니다. 이미 있다면 이미지 속 글자이거나 아직 읽지 않은 페이지에 있을 수 있습니다.');
+  const gapExtra =
+    !docB.supplied && docB.notConfirmed?.length
+      ? (() => {
+          const p = el('p', 'rs-gap-banner');
+          p.append(
+            el(
+              'span',
+              '',
+              `핵심 ${docB.notConfirmed.length}건은 생성된 위키의 「공식 자료에서 확인되지 않은 항목」에 자동 반영했습니다(백서 6장: 없는 정보 명시 시 AI 탐색 60→3회). `,
+            ),
+            button('rs-text-btn', '미확인 항목 검수·수정', () => callbacks.onOpenWorkbench?.()),
+          );
+          return p;
+        })()
+      : null;
+  fold('답을 찾지 못한 질문', (x) => !x.a && !x.b, '홈페이지에 글로 적어 두면 고객과 AI가 바로 찾을 수 있는 내용입니다. 이미 있다면 이미지 속 글자이거나 아직 읽지 않은 페이지에 있을 수 있습니다.', gapExtra);
 
   // 화면 낭독기와 키보드로는 아래 목록이 같은 내용을 전하므로 칸은 보는 용도로만 둔다.
   const boards = el('div', 'rs-boards');
@@ -507,11 +585,29 @@ function renderCompare(state, preset, callbacks) {
 // 4. 저장
 function renderSave(state, callbacks) {
   const { docB } = state;
-  const sec = section('stageAction', 'rs-save', docB.supplied ? '결과를 저장하세요' : '만든 위키를 저장하세요');
+  const sec = section(
+    'stageAction',
+    'rs-save',
+    docB.supplied ? '결과를 저장하세요' : '만든 위키를 검수하고 저장하세요',
+    docB.supplied
+      ? ''
+      : '단일 HTML 위키뿐 아니라, 백서 5·6장 우승 구조인 주제별 분할 패키지(ZIP)와 30문항 파일럿 진단표도 바로 내려받을 수 있습니다.',
+  );
   const row = el('div', 'rs-actions');
-  if (!docB.supplied) row.appendChild(button('action rs-primary', 'AI 위키 저장', () => callbacks.onDownloadHtml?.(), 'download'));
+  if (!docB.supplied) {
+    row.append(
+      button('action rs-primary', 'AI 위키 저장', () => callbacks.onDownloadHtml?.(), 'download'),
+      button('rs-second', '주제별 패키지 (ZIP)', () => callbacks.onDownloadZip?.(), 'layers-3'),
+      button('rs-second', docB.review ? '담당자 검수 수정' : '검수·승인 후 저장', () => callbacks.onOpenWorkbench?.()),
+    );
+  }
   row.append(button('rs-second', 'PDF로 저장', () => callbacks.onPrint?.()), button('rs-second', '진단 문의', () => callbacks.onOpenContact?.()));
-  sec.appendChild(row);
+  const sub = el('div', 'rs-sub-actions');
+  sub.append(
+    button('rs-text-btn', '30문항 표준 진단표 (CSV)', () => callbacks.onDownload30Csv?.()),
+    button('rs-text-btn', '현재 점검 스냅샷 저장 (다음 재검사 Diff)', () => callbacks.onSaveSnapshot?.()),
+  );
+  sec.append(row, sub);
   return sec;
 }
 
@@ -576,23 +672,50 @@ function renderMore(state, callbacks) {
       box.appendChild(button('rs-text-btn', 'AI 실험실에서 질문별로 보기', () => callbacks.onOpenLab?.()));
     });
   }
-  fold('참고한 공식 자료', (box) => {
-    for (const [text, name, url] of [
-      ['주요 AI 크롤러 다수는 자바스크립트를 실행하지 않습니다.', 'Vercel AI 크롤러 조사, 2024', 'https://vercel.com/blog/the-rise-of-the-ai-crawler'],
-      ['인용과 통계를 보강하면 생성형 검색에서 더 잘 보였다는 연구가 있습니다. 분야별 차이가 있습니다.', 'GEO 논문', 'https://arxiv.org/abs/2311.09735'],
-      ['Google은 AI용 별도 파일이나 llms.txt가 필요하지 않다고 안내합니다.', 'Google AI 기능 안내', 'https://developers.google.com/search/docs/appearance/ai-features'],
-    ]) {
-      const p = el('p', '', text + ' ');
-      const a = el('a', 'rs-text-btn', name);
-      Object.assign(a, { href: url, target: '_blank', rel: 'noopener noreferrer' });
+  fold('WebforAI 백서 근거 · 약속하지 않는 것 · 참고 자료', (box) => {
+    box.appendChild(
+      el(
+        'p',
+        '',
+        `${WHITEPAPER_META.title} (${WHITEPAPER_META.publisher} · ${WHITEPAPER_META.publishedAt} · ${WHITEPAPER_META.pages}쪽 · 자체 실험 ${WHITEPAPER_META.totalGradedAnswers.toLocaleString('ko-KR')}건 채점)의 핵심 결과를 반영했습니다.`,
+      ),
+    );
+    table(
+      box,
+      ['고비', '확인된 수치', '핵심 교훈'],
+      WHITEPAPER_FINDINGS.map((f) => [f.gate, f.metric, f.summary]),
+    );
+    box.appendChild(el('h4', 'rs-subh', '우리가 약속하지 않는 4가지 (백서 13장)'));
+    table(
+      box,
+      ['약속하지 않는 말', '까닭'],
+      WHITEPAPER_NOT_PROMISED.map((x) => [x.claim, x.reason]),
+    );
+    box.appendChild(el('h4', 'rs-subh', '참고한 공식 자료 및 논문'));
+    for (const ref of WHITEPAPER_REFS) {
+      const p = el('p', '', ref.note + ' ');
+      const a = el('a', 'rs-text-btn', ref.name);
+      Object.assign(a, { href: ref.url, target: '_blank', rel: 'noopener noreferrer' });
       p.appendChild(a);
       box.appendChild(p);
     }
   });
   fold('개발자용 파일', (box) => {
     const row = el('div', 'rs-files');
-    if (!docB.supplied) row.append(button('rs-text-btn', 'dataset.json', () => callbacks.onDownloadDataset?.()), button('rs-text-btn', 'schema.jsonld', () => callbacks.onDownloadJsonLd?.()), button('rs-text-btn', 'llms.txt', () => callbacks.onDownloadLlms?.()));
-    row.append(button('rs-text-btn', '전체 진단 JSON', () => callbacks.onDownloadFullJson?.()), button('rs-text-btn', '전문가 분석 화면', () => callbacks.onOpenExpert?.()));
+    if (!docB.supplied) {
+      row.append(
+        button('rs-text-btn', '주제별 패키지 (ZIP)', () => callbacks.onDownloadZip?.()),
+        button('rs-text-btn', 'dataset.json', () => callbacks.onDownloadDataset?.()),
+        button('rs-text-btn', 'rules.json (숫자·조건 규칙)', () => callbacks.onDownloadRules?.()),
+        button('rs-text-btn', 'schema.jsonld', () => callbacks.onDownloadJsonLd?.()),
+        button('rs-text-btn', 'llms.txt', () => callbacks.onDownloadLlms?.()),
+      );
+    }
+    row.append(
+      button('rs-text-btn', '30문항 표준 진단표 (JSON)', () => callbacks.onDownload30Json?.()),
+      button('rs-text-btn', '전체 진단 JSON', () => callbacks.onDownloadFullJson?.()),
+      button('rs-text-btn', '전문가 분석 화면', () => callbacks.onOpenExpert?.()),
+    );
     box.appendChild(row);
   });
   sec.appendChild(list);
@@ -604,7 +727,18 @@ export function renderSimpleReport(state, preset, callbacks) {
   if (!state.docA || !state.docB || !state.scorecard) return wrap;
   const score = renderScore(state);
   if (state.liveNotes?.length) for (const n of state.liveNotes) score.appendChild(el('p', 'rs-aside', n));
-  wrap.append(...[score, renderHundred(state), renderCompare(state, preset, callbacks), renderMade(state, callbacks), renderFixes(state), renderSave(state, callbacks), renderMore(state, callbacks)].filter(Boolean));
+  wrap.append(
+    ...[
+      score,
+      renderFiveGates(state),
+      renderHundred(state, callbacks),
+      renderCompare(state, preset, callbacks),
+      renderMade(state, callbacks),
+      renderFixes(state),
+      renderSave(state, callbacks),
+      renderMore(state, callbacks),
+    ].filter(Boolean),
+  );
   mountIcons(wrap);
   return wrap;
 }

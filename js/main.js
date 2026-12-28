@@ -6,8 +6,27 @@ import { optimizeForWebforAI } from './engine/optimizer.js?v=lens6';
 import { hostOf, originOf } from './engine/external.js?v=lens6';
 import { preparedPages } from './data/josun-palace.js?v=lens6';
 import { discoverSubpages, pagesFromFindings, readSources, sourceList } from './engine/gather.js?v=lens6';
-import { research, researchOnServer, serverReady } from './engine/research.js?v=lens6';
+import {
+  buildFootnoteWikiDoc,
+  discoverByName,
+  discoverOnServer,
+  research,
+  researchOnServer,
+  serverReady,
+} from './engine/research.js?v=lens6';
 import { buildDataset, buildPage } from './engine/page.js?v=lens6';
+import { askHundred } from './engine/hundred.js?v=lens6';
+import {
+  applyReviewToDocB,
+  buildNotConfirmedList,
+  buildStandard30Diagnostics,
+  evaluateFiveGates,
+  extractStructuredRules,
+  formatDiagnosticCsv,
+} from './engine/whitepaper.js?v=lens6';
+import { buildTopicPackage } from './engine/zip.js?v=lens6';
+import { diffFactRecords, getLatestSiteSnapshot, saveSiteSnapshot } from './engine/notebook.js?v=lens6';
+import { formatMultiBranchCsv, parseBranchUrls, runMultiBranchAudit } from './engine/batch.js?v=lens6';
 import { describeQuestionPipeline, ORIGINS, suggestQuestions } from './engine/questions.js?v=lens6';
 import { analyzeTokens } from './engine/tokenizer.js?v=lens6';
 import { extractMachineFacts, auditReadability } from './engine/auditor.js?v=lens6';
@@ -16,6 +35,8 @@ import { runPreIndexBenchmark } from './engine/lab.js?v=lens6';
 import { runAgentSide, runBatchBenchmark } from './engine/agent.js?v=lens6';
 import { renderDualPanels } from './ui/panels.js?v=lens6';
 import { renderSimpleReport } from './ui/simple-report.js?v=lens6';
+import { openReviewWorkbench } from './ui/workbench.js?v=lens6';
+import { renderMultiBranchReport } from './ui/multibranch.js?v=lens6';
 import {
   renderVerdictShowcase,
   renderBurialMap,
@@ -73,6 +94,7 @@ const state = {
   factsA: null,
   agentA: null,
   docB: null,
+  rawDocB: null,
   parsedB: null,
   factsB: null,
   agentB: null,
@@ -80,6 +102,10 @@ const state = {
   tokens: null,
   audit: null,
   scorecard: null,
+  hundred: null,
+  fiveGates: null,
+  snapshotDiff: null,
+  multiBranchReport: null,
   preIndex: null,
   scenes: null,
   liveNotes: [],
@@ -105,6 +131,16 @@ const demoDirector = new DemoDirector(tick);
 
 function downloadText(filename, content, mime = 'text/plain;charset=utf-8') {
   const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function downloadBinary(filename, bytes, mime = 'application/zip') {
+  const blob = new Blob([bytes], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -186,11 +222,11 @@ function startOrStopDemo() {
   runLiveAnalysis();
 }
 
-function computeAll({ docA, suppliedDocB = null, task, preset = null, customScenes = null }) {
+function computeAll({ docA, suppliedDocB = null, task, preset = null, customScenes = null, review = null }) {
   const parsedA = parseDocument(docA);
   const factsA = extractMachineFacts(parsedA);
 
-  let docB, parsedB, profile;
+  let docB, rawDocB, parsedB, profile;
   if (suppliedDocB) {
     parsedB = parseDocument(suppliedDocB);
     const own = optimizeForWebforAI(suppliedDocB, parsedB);
@@ -206,11 +242,19 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
       llmsTxt: '',
       removedRows: Math.max(0, parsedA.rows.length - parsedB.rows.length),
     };
+    rawDocB = docB;
   } else {
     const opt = optimizeForWebforAI(docA, parsedA);
+    rawDocB = opt.docB;
     docB = opt.docB;
     parsedB = opt.parsedB;
     profile = opt.profile;
+  }
+
+  const hundred = askHundred({ parsedA, parsedB, docB, profile });
+  if (!suppliedDocB) {
+    rawDocB.notConfirmed = buildNotConfirmedList(hundred);
+    docB = review ? applyReviewToDocB(rawDocB, review) : rawDocB;
   }
 
   const factsB = extractMachineFacts(parsedB);
@@ -233,6 +277,7 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     scenes,
     preset,
   });
+  const fiveGates = evaluateFiveGates({ docA, parsedA, factsA, docB, parsedB, scorecard, hundred, profile });
   const preIndex = runPreIndexBenchmark({
     docA,
     parsedA,
@@ -241,6 +286,14 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     isLive: !preset,
     limit: 0,
   });
+  const prevSnap = getLatestSiteSnapshot(docA.url);
+  const snapshotDiff =
+    prevSnap?.dataset && !suppliedDocB
+      ? {
+          ...diffFactRecords(prevSnap.dataset, buildDataset(docB)),
+          prevDate: new Date(prevSnap.savedAt).toISOString().slice(0, 10),
+        }
+      : null;
 
   Object.assign(state, {
     docA,
@@ -248,6 +301,7 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     factsA,
     agentA,
     docB,
+    rawDocB,
     parsedB,
     factsB,
     agentB,
@@ -255,6 +309,10 @@ function computeAll({ docA, suppliedDocB = null, task, preset = null, customScen
     tokens,
     audit,
     scorecard,
+    hundred,
+    fiveGates,
+    snapshotDiff,
+    multiBranchReport: null,
     preIndex,
     scenes,
     batchResults: null,
@@ -1310,10 +1368,68 @@ function tickSimpleDemo(ds) {
 
 function renderSimpleView() {
   const mount = $('simpleResult');
-  if (!mount || !state.docA || !state.docB || !state.scorecard) return;
+  if (!mount) return;
   stopSimpleDemo();
+  if (state.multiBranchReport) {
+    const mbNode = renderMultiBranchReport(state.multiBranchReport, {
+      onDownloadCsv: () =>
+        downloadText(
+          `webforai-multibranch-${new Date().toISOString().slice(0, 10)}.csv`,
+          formatMultiBranchCsv(state.multiBranchReport),
+          'text/csv;charset=utf-8',
+        ),
+      onDownloadJson: () =>
+        downloadText(
+          `webforai-multibranch-${new Date().toISOString().slice(0, 10)}.json`,
+          JSON.stringify(
+            {
+              ...state.multiBranchReport,
+              branches: state.multiBranchReport.branches.map(({ docA, ...rest }) => rest),
+            },
+            null,
+            2,
+          ),
+          'application/json;charset=utf-8',
+        ),
+      onOpenBranch: (branch) => {
+        state.multiBranchReport = null;
+        if (branch.presetId) {
+          loadPreset(branch.presetId);
+        } else if (branch.docA) {
+          const preview = optimizeForWebforAI(branch.docA, parseDocument(branch.docA)).docB;
+          const q = suggestQuestions(preview)[0]?.q || '이 페이지의 핵심 운영 정보와 주의사항을 알려 주세요.';
+          applyDocument(branch.docA, null, q, { scenes: null, error: null, documentOnly: true });
+        }
+        renderSimpleView();
+        scrollToView($('simpleResult'));
+      },
+      onBackSingle: () => {
+        state.multiBranchReport = null;
+        if (!state.docA) loadPreset('palace');
+        else renderSimpleView();
+        scrollToView($('simpleResult'));
+      },
+    });
+    mount.replaceChildren(mbNode);
+    return;
+  }
+  if (!state.docA || !state.docB || !state.scorecard) return;
   const preset = !state.isLive ? PRESETS.find((p) => p.id === state.presetId) || null : null;
   const host = hostOf(state.docA.url) || 'site';
+  const build30 = () =>
+    buildStandard30Diagnostics({
+      docA: state.docA,
+      docB: state.docB,
+      profile: state.profile,
+      hundred: state.hundred,
+      gates: state.fiveGates,
+    });
+  const doDownloadZip = () => {
+    const pkg = buildTopicPackage(state.docB);
+    downloadBinary(`webforai-${host}-wiki-package.zip`, pkg.zipBytes, 'application/zip');
+  };
+  const doDownloadHtml = () =>
+    downloadText('webforai-' + host + '.html', buildPage(state.docB), 'text/html;charset=utf-8');
   const node = renderSimpleReport(state, preset, {
     onAskQuestion: (q) => rerunQuestionOnly(q),
     onSceneChange: (idx) => {
@@ -1355,14 +1471,109 @@ function renderSimpleView() {
       }
     },
     onInspect: (armIndex, rowId, view) => openInspector(armIndex, rowId, view),
-    onDownloadHtml: () =>
-      downloadText('webforai-' + host + '.html', buildPage(state.docB), 'text/html;charset=utf-8'),
+    onDownloadHtml: doDownloadHtml,
+    onDownloadZip: doDownloadZip,
     onDownloadDataset: () =>
       downloadText(
         'webforai-' + host + '-dataset.json',
         JSON.stringify(buildDataset(state.docB), null, 2),
         'application/json;charset=utf-8',
       ),
+    onDownloadRules: () => {
+      const rules = extractStructuredRules(state.docB);
+      downloadText(
+        'webforai-' + host + '-rules.json',
+        JSON.stringify(
+          { schema: 'webforai-rules/v1', entity: state.profile?.name || host, count: rules.length, rules },
+          null,
+          2,
+        ),
+        'application/json;charset=utf-8',
+      );
+    },
+    onDownload30Csv: () =>
+      downloadText(`webforai-${host}-30q-diagnostic.csv`, formatDiagnosticCsv(build30()), 'text/csv;charset=utf-8'),
+    onDownload30Json: () =>
+      downloadText(
+        `webforai-${host}-30q-diagnostic.json`,
+        JSON.stringify(build30(), null, 2),
+        'application/json;charset=utf-8',
+      ),
+    onOpenWorkbench: () => {
+      if (state.docB.supplied) return;
+      openReviewWorkbench({
+        docB: state.docB,
+        onApply: (review) => {
+          state.docB = applyReviewToDocB(state.rawDocB || state.docB, review);
+          state.scorecard = computeScorecard({
+            docA: state.docA,
+            parsedA: state.parsedA,
+            factsA: state.factsA,
+            docB: state.docB,
+            parsedB: state.parsedB,
+            factsB: state.factsB,
+            profile: state.profile,
+            audit: state.audit,
+            scenes: state.scenes,
+            preset,
+          });
+          state.fiveGates = evaluateFiveGates({
+            docA: state.docA,
+            parsedA: state.parsedA,
+            factsA: state.factsA,
+            docB: state.docB,
+            parsedB: state.parsedB,
+            scorecard: state.scorecard,
+            hundred: state.hundred,
+            profile: state.profile,
+          });
+          renderSimpleView();
+        },
+        onDownloadHtml: doDownloadHtml,
+        onDownloadZip: doDownloadZip,
+      });
+    },
+    onSaveSnapshot: () => {
+      if (!state.docA || state.docB?.supplied) return;
+      const ds = buildDataset(state.docB);
+      saveSiteSnapshot(state.docA.url, {
+        dataset: ds,
+        scoreA: state.scorecard.totalA,
+        scoreB: state.scorecard.totalB,
+        hundredA: state.hundred?.a ?? null,
+        hundredB: state.hundred?.b ?? null,
+      });
+      state.snapshotDiff = {
+        added: [],
+        removed: [],
+        changed: [],
+        unchangedCount: (ds.facts?.length || 0) + (ds.sameSiteFacts?.length || 0) + (ds.externalFacts?.length || 0),
+        prevDate: new Date().toISOString().slice(0, 10),
+      };
+      renderSimpleView();
+    },
+    onKindChange: (nextKind) => {
+      if (!state.docA || state.docB?.supplied || state.docB?.review) return;
+      const nextHundred = askHundred({
+        parsedA: state.parsedA,
+        parsedB: state.parsedB,
+        docB: state.docB,
+        profile: state.profile,
+        kind: nextKind,
+      });
+      state.hundred = nextHundred;
+      state.docB.notConfirmed = buildNotConfirmedList(nextHundred);
+      state.fiveGates = evaluateFiveGates({
+        docA: state.docA,
+        parsedA: state.parsedA,
+        factsA: state.factsA,
+        docB: state.docB,
+        parsedB: state.parsedB,
+        scorecard: state.scorecard,
+        hundred: nextHundred,
+        profile: state.profile,
+      });
+    },
     onDownloadLlms: () => downloadText('llms-' + host + '.txt', state.docB.llmsTxt || '', 'text/plain;charset=utf-8'),
     onDownloadJsonLd: () =>
       downloadText('schema-' + host + '.jsonld', state.docB.jsonLdString || '', 'application/ld+json;charset=utf-8'),
@@ -1685,6 +1896,224 @@ $('heroForm').onsubmit = async (e) => {
     }
   }
 };
+
+// ─── Hero 3-Mode Switcher (URL | 상호명 각주위키 | 다지점 일괄 비교) ───
+let fnPending = null;
+let batchPending = null;
+
+function setHeroMode(mode) {
+  const forms = { url: $('heroForm'), footnote: $('footnoteForm'), batch: $('batchForm') };
+  for (const [key, form] of Object.entries(forms)) {
+    if (form) form.hidden = key !== mode;
+  }
+  for (const tab of document.querySelectorAll('#heroModeTabs [data-hero-mode]')) {
+    const on = tab.dataset.heroMode === mode;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', String(on));
+  }
+  if (mode === 'footnote') {
+    (serverSearch ??= serverReady(serverBase())).then((ready) => {
+      if ($('fnKeyRow')) $('fnKeyRow').hidden = ready;
+      if ($('fnKey')) $('fnKey').required = !ready;
+    });
+  }
+}
+document.querySelectorAll('#heroModeTabs [data-hero-mode]').forEach((btn) => {
+  btn.onclick = () => setHeroMode(btn.dataset.heroMode);
+});
+
+// Phase 3: Store-name Footnote Wiki Discovery (#footnoteForm)
+function showFnError(msg) {
+  $('fnError').textContent = msg || '';
+  $('fnError').hidden = !msg;
+}
+function showFnStatus(msg) {
+  $('fnStatusText').textContent = msg || '';
+  $('fnStatus').hidden = !msg;
+}
+function setFnBusy(active) {
+  for (const id of ['fnName', 'fnRegion', 'fnKey', 'fnSubmit']) {
+    if ($(id)) $(id).disabled = active;
+  }
+  $('fnSubmit').innerHTML = active ? '공개 출처 조사 중…' : '각주위키 만들기' + icon('arrow-right', 18);
+  if (!active) showFnStatus('');
+}
+if ($('fnCancel')) $('fnCancel').onclick = () => fnPending?.abort();
+if ($('footnoteForm')) {
+  $('footnoteForm').onsubmit = async (e) => {
+    e.preventDefault();
+    if (fnPending) return;
+    showFnError('');
+    const name = $('fnName').value.trim();
+    const region = $('fnRegion').value.trim();
+    if (!name) {
+      showFnError('상호명 또는 지점명을 입력하세요.');
+      $('fnName').focus();
+      return;
+    }
+    const ctrl = new AbortController();
+    fnPending = ctrl;
+    setFnBusy(true);
+    const progress = (msg) => {
+      if (fnPending === ctrl) showFnStatus(msg);
+    };
+    try {
+      const ready = await (serverSearch ??= serverReady(serverBase()));
+      const found = ready
+        ? await discoverOnServer({ base: serverBase(), name, region, signal: ctrl.signal, progress })
+        : await discoverByName({ name, region, key: $('fnKey').value, signal: ctrl.signal, progress });
+      ctrl.signal.throwIfAborted();
+      if (!found.facts.length && !found.officialUrl) {
+        throw new Error('출처가 확인된 공개 정보를 찾지 못했습니다. 지역명이나 지점명을 함께 넣어 다시 시도하세요.');
+      }
+      let first = null;
+      let shot = { scenes: null, error: null, documentOnly: true };
+      const notes = [];
+      if (found.officialUrl) {
+        progress(`공식 페이지(${hostOf(found.officialUrl)})를 수집하고 출처를 대조하고 있습니다…`);
+        try {
+          const collected = await collectComparison(found.officialUrl, '', ctrl.signal, progress);
+          first = collected.first;
+          shot = collected.shot;
+          notes.push(`상호명 조사로 공식 페이지(${hostOf(found.officialUrl)})를 찾고 공개 출처 ${found.facts.length}건을 보강했습니다.`);
+        } catch {
+          // Official page fetch blocked/failed -> build citation-backed Footnote Wiki directly
+        }
+      }
+      if (!first) {
+        first = buildFootnoteWikiDoc({
+          name,
+          region,
+          officialUrl: found.officialUrl,
+          facts: found.facts,
+          questions: found.questions,
+        });
+        notes.push(`상호명 공개 출처 조사로 출처 URL이 확인된 사실 ${found.facts.length}건을 각주위키로 정리했습니다.`);
+      }
+      const extPages = pagesFromFindings(found.facts);
+      if (extPages.length) first.external = [...(first.external || []), ...extPages];
+      if (found.questions.length) first.proposed = found.questions;
+
+      const previewDocB = optimizeForWebforAI(first, parseDocument(first)).docB;
+      const defaultQ =
+        suggestQuestions(previewDocB, first.proposed)[0]?.q || '이 업체의 위치, 연락처, 운영시간을 알려 주세요.';
+      state.liveNotes = notes;
+      state.simpleUi = { sceneIdx: 0 };
+      applyDocument(first, null, defaultQ, shot);
+      $('fnKey').value = '';
+      moveTo('#result');
+      showPage(false, true);
+      renderAll();
+      scrollToView($('simpleResult'));
+    } catch (err) {
+      if (fnPending !== ctrl) return;
+      showFnError(ctrl.signal.aborted ? '조사를 중단했습니다.' : err.message);
+    } finally {
+      if (fnPending === ctrl) {
+        fnPending = null;
+        setFnBusy(false);
+      }
+    }
+  };
+}
+
+// Phase 3: Franchise Multi-Branch Bulk Diagnostic (#batchForm + 1-click sample demo)
+function showBatchError(msg) {
+  $('batchError').textContent = msg || '';
+  $('batchError').hidden = !msg;
+}
+function showBatchStatus(msg) {
+  $('batchStatusText').textContent = msg || '';
+  $('batchStatus').hidden = !msg;
+}
+function setBatchBusy(active) {
+  for (const id of ['batchUrls', 'batchSubmit', 'batchDemoBtn']) {
+    if ($(id)) $(id).disabled = active;
+  }
+  $('batchSubmit').innerHTML = active ? '다지점 점검 중…' : '다지점 일괄 진단' + icon('arrow-right', 18);
+  if (!active) showBatchStatus('');
+}
+if ($('batchCancel')) $('batchCancel').onclick = () => batchPending?.abort();
+if ($('batchDemoBtn')) {
+  $('batchDemoBtn').onclick = async () => {
+    if (batchPending) return;
+    showBatchError('');
+    const demoIds = ['palace', 'hongyuan', 'dental', 'gunsan'];
+    const items = demoIds
+      .map((id) => PRESETS.find((p) => p.id === id))
+      .filter(Boolean)
+      .map((p) => ({
+        url: p.url,
+        label: p.name,
+        preset: p,
+        docA: {
+          url: p.url,
+          raw: p.html,
+          size: byteLength(p.html),
+          realLiveBytes: p.id === 'hongyuan' ? p.realLiveStats.jinaHtmlBytes : p.sourceBytes || byteLength(p.html),
+          format: 'HTML',
+          via: p.capturedAt,
+          checkedAt: p.checkedAt || '',
+          external: p.external,
+          live: false,
+        },
+      }));
+    const report = await runMultiBranchAudit(items);
+    state.multiBranchReport = report;
+    showPage(false, false);
+    renderSimpleView();
+    scrollToView($('simpleResult'));
+  };
+}
+if ($('batchForm')) {
+  $('batchForm').onsubmit = async (e) => {
+    e.preventDefault();
+    if (batchPending) return;
+    showBatchError('');
+    let urls;
+    try {
+      urls = parseBranchUrls($('batchUrls').value, 10);
+    } catch (err) {
+      showBatchError(err.message);
+      $('batchUrls').focus();
+      return;
+    }
+    if (urls.length < 2) {
+      showBatchError('비교할 공개 웹페이지 주소를 2개 이상(최대 10개) 줄바꿈으로 입력하세요.');
+      $('batchUrls').focus();
+      return;
+    }
+    const ctrl = new AbortController();
+    batchPending = ctrl;
+    setBatchBusy(true);
+    try {
+      const report = await runMultiBranchAudit(urls, {
+        collectDoc: async (u, sig) => {
+          const { first } = await collectComparison(u, '', sig);
+          return first;
+        },
+        signal: ctrl.signal,
+        onProgress: (msg) => {
+          if (batchPending === ctrl) showBatchStatus(msg);
+        },
+        concurrency: 2,
+      });
+      ctrl.signal.throwIfAborted();
+      state.multiBranchReport = report;
+      showPage(false, true);
+      renderSimpleView();
+      scrollToView($('simpleResult'));
+    } catch (err) {
+      if (batchPending !== ctrl) return;
+      showBatchError(ctrl.signal.aborted ? '다지점 점검을 중단했습니다.' : err.message);
+    } finally {
+      if (batchPending === ctrl) {
+        batchPending = null;
+        setBatchBusy(false);
+      }
+    }
+  };
+}
 
 // ─── Lab Entry Dialog (preserved cleanly for #lab custom-site tests) ───
 function updateCriteria() {
